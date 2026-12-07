@@ -1,0 +1,43 @@
+[package]
+name = "nanocloud"
+version = "4.0.0-dev"
+edition = "2024"
+rust-version = "1.97"
+description = "A minimal, fast, self-hosted file manager for Raspberry Pi and home servers"
+license = "MIT"
+repository = "https://github.com/souvikranju/nanocloud"
+readme = "README.md"
+# The v3 PHP snapshot and planning docs are not part of the crate.
+exclude = ["legacy/", "*.md", "task.txt"]
+
+[features]
+default = []
+# Optional features, implemented in later milestones (see plan.md backlog).
+thumbnails = []
+tls = []
+
+[dependencies]
+# HTTP server stack
+axum = "0.8"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "io-util", "time", "sync"] }
+tower = "0.5"
+tower-http = { version = "0.7", features = ["trace"] }
+
+# CLI, errors, logging
+clap = { version = "4", features = ["derive", "env"] }
+anyhow = "1"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+
+[profile.release]
+# Small, fast, self-contained binaries for Raspberry Pi and friends.
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"
