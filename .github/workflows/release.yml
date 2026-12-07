@@ -61,6 +61,10 @@ jobs:
           - { platform: macos-arm64, target: aarch64-apple-darwin, os: macos-latest }
           - { platform: macos-x86_64, target: x86_64-apple-darwin, os: macos-latest }
           - { platform: windows-x86_64, target: x86_64-pc-windows-msvc, os: windows-latest }
+          # Cross-compiled on the x86_64 runner, which has the MSVC ARM64
+          # tools and clang (ring needs clang for this target). It cannot
+          # run there, so the smoke-test-windows-arm64 job tests it.
+          - { platform: windows-arm64, target: aarch64-pc-windows-msvc, os: windows-latest, cross: true }
     env:
       VERSION: ${{ needs.version.outputs.version }}
     defaults:
@@ -113,6 +117,7 @@ jobs:
       - if: startsWith(matrix.platform, 'linux-arm')
         uses: docker/setup-qemu-action@v3
       - name: Smoke test
+        if: ${{ !matrix.cross }}
         run: |
           binary="${{ steps.package.outputs.binary }}"
           case "${{ matrix.platform }}" in
@@ -134,9 +139,29 @@ jobs:
             dist/nanocloud-*.zip
           if-no-files-found: error
 
+  # The cross-compiled Windows ARM64 binary, tested on an ARM64 runner.
+  smoke-test-windows-arm64:
+    name: Smoke test windows-arm64
+    needs: [version, build]
+    runs-on: windows-11-arm
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: archive-windows-arm64
+          path: dist
+      - name: Unpack
+        shell: powershell
+        run: Expand-Archive "dist/nanocloud-$env:VERSION-windows-arm64.zip" -DestinationPath dist
+      - name: Smoke test
+        shell: bash
+        run: packaging/smoke-test.sh "dist/nanocloud-$VERSION-windows-arm64/nanocloud.exe" "$VERSION"
+
   release:
     name: Publish release
-    needs: [version, build]
+    needs: [version, build, smoke-test-windows-arm64]
     runs-on: ubuntu-latest
     permissions:
       contents: write

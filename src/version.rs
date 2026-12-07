@@ -19,7 +19,7 @@ pub fn platform() -> String {
 /// The release platform name for a target triple.
 ///
 /// The names follow what people call their hardware rather than the triple:
-/// `arm64` (Pi 3/4/5 on a 64-bit OS, Apple Silicon), `armv7` (32-bit Pi OS),
+/// `arm64` (Pi 3/4/5 on a 64-bit OS, Apple Silicon, Windows on ARM), `armv7` (32-bit Pi OS),
 /// `armv6` (Pi Zero / Pi 1), `x86_64`. The C library is not part of the
 /// name: Linux releases are static musl builds that run on any distribution.
 pub fn platform_of(triple: &str) -> String {
@@ -113,6 +113,7 @@ mod tests {
             ("aarch64-apple-darwin", "macos-arm64"),
             ("x86_64-apple-darwin", "macos-x86_64"),
             ("x86_64-pc-windows-msvc", "windows-x86_64"),
+            ("aarch64-pc-windows-msvc", "windows-arm64"),
         ];
         for (triple, expected) in cases {
             assert_eq!(platform_of(triple), expected, "{triple}");

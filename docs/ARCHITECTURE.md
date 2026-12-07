@@ -284,7 +284,7 @@ answer for an hour.
   local stand-in for GitHub.
 - **CI** (`.github/workflows/ci.yml`) runs `cargo fmt`, `clippy -D
   warnings` and the tests on Linux, macOS and Windows, then `cargo deny`
-  and the packaging checks. A release builds seven targets and smoke-tests
+  and the packaging checks. A release builds eight targets and smoke-tests
   each binary (`packaging/smoke-test.sh`).
 
 Before a change is done:

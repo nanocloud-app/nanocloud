@@ -190,6 +190,8 @@ mod tests {
              "browser_download_url": "https://github.com/o/nanocloud/releases/download/v4.1.0/nanocloud-4.1.0-linux-armv6.tar.gz"},
             {"name": "nanocloud-4.1.0-linux-armv7.tar.gz", "size": 3950000,
              "browser_download_url": "https://github.com/o/nanocloud/releases/download/v4.1.0/nanocloud-4.1.0-linux-armv7.tar.gz"},
+            {"name": "nanocloud-4.1.0-windows-arm64.zip", "size": 4300000,
+             "browser_download_url": "https://github.com/o/nanocloud/releases/download/v4.1.0/nanocloud-4.1.0-windows-arm64.zip"},
             {"name": "nanocloud-4.1.0-windows-x86_64.zip", "size": 4500000,
              "browser_download_url": "https://github.com/o/nanocloud/releases/download/v4.1.0/nanocloud-4.1.0-windows-x86_64.zip"}
         ]
@@ -220,7 +222,7 @@ mod tests {
         assert_eq!(release.notes, "- Faster thumbnails\r\n- Fixes");
         assert_eq!(release.published_on(), Some("2027-01-15"));
         assert_eq!(release.checksums().unwrap().size, 712);
-        assert_eq!(release.assets.len(), 5);
+        assert_eq!(release.assets.len(), 6);
     }
 
     #[test]
@@ -243,6 +245,10 @@ mod tests {
         assert_eq!(
             name("windows-x86_64"),
             Some("nanocloud-4.1.0-windows-x86_64.zip")
+        );
+        assert_eq!(
+            name("windows-arm64"),
+            Some("nanocloud-4.1.0-windows-arm64.zip")
         );
         // Not built for this release.
         assert_eq!(name("macos-arm64"), None);

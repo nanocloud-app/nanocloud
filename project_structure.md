@@ -206,7 +206,7 @@ nanocloud/
 │   └── images/                   # README screenshots (not embedded in the binary)
 ├── .github/workflows/
 │   ├── ci.yml                    # fmt, clippy, test (linux/mac/windows), cargo-deny, packaging lint
-│   └── release.yml               # on tag v*: version check, 7-target build + smoke test, release
+│   └── release.yml               # on tag v*: version check, 8-target build + smoke test, release
 │
 ├── legacy/                       # v3.4.0 PHP snapshot — reference only (§5)
 ├── project_structure.md
