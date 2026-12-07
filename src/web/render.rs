@@ -102,10 +102,22 @@ pub fn render(template: &str, vars: &[(&str, &str)]) -> Result<String, TemplateE
 ///
 /// This is a simple scanner for NanoCloud's own templates, not a general
 /// HTML parser: it expects lowercase tags and no `</script>` inside scripts.
+/// It does skip comments, since one may well mention `<script>` (index.html
+/// does): hashing from there would give the wrong hash, and the browser
+/// would refuse the real script.
 pub fn inline_scripts(html: &str) -> Vec<&str> {
     let mut scripts = Vec::new();
     let mut rest = html;
     while let Some(start) = rest.find("<script") {
+        if let Some(comment) = rest[..start].find("<!--") {
+            // A comment opens first: continue after it.
+            let after_open = &rest[comment + "<!--".len()..];
+            let Some(close) = after_open.find("-->") else {
+                break;
+            };
+            rest = &after_open[close + "-->".len()..];
+            continue;
+        }
         let after_name = &rest[start + "<script".len()..];
         let Some(tag_end) = after_name.find('>') else {
             break;
@@ -180,6 +192,15 @@ mod tests {
                     <script type=\"importmap\">{}</script><p>";
         assert_eq!(inline_scripts(html), vec!["\n  a()\n", "{}"]);
         assert!(inline_scripts("<p>no scripts</p>").is_empty());
+    }
+
+    #[test]
+    fn script_tags_inside_comments_are_not_scripts() {
+        let html = "<!-- before any <script type=\"module\"> -->\
+                    <script type=\"importmap\">{}</script>\
+                    <!-- <script>old()</script> --><script>a()</script>\
+                    <!-- unterminated <script>x()</script>";
+        assert_eq!(inline_scripts(html), vec!["{}", "a()"]);
     }
 
     #[test]

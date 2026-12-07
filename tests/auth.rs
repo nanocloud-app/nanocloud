@@ -501,12 +501,44 @@ async fn security_headers_are_set() {
         assert_eq!(page.status, StatusCode::OK, "{uri}");
         let csp = page.header("content-security-policy").unwrap().to_owned();
         assert!(csp.contains("default-src 'self'") && csp.contains("object-src 'none'"));
-        let scripts = nanocloud::web::render::inline_scripts(page.text());
+        // Found independently of the server's scanner, which this checks.
+        let scripts = page_inline_scripts(page.text());
         assert_eq!(scripts.len(), 2, "{uri}: theme snippet + import map");
+        let import_map: serde_json::Value = serde_json::from_str(scripts[1])
+            .unwrap_or_else(|err| panic!("{uri}: the import map is not JSON: {err}"));
+        assert!(import_map["imports"].is_object(), "{uri}");
         for script in scripts {
             let digest = nanocloud::hash::sha256(script.as_bytes());
             let source = format!("'sha256-{}'", BASE64.encode(digest));
             assert!(csp.contains(&source), "{uri}: {source} missing from {csp}");
         }
     }
+}
+
+/// The bodies of a page's inline scripts: the theme snippet (`<script>`)
+/// and the import map, in page order, with HTML comments removed first.
+fn page_inline_scripts(html: &str) -> Vec<&str> {
+    let mut visible = String::new();
+    let mut rest = html;
+    while let Some(open) = rest.find("<!--") {
+        visible.push_str(&rest[..open]);
+        let close = rest[open..].find("-->").expect("comment closed") + open;
+        // Keep the offsets of `html`: blank out the comment.
+        visible.push_str(&" ".repeat(close + 3 - open));
+        rest = &rest[close + 3..];
+    }
+    visible.push_str(rest);
+
+    let mut found = Vec::new();
+    for tag in ["<script>", "<script type=\"importmap\">"] {
+        let mut from = 0;
+        while let Some(at) = visible[from..].find(tag) {
+            let start = from + at + tag.len();
+            let end = start + visible[start..].find("</script>").expect("script closed");
+            found.push((start, &html[start..end]));
+            from = end;
+        }
+    }
+    found.sort_by_key(|(start, _)| *start);
+    found.into_iter().map(|(_, body)| body).collect()
 }
