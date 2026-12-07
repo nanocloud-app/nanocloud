@@ -1,0 +1,470 @@
+//! The admin console API: access control, account management (including
+//! the last-admin guard), runtime settings, sessions, overview and audit.
+
+mod common;
+
+use axum::http::StatusCode;
+use common::{ADMIN_NAME, TestApp};
+use nanocloud::{db::users::Role, perms::Permissions};
+use serde_json::{Value, json};
+
+/// Every admin endpoint, with a body that would be valid for an admin.
+fn admin_routes() -> Vec<(&'static str, &'static str, Option<Value>)> {
+    vec![
+        ("GET", "/api/v1/admin/users", None),
+        (
+            "POST",
+            "/api/v1/admin/users",
+            Some(json!({ "username": "mallory" })),
+        ),
+        (
+            "PATCH",
+            "/api/v1/admin/users/1",
+            Some(json!({ "disabled": true })),
+        ),
+        ("DELETE", "/api/v1/admin/users/1", None),
+        ("POST", "/api/v1/admin/users/1/password", Some(json!({}))),
+        ("DELETE", "/api/v1/admin/users/1/sessions", None),
+        ("GET", "/api/v1/admin/sessions", None),
+        ("DELETE", "/api/v1/admin/sessions/00", None),
+        ("GET", "/api/v1/admin/settings", None),
+        (
+            "PATCH",
+            "/api/v1/admin/settings",
+            Some(json!({ "readOnly": true })),
+        ),
+        ("GET", "/api/v1/admin/overview", None),
+        ("GET", "/api/v1/admin/audit", None),
+    ]
+}
+
+/// The ID of the account named `name`, as listed to an admin.
+async fn user_id(app: &TestApp, name: &str) -> i64 {
+    let users = app.get("/api/v1/admin/users").await.json();
+    users
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|user| user["username"] == name)
+        .unwrap_or_else(|| panic!("no user {name}"))["id"]
+        .as_i64()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn only_admins_reach_admin_routes() {
+    let app = TestApp::new().with_admin().await;
+    let user = app.user_session("bob", Role::User, Permissions::ALL).await;
+    // Public access on: the anonymous visitor is a principal, but still no
+    // admin.
+    let enabled = app
+        .call(
+            "PATCH",
+            "/api/v1/admin/settings",
+            Some(json!({ "publicEnabled": true, "publicPermissions": Permissions::ALL })),
+            None,
+        )
+        .await;
+    assert_eq!(enabled.status, StatusCode::OK, "{}", enabled.text());
+
+    for (method, uri, body) in admin_routes() {
+        let as_user = app.call(method, uri, body.clone(), Some(&user)).await;
+        assert_eq!(
+            as_user.status,
+            StatusCode::FORBIDDEN,
+            "{method} {uri} as a user"
+        );
+        assert_eq!(as_user.json()["error"]["code"], "forbidden");
+
+        let anonymous = app.call(method, uri, body, Some("")).await;
+        assert_eq!(
+            anonymous.status,
+            StatusCode::UNAUTHORIZED,
+            "{method} {uri} anonymously"
+        );
+    }
+    // Nothing was changed by the refused requests.
+    let users = app.get("/api/v1/admin/users").await.json();
+    assert_eq!(users.as_array().unwrap().len(), 2);
+    assert_eq!(
+        app.get("/api/v1/admin/settings").await.json()["readOnly"],
+        false
+    );
+}
+
+#[tokio::test]
+async fn the_last_admin_cannot_be_demoted_disabled_or_deleted() {
+    let app = TestApp::new().with_admin().await;
+    let me = user_id(&app, ADMIN_NAME).await;
+    let uri = format!("/api/v1/admin/users/{me}");
+
+    for change in [json!({ "role": "user" }), json!({ "disabled": true })] {
+        let refused = app.call("PATCH", &uri, Some(change.clone()), None).await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{change}");
+    }
+    let refused = app.call("DELETE", &uri, None, None).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+
+    let still = app.get("/api/v1/me").await.json();
+    assert_eq!(still["principal"], "admin");
+    assert_eq!(still["user"]["disabled"], false);
+
+    // With a second admin, the first can be removed by the second.
+    let second = app
+        .user_session("second", Role::Admin, Permissions::NONE)
+        .await;
+    let deleted = app.call("DELETE", &uri, None, Some(&second)).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT, "{}", deleted.text());
+    // And the second, now the last, cannot remove themselves.
+    let second_id = {
+        let me = app.call("GET", "/api/v1/me", None, Some(&second)).await;
+        me.json()["user"]["id"].as_i64().unwrap()
+    };
+    let refused = app
+        .call(
+            "DELETE",
+            &format!("/api/v1/admin/users/{second_id}"),
+            None,
+            Some(&second),
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn permission_changes_take_effect_immediately() {
+    let app = TestApp::new().with_admin().await;
+    std::fs::write(app.state.storage.root().join("doomed.txt"), "x").unwrap();
+    let bob = app.user_session("bob", Role::User, Permissions::NONE).await;
+    let bob_id = user_id(&app, "bob").await;
+    let delete = || {
+        app.call(
+            "POST",
+            "/api/v1/fs/delete",
+            Some(json!({ "paths": ["doomed.txt"] })),
+            Some(&bob),
+        )
+    };
+
+    assert_eq!(delete().await.status, StatusCode::FORBIDDEN);
+
+    let granted = app
+        .call(
+            "PATCH",
+            &format!("/api/v1/admin/users/{bob_id}"),
+            Some(json!({ "permissions": { "upload": false, "rename": false, "move": false, "delete": true } })),
+            None,
+        )
+        .await;
+    assert_eq!(granted.status, StatusCode::OK, "{}", granted.text());
+    assert_eq!(granted.json()["permissions"]["delete"], true);
+
+    // Same session, no new login.
+    let me = app.call("GET", "/api/v1/me", None, Some(&bob)).await.json();
+    assert_eq!(me["permissions"]["delete"], true);
+    let deleted = delete().await;
+    assert_eq!(deleted.status, StatusCode::OK, "{}", deleted.text());
+
+    // Promotion to admin is just as immediate.
+    app.call(
+        "PATCH",
+        &format!("/api/v1/admin/users/{bob_id}"),
+        Some(json!({ "role": "admin" })),
+        None,
+    )
+    .await;
+    let users = app
+        .call("GET", "/api/v1/admin/users", None, Some(&bob))
+        .await;
+    assert_eq!(users.status, StatusCode::OK);
+
+    // Disabling ends the user's sessions.
+    let disabled = app
+        .call(
+            "PATCH",
+            &format!("/api/v1/admin/users/{bob_id}"),
+            Some(json!({ "disabled": true })),
+            None,
+        )
+        .await;
+    assert_eq!(disabled.status, StatusCode::OK);
+    let me = app.call("GET", "/api/v1/me", None, Some(&bob)).await;
+    assert_eq!(me.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn accounts_are_created_renamed_reset_and_deleted() {
+    let app = TestApp::new().with_admin().await;
+
+    // Default permissions apply when none are given.
+    app.call(
+        "PATCH",
+        "/api/v1/admin/settings",
+        Some(json!({ "defaultUserPermissions": { "upload": true, "rename": true, "move": false, "delete": false } })),
+        None,
+    )
+    .await;
+    let created = app
+        .post_json("/api/v1/admin/users", json!({ "username": " carol " }))
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.text());
+    let body = created.json();
+    assert_eq!(body["user"]["username"], "carol", "trimmed");
+    assert_eq!(body["user"]["role"], "user");
+    assert_eq!(body["user"]["permissions"]["rename"], true);
+    let generated = body["generatedPassword"].as_str().unwrap().to_owned();
+    let id = body["user"]["id"].as_i64().unwrap();
+
+    let carol = app.login("carol", &generated).await;
+    assert_eq!(carol.status, StatusCode::OK);
+    let carol = carol.session_cookie().unwrap();
+
+    // Taken names (in any case) and invalid ones are refused.
+    let taken = app
+        .post_json(
+            "/api/v1/admin/users",
+            json!({ "username": "CAROL", "password": "long-enough" }),
+        )
+        .await;
+    assert_eq!(taken.status, StatusCode::CONFLICT);
+    for bad in [
+        json!({ "username": "no spaces" }),
+        json!({ "username": "dave", "password": "short" }),
+        json!({ "username": "dave", "role": "root" }),
+        json!({ "username": "dave", "colour": "blue" }),
+    ] {
+        let refused = app.post_json("/api/v1/admin/users", bad.clone()).await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+
+    // Rename: the user logs in with the new name.
+    let renamed = app
+        .call(
+            "PATCH",
+            &format!("/api/v1/admin/users/{id}"),
+            Some(json!({ "username": "caroline" })),
+            None,
+        )
+        .await;
+    assert_eq!(renamed.json()["username"], "caroline");
+
+    // A password reset ends every session of the user.
+    let reset = app
+        .post_json(
+            &format!("/api/v1/admin/users/{id}/password"),
+            json!({ "password": "brand-new-password" }),
+        )
+        .await;
+    assert_eq!(reset.status, StatusCode::OK, "{}", reset.text());
+    assert!(reset.json().get("generatedPassword").is_none());
+    let old_session = app.call("GET", "/api/v1/me", None, Some(&carol)).await;
+    assert_eq!(old_session.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        app.login("caroline", &generated).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        app.login("caroline", "brand-new-password").await.status,
+        StatusCode::OK
+    );
+
+    let deleted = app
+        .call("DELETE", &format!("/api/v1/admin/users/{id}"), None, None)
+        .await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+    let again = app
+        .call("DELETE", &format!("/api/v1/admin/users/{id}"), None, None)
+        .await;
+    assert_eq!(again.status, StatusCode::NOT_FOUND);
+    let not_a_number = app
+        .call("DELETE", "/api/v1/admin/users/abc", None, None)
+        .await;
+    assert_eq!(not_a_number.status, StatusCode::NOT_FOUND);
+    assert_eq!(not_a_number.json()["error"]["code"], "not_found");
+
+    // Everything above is in the audit log.
+    let log = app.get("/api/v1/admin/audit?action=user").await.json();
+    let actions: Vec<&str> = log["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(actions, ["user.delete", "user.update", "user.create"]);
+    let resets = app
+        .get("/api/v1/admin/audit?action=password.reset")
+        .await
+        .json();
+    assert_eq!(resets["entries"][0]["target"], "caroline");
+    assert_eq!(resets["entries"][0]["actor"], ADMIN_NAME);
+}
+
+#[tokio::test]
+async fn settings_apply_at_once_and_are_validated() {
+    let app = TestApp::new().with_admin().await;
+    let defaults = app.get("/api/v1/admin/settings").await.json();
+    assert_eq!(defaults["publicEnabled"], false);
+    assert_eq!(defaults["uploadStaleHours"], 24);
+    assert_eq!(defaults["auditRetentionDays"], 90);
+    assert_eq!(defaults["updateCheck"], true);
+
+    let anonymous = app.call("GET", "/api/v1/fs/list", None, Some("")).await;
+    assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
+
+    let changed = app
+        .call(
+            "PATCH",
+            "/api/v1/admin/settings",
+            Some(json!({ "publicEnabled": true, "uploadMaxSize": 1000 })),
+            None,
+        )
+        .await;
+    assert_eq!(changed.status, StatusCode::OK, "{}", changed.text());
+    let changed = changed.json();
+    assert_eq!(changed["publicEnabled"], true);
+    assert_eq!(changed["uploadMaxSize"], 1000);
+    assert_eq!(changed["uploadStaleHours"], 24, "untouched");
+
+    let anonymous = app.call("GET", "/api/v1/fs/list", None, Some("")).await;
+    assert_eq!(anonymous.status, StatusCode::OK);
+
+    // The upload size limit applies to the next upload.
+    let too_big = app
+        .post_json(
+            "/api/v1/uploads",
+            json!({ "path": "", "name": "big.bin", "size": 5000, "fingerprint": "f" }),
+        )
+        .await;
+    assert_eq!(
+        too_big.status,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "{}",
+        too_big.text()
+    );
+
+    for bad in [
+        json!({ "uploadStaleHours": 0 }),
+        json!({ "auditRetentionDays": 100_000 }),
+        json!({ "readOnly": "yes" }),
+        json!({ "readonly": true }),
+    ] {
+        let refused = app
+            .call("PATCH", "/api/v1/admin/settings", Some(bad.clone()), None)
+            .await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+
+    let log = app.get("/api/v1/admin/audit?action=settings").await.json();
+    let entries = log["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "refused changes are not logged");
+    assert_eq!(
+        entries[0]["detail"],
+        json!({ "publicEnabled": true, "uploadMaxSize": 1000 })
+    );
+}
+
+#[tokio::test]
+async fn admins_see_and_end_any_session() {
+    let app = TestApp::new().with_admin().await;
+    let bob = app.user_session("bob", Role::User, Permissions::NONE).await;
+
+    let sessions = app.get("/api/v1/admin/sessions").await.json();
+    let sessions = sessions.as_array().unwrap();
+    assert_eq!(sessions.len(), 2);
+    let own = sessions.iter().find(|s| s["current"] == true).unwrap();
+    assert_eq!(own["username"], ADMIN_NAME);
+    let bobs = sessions.iter().find(|s| s["username"] == "bob").unwrap();
+    let bobs_id = bobs["id"].as_str().unwrap();
+
+    let revoked = app
+        .call(
+            "DELETE",
+            &format!("/api/v1/admin/sessions/{bobs_id}"),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(revoked.status, StatusCode::NO_CONTENT);
+    let bob_now = app.call("GET", "/api/v1/me", None, Some(&bob)).await;
+    assert_eq!(bob_now.status, StatusCode::UNAUTHORIZED);
+
+    let gone = app
+        .call(
+            "DELETE",
+            &format!("/api/v1/admin/sessions/{bobs_id}"),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
+    let junk = app
+        .call("DELETE", "/api/v1/admin/sessions/xyz", None, None)
+        .await;
+    assert_eq!(junk.status, StatusCode::NOT_FOUND);
+
+    // Signing a user out everywhere.
+    let bob = app
+        .login("bob", "bob-password")
+        .await
+        .session_cookie()
+        .unwrap();
+    let bob_id = user_id(&app, "bob").await;
+    let revoked = app
+        .call(
+            "DELETE",
+            &format!("/api/v1/admin/users/{bob_id}/sessions"),
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(revoked.json()["revoked"], 1);
+    let bob_now = app.call("GET", "/api/v1/me", None, Some(&bob)).await;
+    assert_eq!(bob_now.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn overview_and_audit_paging() {
+    let app = TestApp::new().with_admin().await;
+    app.user_session("bob", Role::User, Permissions::NONE).await;
+
+    let overview = app.get("/api/v1/admin/overview").await;
+    assert_eq!(overview.status, StatusCode::OK);
+    let overview = overview.json();
+    assert_eq!(overview["version"], env!("CARGO_PKG_VERSION"));
+    assert!(overview["uptimeSeconds"].as_i64().unwrap() >= 0);
+    assert_eq!(
+        overview["users"],
+        json!({ "total": 2, "admins": 1, "disabled": 0 })
+    );
+    assert_eq!(overview["activeSessions"], 2);
+    assert_eq!(
+        overview["uploads"],
+        json!({ "count": 0, "reservedBytes": 0 })
+    );
+    assert!(overview["disk"]["totalBytes"].as_u64().unwrap() > 0);
+
+    // Setup, then bob's login: two entries, paged one at a time.
+    let first = app.get("/api/v1/admin/audit?limit=1").await.json();
+    assert_eq!(first["entries"][0]["action"], "login.ok");
+    assert_eq!(first["entries"][0]["actor"], "bob");
+    let before = first["nextBefore"].as_i64().unwrap();
+    let second = app
+        .get(&format!("/api/v1/admin/audit?limit=1&before={before}"))
+        .await
+        .json();
+    assert_eq!(second["entries"][0]["action"], "setup");
+    let next = second["nextBefore"].as_i64().unwrap();
+    let last = app
+        .get(&format!("/api/v1/admin/audit?limit=1&before={next}"))
+        .await
+        .json();
+    assert_eq!(last["entries"], json!([]));
+    assert_eq!(last["nextBefore"], Value::Null);
+
+    let logins = app.get("/api/v1/admin/audit?action=login").await.json();
+    assert_eq!(logins["entries"].as_array().unwrap().len(), 1);
+    for bad in ["action=x%25", "action=Login", "limit=many", "colour=1"] {
+        let refused = app.get(&format!("/api/v1/admin/audit?{bad}")).await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{bad}");
+    }
+}

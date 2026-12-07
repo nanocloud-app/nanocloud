@@ -1789,6 +1789,11 @@ body.drag-active::after {
   box-shadow: var(--shadow-sm);
 }
 
+/* Three theme choices fit on one row. */
+.theme-options {
+  grid-template-columns: repeat(3, 1fr);
+}
+
 .sort-option-btn.active {
   border-color: var(--color-interactive);
   background: var(--color-accent-subtle);

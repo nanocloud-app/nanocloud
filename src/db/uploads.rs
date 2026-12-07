@@ -135,6 +135,28 @@ pub fn find_resumable(
     .optional()
 }
 
+/// Uploads in progress, for the admin overview.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Summary {
+    pub count: u32,
+    /// Disk space reserved by them (their full sizes).
+    pub reserved_bytes: u64,
+}
+
+pub fn summary(conn: &Connection) -> rusqlite::Result<Summary> {
+    conn.query_row(
+        "SELECT count(*) AS count, coalesce(sum(size), 0) AS reserved FROM uploads",
+        [],
+        |row| {
+            Ok(Summary {
+                count: row.get("count")?,
+                reserved_bytes: get_u64(row, "reserved")?,
+            })
+        },
+    )
+}
+
 /// Number of uploads in progress for an owner (`None`: public visitors).
 pub fn count_for_owner(conn: &Connection, owner_user_id: Option<i64>) -> rusqlite::Result<u32> {
     conn.query_row(

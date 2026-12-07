@@ -29,4 +29,6 @@ pub struct AppState {
     pub uploads: Arc<Uploads>,
     /// Whether the first admin has been created.
     pub setup: Arc<SetupStatus>,
+    /// When this process started (unix seconds), for the uptime.
+    pub started_at: i64,
 }

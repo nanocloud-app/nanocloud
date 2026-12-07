@@ -3,6 +3,7 @@
 // refresh bookkeeping, and who is looking at the page (from api/v1/me).
 
 import { REFRESH_DEBOUNCE_MS } from './constants.js';
+import { getPref, setPref } from './prefs.js';
 
 /** Current relative path within the uploads tree. Empty string means root. */
 let currentPath = '';
@@ -182,37 +183,17 @@ export function getSession() {
   return { ...session, permissions: { ...session.permissions } };
 }
 
-/** localStorage key of the admin's "show hidden items" choice. */
-const SHOW_HIDDEN_STORAGE_KEY = 'nanocloud.showHidden';
-
-/** The admin's "show hidden items" choice, kept across visits. */
-let showHidden = readStoredFlag(SHOW_HIDDEN_STORAGE_KEY);
-
-function readStoredFlag(key) {
-  try {
-    return localStorage.getItem(key) === '1';
-  } catch {
-    return false; // Storage blocked (some private modes).
-  }
-}
-
 /**
  * Whether listings and searches should include hidden items (names starting
  * with a dot). Only admins can see them; for everyone else this is false.
  */
 export function showHiddenItems() {
-  return isAdmin() && showHidden;
+  return isAdmin() && getPref('showHidden');
 }
 
-/** Change (and remember) the admin's "show hidden items" choice. */
+/** Change (and remember, see prefs.js) the admin's "show hidden items" choice. */
 export function setShowHiddenItems(show) {
-  showHidden = !!show;
-  try {
-    if (showHidden) localStorage.setItem(SHOW_HIDDEN_STORAGE_KEY, '1');
-    else localStorage.removeItem(SHOW_HIDDEN_STORAGE_KEY);
-  } catch {
-    // Storage blocked: the choice lasts until the page is closed.
-  }
+  setPref('showHidden', !!show);
 }
 
 /** Whether the visitor is an admin (who also sees hidden items). */

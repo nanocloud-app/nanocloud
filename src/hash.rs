@@ -25,6 +25,21 @@ pub fn to_hex(bytes: &[u8]) -> String {
         })
 }
 
+/// Decodes exactly `N` bytes from hex (either case). `None` if `text` is not
+/// `2 * N` hex digits.
+pub fn from_hex<const N: usize>(text: &str) -> Option<[u8; N]> {
+    // Checked up front: `from_str_radix` would also accept a leading `+`.
+    if text.len() != 2 * N || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut out = [0u8; N];
+    for (byte, pair) in out.iter_mut().zip(text.as_bytes().chunks_exact(2)) {
+        let digit = |b: u8| (b as char).to_digit(16).expect("checked above") as u8;
+        *byte = digit(pair[0]) << 4 | digit(pair[1]);
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -36,5 +51,14 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert_eq!(to_hex(&[0x00, 0x0f, 0xff]), "000fff");
+    }
+
+    #[test]
+    fn hex_round_trip() {
+        assert_eq!(from_hex::<3>("000fFF"), Some([0x00, 0x0f, 0xff]));
+        assert_eq!(from_hex::<3>(&to_hex(&[1, 2, 3])), Some([1, 2, 3]));
+        for bad in ["", "000f", "000fff00", "00 fff", "+0ffff", "ééé"] {
+            assert_eq!(from_hex::<3>(bad), None, "{bad:?}");
+        }
     }
 }

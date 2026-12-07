@@ -51,8 +51,9 @@ async function errorFrom(response) {
  * Performs a request and returns the fetch Response (still unread) once it
  * is known to be successful.
  */
-async function send(method, path, { query, body, signal } = {}) {
-  const init = { method, credentials: 'same-origin', cache: 'no-store', signal };
+async function send(method, path, { query, body, signal, keepalive } = {}) {
+  // `keepalive` lets a request finish after the page is closed.
+  const init = { method, credentials: 'same-origin', cache: 'no-store', signal, keepalive };
   if (body !== undefined) {
     init.headers = { 'Content-Type': 'application/json' };
     init.body = JSON.stringify(body);
@@ -90,8 +91,9 @@ export function getInfo() {
 
 /**
  * Who is looking at the page:
- * `{principal: "admin"|"user"|"public", user, permissions, readOnly}`.
- * `permissions` already takes read-only mode into account.
+ * `{principal: "admin"|"user"|"public", user, permissions, readOnly,
+ * preferences}`. `permissions` already takes read-only mode into account;
+ * `preferences` is null for the public visitor.
  */
 export function getMe() {
   return request('GET', 'me');
@@ -100,6 +102,108 @@ export function getMe() {
 /** Ends the session (the server also clears the cookie). */
 export function logout() {
   return request('POST', 'auth/logout');
+}
+
+// ------------------------------------------------------------ own account
+
+/**
+ * Stores display preferences (only those given change):
+ * `{theme?, viewMode?, sort?, showHidden?}`. Resolves with all of them.
+ */
+export function savePreferences(changes, { keepalive = false } = {}) {
+  return request('PUT', 'me/preferences', { body: changes, keepalive });
+}
+
+/** Changes the user's own password; other devices are signed out. */
+export function changePassword(current, newPassword) {
+  return request('POST', 'me/password', { body: { current, new: newPassword } });
+}
+
+/**
+ * The user's active sessions: `[{id, createdAt, lastSeenAt, expiresAt,
+ * ip, userAgent, current}]`, most recently used first.
+ */
+export function mySessions() {
+  return request('GET', 'me/sessions');
+}
+
+/** Signs one of the user's devices out. */
+export function revokeMySession(id) {
+  return request('DELETE', `me/sessions/${encodeURIComponent(id)}`);
+}
+
+/** Signs out every device but this one. Resolves with `{revoked}`. */
+export function revokeMyOtherSessions() {
+  return request('DELETE', 'me/sessions');
+}
+
+// ------------------------------------------------------------ admin console
+
+/** Every account: `[{id, username, role, disabled, permissions, createdAt, lastLoginAt}]`. */
+export function adminListUsers() {
+  return request('GET', 'admin/users');
+}
+
+/**
+ * Creates an account. Without `password` one is generated: the answer
+ * `{user, generatedPassword?}` carries it, this once.
+ */
+export function adminCreateUser({ username, password, role, permissions }) {
+  return request('POST', 'admin/users', { body: { username, password, role, permissions } });
+}
+
+/** Changes `{username?, role?, disabled?, permissions?}` of an account. */
+export function adminUpdateUser(id, changes) {
+  return request('PATCH', `admin/users/${id}`, { body: changes });
+}
+
+export function adminDeleteUser(id) {
+  return request('DELETE', `admin/users/${id}`);
+}
+
+/**
+ * Sets a new password (generated when `password` is empty) and signs the
+ * user out everywhere. Resolves with `{user, generatedPassword?}`.
+ */
+export function adminResetPassword(id, password) {
+  return request('POST', `admin/users/${id}/password`, { body: password ? { password } : {} });
+}
+
+/** Signs a user out everywhere. Resolves with `{revoked}`. */
+export function adminRevokeUserSessions(id) {
+  return request('DELETE', `admin/users/${id}/sessions`);
+}
+
+/** Every active session (with `userId`, `username`, `current`). */
+export function adminListSessions() {
+  return request('GET', 'admin/sessions');
+}
+
+export function adminRevokeSession(id) {
+  return request('DELETE', `admin/sessions/${encodeURIComponent(id)}`);
+}
+
+/** The runtime settings (see src/api/admin/settings.rs for the fields). */
+export function adminGetSettings() {
+  return request('GET', 'admin/settings');
+}
+
+/** Changes the settings given; resolves with all of them. */
+export function adminUpdateSettings(changes) {
+  return request('PATCH', 'admin/settings', { body: changes });
+}
+
+/** Version, uptime, disk, unfinished uploads, sessions and user counts. */
+export function adminOverview() {
+  return request('GET', 'admin/overview');
+}
+
+/**
+ * One page of the audit log, newest first: `{entries, nextBefore}`. Pass
+ * `nextBefore` back as `before` for the next page.
+ */
+export function adminAuditLog({ before, action, limit } = {}) {
+  return request('GET', 'admin/audit', { query: { before, action, limit } });
 }
 
 // ------------------------------------------------------------ browsing

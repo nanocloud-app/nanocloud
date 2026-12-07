@@ -17,6 +17,7 @@ use crate::{
     clock,
     db::{
         audit::{self, Action, Actor, Entry},
+        prefs::{self, Preferences},
         sessions,
         users::{self, User},
     },
@@ -41,17 +42,30 @@ pub struct Me {
     /// UI can hide what would be refused anyway.
     permissions: Permissions,
     read_only: bool,
+    /// The user's stored preferences, which the page applies and mirrors
+    /// into `localStorage`. `None` for the public visitor, whose
+    /// preferences live in the browser only.
+    preferences: Option<Preferences>,
 }
 
 impl Me {
-    /// Describes `principal`, reading the current read-only setting.
+    /// Describes `principal`, reading the current read-only setting and the
+    /// user's preferences.
     pub async fn of(state: &AppState, principal: &Principal) -> AppResult<Self> {
         let read_only = perms::read_only(state).await?;
+        let preferences = match principal.user() {
+            Some(user) => {
+                let id = user.id;
+                Some(state.db.read(move |conn| prefs::get(conn, id)).await?)
+            }
+            None => None,
+        };
         Ok(Self {
             principal: principal.kind(),
             user: principal.user().cloned(),
             permissions: perms::effective(principal, read_only),
             read_only,
+            preferences,
         })
     }
 }

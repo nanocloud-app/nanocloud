@@ -178,6 +178,38 @@ impl TestApp {
         self.send(request).await
     }
 
+    /// Sends a request with any method and an optional JSON body. With
+    /// `cookie` set it replaces the stored session (`Some("")` sends none).
+    pub async fn call(
+        &self,
+        method: &str,
+        uri: &str,
+        body: Option<serde_json::Value>,
+        cookie: Option<&str>,
+    ) -> TestResponse {
+        let mut builder = Request::builder().method(method).uri(uri);
+        if let Some(cookie) = cookie {
+            builder = builder.header(header::COOKIE, cookie);
+        }
+        let request = match body {
+            Some(body) => builder
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string())),
+            None => builder.body(Body::empty()),
+        }
+        .unwrap();
+        self.send(request).await
+    }
+
+    /// Creates an account and logs it in; returns its session cookie.
+    pub async fn user_session(&self, name: &str, role: Role, perms: Permissions) -> String {
+        let password = format!("{name}-password");
+        self.create_user(name, &password, role, perms).await;
+        let response = self.login(name, &password).await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.text());
+        response.session_cookie().expect("login sets a cookie")
+    }
+
     /// Sends any request, from [`DEFAULT_PEER`].
     pub async fn send(&self, request: Request<Body>) -> TestResponse {
         self.send_from(DEFAULT_PEER, request).await

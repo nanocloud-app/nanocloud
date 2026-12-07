@@ -160,6 +160,43 @@ async fn pages_after_setup() {
 }
 
 #[tokio::test]
+async fn account_and_admin_pages_need_the_right_session() {
+    let app = TestApp::new();
+    for uri in ["/account", "/admin"] {
+        assert_eq!(location(&app.get(uri).await), Some("setup"), "{uri}");
+    }
+
+    let app = TestApp::new().with_admin().await;
+    // Admins see both pages.
+    let admin = app.get("/admin").await;
+    assert_eq!(admin.status, StatusCode::OK);
+    assert!(admin.text().contains("id=\"createUserForm\""));
+    let account = app.get("/account").await;
+    assert_eq!(account.status, StatusCode::OK);
+    assert!(account.text().contains("id=\"passwordForm\""));
+
+    // Other users have an account page, but no admin console.
+    let bob = app.user_session("bob", Role::User, Permissions::NONE).await;
+    let as_bob = get_with_cookie(&app, "/admin", &bob).await;
+    assert_eq!(location(&as_bob), Some("./"));
+    assert_eq!(
+        get_with_cookie(&app, "/account", &bob).await.status,
+        StatusCode::OK
+    );
+
+    // Without an account (even with public access on): the login page.
+    app.state
+        .db
+        .write(|tx| settings::PUBLIC_ENABLED.set(tx, &true))
+        .await
+        .unwrap();
+    for uri in ["/account", "/admin"] {
+        let anonymous = get_with_cookie(&app, uri, "").await;
+        assert_eq!(location(&anonymous), Some("login"), "{uri}");
+    }
+}
+
+#[tokio::test]
 async fn public_access_lets_visitors_in() {
     let app = TestApp::new().with_admin().await;
     assert_eq!(
@@ -454,10 +491,10 @@ async fn security_headers_are_set() {
     );
 
     // Each page's CSP allows exactly its inline scripts, by hash.
-    for uri in ["/", "/login", "/setup"] {
+    for uri in ["/", "/login", "/setup", "/account", "/admin"] {
         let anonymous_setup = TestApp::new();
         let page = match uri {
-            "/" => app.get(uri).await,
+            "/" | "/account" | "/admin" => app.get(uri).await,
             "/login" => get_with_cookie(&app, uri, "").await,
             _ => anonymous_setup.get(uri).await,
         };

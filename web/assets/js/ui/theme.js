@@ -1,31 +1,26 @@
 /**
  * theme.js
  * ─────────────────────────────────────────────────────────────
- * Theme management module for NanoCloud.
+ * Light / dark theme.
  *
- * Responsibilities:
- *  - Read the user's saved preference from localStorage
- *  - Fall back to the OS-level prefers-color-scheme when no
- *    manual preference has been saved
- *  - Apply the effective theme by setting data-theme on <html>
- *  - Listen for OS-level changes and auto-switch (only when the
- *    user has NOT set a manual override)
- *  - Wire the header toggle button
- *  - Expose initTheme(), toggleTheme(), and getTheme()
+ * The preference ('light' | 'dark' | 'system') is kept by prefs.js, which
+ * mirrors it in localStorage and, for signed-in users, on the server.
+ * This module turns it into the effective theme ('light' | 'dark') on
+ * <html data-theme>, keeps the header toggle button in step, and follows
+ * the operating system while the preference is 'system'.
  *
- * Theme storage key: 'nanocloud-theme'
- * Possible values  : 'light' | 'dark' | null (= follow OS)
+ * The inline anti-flash script in each page's <head> applies the theme
+ * from the mirror before the first paint; initTheme() takes over from
+ * there.
  *
- * To add a new theme in the future:
- *  1. Add a [data-theme="your-theme"] block in variables.css
- *  2. Add the new value to the VALID_THEMES set below
- *  3. Extend the toggle cycle in toggleTheme() if desired
+ * To add a theme: add a [data-theme="..."] block in variables.css, allow
+ * the value in prefs.js and in src/db/prefs.rs, and extend the toggle.
  * ─────────────────────────────────────────────────────────────
  */
 
-const STORAGE_KEY   = 'nanocloud-theme';
-const THEME_ATTR    = 'data-theme';
-const VALID_THEMES  = new Set(['light', 'dark']);
+import { getPref, setPref, onPrefsChange } from '../prefs.js';
+
+const THEME_ATTR = 'data-theme';
 
 // ── Button icon / label maps ──────────────────────────────────
 const TOGGLE_ICON  = { light: '🌙', dark: '☀️' };
@@ -38,97 +33,85 @@ const TOGGLE_TITLE = {
 // Public API
 // ─────────────────────────────────────────────────────────────
 
-/**
- * Return the currently active theme ('light' | 'dark').
- * Reads the attribute that was already applied to <html>.
- */
+/** The theme in effect ('light' | 'dark'). */
 export function getTheme() {
-  return document.documentElement.getAttribute(THEME_ATTR) || _resolveTheme();
+  return document.documentElement.getAttribute(THEME_ATTR) || effectiveTheme();
+}
+
+/** The chosen preference ('light' | 'dark' | 'system'). */
+export function getThemePreference() {
+  return getPref('theme');
+}
+
+/** Chooses 'light', 'dark' or 'system' (follow the OS). */
+export function setThemePreference(preference) {
+  setPref('theme', preference);
+  applyTheme(effectiveTheme());
 }
 
 /**
- * Toggle between 'light' and 'dark', persist the choice, and
- * apply it immediately.
+ * The header button: switches to the other theme. That is an explicit
+ * choice, so it stops following the OS.
  */
 export function toggleTheme() {
-  const next = getTheme() === 'dark' ? 'light' : 'dark';
-  localStorage.setItem(STORAGE_KEY, next);
-  _applyTheme(next);
+  setThemePreference(getTheme() === 'dark' ? 'light' : 'dark');
 }
 
 /**
- * Initialise the theme system.
- * Call once from main.js after the DOM is ready.
+ * Initialise the theme system. Call once per page, before other UI renders.
  *
- * - Applies the correct theme (saved preference or OS default)
- * - Wires the toggle button (#themeToggleBtn)
- * - Listens for OS-level preference changes
+ * - Applies the theme (fixes the button label set by the anti-flash script)
+ * - Wires the toggle button (#themeToggleBtn) and the
+ *   Light / Dark / System buttons ([data-theme-choice])
+ * - Follows the OS while the preference is 'system'
+ * - Re-applies when the preference arrives from the server
  */
 export function initTheme() {
-  // Apply the resolved theme (the anti-FOUC inline script in
-  // <head> already set the attribute, but we still call this to
-  // ensure the button label is correct and the listener is set up)
-  _applyTheme(_resolveTheme());
+  applyTheme(effectiveTheme());
 
-  // Wire the toggle button
-  const btn = document.getElementById('themeToggleBtn');
-  if (btn) {
-    btn.addEventListener('click', toggleTheme);
+  document.getElementById('themeToggleBtn')?.addEventListener('click', toggleTheme);
+  for (const btn of document.querySelectorAll('[data-theme-choice]')) {
+    btn.addEventListener('click', () => setThemePreference(btn.dataset.themeChoice));
   }
 
-  // Auto-switch when the OS preference changes — but only when
-  // the user has NOT saved a manual override
-  _osMediaQuery().addEventListener('change', _handleOsChange);
+  osDarkQuery().addEventListener('change', () => {
+    if (getPref('theme') === 'system') applyTheme(effectiveTheme());
+  });
+
+  onPrefsChange(names => {
+    if (names.includes('theme')) applyTheme(effectiveTheme());
+  });
 }
 
 // ─────────────────────────────────────────────────────────────
 // Private helpers
 // ─────────────────────────────────────────────────────────────
 
-/**
- * Resolve the effective theme:
- *   1. Saved manual preference (localStorage)
- *   2. OS preference (prefers-color-scheme)
- *   3. Default: 'light'
- */
-function _resolveTheme() {
-  const saved = localStorage.getItem(STORAGE_KEY);
-  if (saved && VALID_THEMES.has(saved)) return saved;
-  return _osMediaQuery().matches ? 'dark' : 'light';
+/** The preference, with 'system' resolved through the OS setting. */
+function effectiveTheme() {
+  const preference = getPref('theme');
+  if (preference === 'light' || preference === 'dark') return preference;
+  return osDarkQuery().matches ? 'dark' : 'light';
 }
 
 /**
- * Apply a theme: set the attribute on <html> and update the
- * toggle button's icon and accessible label.
+ * Sets the attribute on <html> and updates the controls: the toggle
+ * button and the Light / Dark / System choice (View Options), if present.
  */
-function _applyTheme(theme) {
+function applyTheme(theme) {
   document.documentElement.setAttribute(THEME_ATTR, theme);
-  _updateToggleButton(theme);
-}
-
-/**
- * Update the toggle button's visual state to reflect the
- * currently active theme.
- */
-function _updateToggleButton(theme) {
+  const preference = getPref('theme');
+  for (const choice of document.querySelectorAll('[data-theme-choice]')) {
+    choice.classList.toggle('active', choice.dataset.themeChoice === preference);
+  }
   const btn = document.getElementById('themeToggleBtn');
   if (!btn) return;
-  btn.textContent  = TOGGLE_ICON[theme]  ?? '🌙';
-  btn.title        = TOGGLE_TITLE[theme] ?? 'Toggle theme';
+  btn.textContent = TOGGLE_ICON[theme] ?? '🌙';
+  btn.title = TOGGLE_TITLE[theme] ?? 'Toggle theme';
   btn.setAttribute('aria-label', btn.title);
   btn.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
 }
 
-/**
- * Handle an OS-level color-scheme change.
- * Only acts when the user has no saved manual preference.
- */
-function _handleOsChange(e) {
-  if (localStorage.getItem(STORAGE_KEY)) return; // manual override wins
-  _applyTheme(e.matches ? 'dark' : 'light');
-}
-
-/** Convenience wrapper for the OS media query. */
-function _osMediaQuery() {
+function osDarkQuery() {
   return window.matchMedia('(prefers-color-scheme: dark)');
 }

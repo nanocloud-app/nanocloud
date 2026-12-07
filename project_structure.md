@@ -71,7 +71,8 @@ nanocloud/
 │   │   ├── token.rs              # random tokens, sha256-at-rest helpers
 │   │   ├── session.rs            # cookie build/parse, Secure=auto (direct TLS / trusted proxy)
 │   │   ├── principal.rs          # Principal { Admin(User) | User(User) | Public(perms) } + Axum
-│   │   │                         #   extractors (Principal, CurrentSession)
+│   │   │                         #   extractors (Principal, CurrentSession, SignedIn, Admin)
+│   │   ├── accounts.rs           # admin account changes: no self-lockout, an enabled admin remains, audited
 │   │   ├── csrf.rs               # Origin / Sec-Fetch-Site check middleware
 │   │   ├── throttle.rs           # login rate limiting (per IP, per username)
 │   │   └── setup.rs              # first-run setup token lifecycle
@@ -125,16 +126,22 @@ nanocloud/
 │       ├── fs.rs                 # GET /fs/list, POST /fs/mkdir|rename|move|delete, GET /fs/search
 │       ├── files.rs              # GET|HEAD /files/content?path=… (download/stream)
 │       ├── uploads.rs            # /uploads… (see stack.md §3.3)
-│       ├── admin.rs              # /admin/users…, /admin/settings, /admin/stats, /admin/audit
+│       ├── admin/
+│       │   ├── mod.rs            # /admin/* routes (Admin extractor on every handler)
+│       │   ├── users.rs          # users CRUD, role, disable, permissions, password reset, sign out
+│       │   ├── sessions.rs       # every active session, revoke
+│       │   ├── settings.rs       # runtime settings view + validated PATCH
+│       │   └── overview.rs       # GET /admin/overview (stats), GET /admin/audit (paged)
 │       └── shares.rs             # /shares…, /s/{token} (milestone "sharing")
 │
 ├── web/                          # frontend — vanilla HTML/CSS/ES modules, embedded at build time
 │   ├── index.html                # file manager (template: {{BUILD}}, {{IMPORTMAP}})
 │   ├── login.html
 │   ├── setup.html
-│   ├── admin.html
+│   ├── admin.html                # admin console (admins only, gated in src/web/mod.rs)
+│   ├── account.html              # own password and sessions (signed-in users)
 │   └── assets/
-│       ├── css/                  # existing files moved here unchanged (+ admin.css, auth.css)
+│       ├── css/                  # existing files moved here unchanged (+ auth.css, console.css)
 │       ├── images/
 │       └── js/
 │           ├── main.js           # existing, adapted
@@ -148,22 +155,28 @@ nanocloud/
 │           ├── upload/
 │           │   └── chunked.js    # UploadTask: whole or chunked, parallel chunks, resume, retry, pause/cancel
 │           ├── ui/               # existing ui/*.js modules, adapted for permissions
-│           ├── pages/
-│           │   ├── authForm.js   # shared helpers of the login and setup pages
-│           │   ├── login.js
-│           │   └── setup.js
-│           └── admin/
-│               ├── admin.js      # console shell & navigation
-│               ├── users.js      # user list / edit / reset password / permission flags
-│               ├── settings.js   # public access, read-only, limits, update check
-│               └── overview.js   # stats, sessions, audit log
+│           └── pages/
+│               ├── authForm.js   # shared helpers of the login and setup pages
+│               ├── login.js
+│               ├── setup.js
+│               ├── console.js    # shared by admin + account: DOM builder, page frame, sessions table
+│               ├── account.js    # password change, own sessions
+│               ├── admin.js      # console shell: tabs selected by the URL hash
+│               └── admin/
+│                   ├── permissions.js # the four permission checkboxes
+│                   ├── users.js      # add / rename / role / disable / permissions / reset / delete
+│                   ├── settings.js   # public access, read-only, limits, retention, update check
+│                   ├── overview.js   # stats and every active session
+│                   └── audit.js      # audit log, filter by action, paging
 │
 ├── tests/                        # integration tests (in-process via tower::ServiceExt + tempdir)
 │   ├── common/mod.rs             # TestApp: temp data dir, seeded admin/user, http helpers
 │   ├── routing.rs                # healthz, 404s, JSON error shape
 │   ├── startup.rs                # first start, restart, downgrade guard, config errors
 │   ├── web.rs                    # page rendering, import map, cache headers, /info
-│   ├── auth.rs                   # setup, login/logout, sessions, CSRF, throttle, headers
+│   ├── auth.rs                   # setup, login/logout, sessions, CSRF, throttle, headers, page gating
+│   ├── admin.rs                  # admin-only routes, last-admin guard, accounts, settings, sessions, audit
+│   ├── me.rs                     # preferences (incl. restart), password change, own sessions
 │   ├── cli.rs                    # admin/user commands run as a process against a live server
 │   ├── fs.rs                     # list, hidden items, bad paths, symlinks, ops, audit, permission matrix, search
 │   ├── uploads.rs
@@ -229,7 +242,7 @@ Timestamps are unix seconds (INTEGER). Paths are stored relative to the storage 
 
 | Path | Who | Purpose |
 |---|---|---|
-| `GET /`, `/login`, `/setup`, `/admin` | per page | rendered HTML pages. Before setup everything redirects to `/setup` |
+| `GET /`, `/login`, `/setup`, `/account`, `/admin` | per page | rendered HTML pages. Before setup everything redirects to `/setup` |
 | `GET /assets/**?v=BUILD` | anyone | embedded static assets (immutable when `v` matches) |
 | `GET /healthz` | anyone | liveness |
 | `/api/v1/setup` | setup token | create first admin |
@@ -238,7 +251,7 @@ Timestamps are unix seconds (INTEGER). Paths are stored relative to the storage 
 | `/api/v1/fs/*` | principal + perms | list, search, mkdir, rename, move, delete |
 | `/api/v1/files/content` | principal | download / stream (Range, conditional) |
 | `/api/v1/uploads/*` | principal + `upload` | chunked & single uploads |
-| `/api/v1/admin/*` | admin | users, settings, stats, audit |
+| `/api/v1/admin/*` | admin | users, sessions, settings, overview, audit |
 | `/api/v1/shares/*`, `/s/{token}` | users / anyone with token | share links (S) |
 
 Conventions: JSON in and out; errors are `{ "error": { "code": "permission_denied", "message": "…" } }` with matching HTTP status; paths are passed as `path=` query or body fields (`/`-separated, relative to the storage root).

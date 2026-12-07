@@ -49,6 +49,8 @@
                         <div class="user-menu" id="userMenu" hidden>
                             <span class="user-name" id="userName"></span>
                             <button class="user-menu-btn" id="logoutBtn" type="button" hidden>Log out</button>
+                            <a class="user-menu-btn" id="adminLink" href="admin" hidden>Admin</a>
+                            <a class="user-menu-btn" id="accountLink" href="account" hidden>Account</a>
                             <a class="user-menu-btn" id="loginLink" href="login" hidden>Log in</a>
                         </div>
                     </div>
@@ -257,6 +259,25 @@
                         <button class="sort-option-btn" data-sort="size-asc" title="Size (Smallest First)">
                             <span class="sort-icon">📊</span>
                             <span class="sort-label">Size (Smallest)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Theme Section (see ui/theme.js) -->
+                <div class="options-section">
+                    <h3 class="options-section-title">Theme</h3>
+                    <div class="sort-options-grid theme-options">
+                        <button class="sort-option-btn" type="button" data-theme-choice="light" title="Always light">
+                            <span class="sort-icon">☀️</span>
+                            <span class="sort-label">Light</span>
+                        </button>
+                        <button class="sort-option-btn" type="button" data-theme-choice="dark" title="Always dark">
+                            <span class="sort-icon">🌙</span>
+                            <span class="sort-label">Dark</span>
+                        </button>
+                        <button class="sort-option-btn" type="button" data-theme-choice="system" title="Follow the device setting">
+                            <span class="sort-icon">🖥️</span>
+                            <span class="sort-label">System</span>
                         </button>
                     </div>
                 </div>

@@ -5,6 +5,7 @@
 //! Account rules shared by setup, the CLI and (later) the admin console are
 //! defined here too, so every entry point validates names the same way.
 
+pub mod accounts;
 pub mod csrf;
 pub mod password;
 pub mod principal;

@@ -23,7 +23,7 @@ Inputs: `requirements.md` (IDs like `UP-3`), `stack.md`, `project_structure.md`
 | M4 | Filesystem API, permissions & search | SP-1…10, FM-1…7, UI-1…4, SH-1 | 🟨 |
 | M5 | Streaming / download engine | ST-1…6 | 🟨 |
 | M6 | Upload engine (chunked, resumable) | UP-1…12, NF-4/5/6 | 🟨 |
-| M7 | Admin console, preferences & audit | AD-1…6, PR-1…4, AU-10, SP-7/11 | ⬜ |
+| M7 | Admin console, preferences & audit | AD-1…6, PR-1…4, AU-10, SP-7/11 | 🟨 |
 | M8 | Update check & guided CLI updater | AD-7, OP-8/9 | ⬜ |
 | M9 | Packaging, cross-platform release & Pi validation | NF-1/2/4/9, NF-4 targets | ⬜ |
 | M10 | Documentation, hardening & v4.0.0 release | MG-7, all | ⬜ |
@@ -345,19 +345,65 @@ Notes (2026-12-07)
 
 ---
 
-## M7 — Admin console, preferences & audit ⬜
+## M7 — Admin console, preferences & audit 🟨
 **Goal:** full administration from the browser, plus per-user preferences.
 
 Tasks
-- [ ] Admin API: users CRUD, disable, role, permission flags, reset password (set new / one-time reset link), revoke sessions; settings (public access + public perms, default user perms, read-only, upload/stream limits, stale TTL, update check); stats; audit log query
-- [ ] `admin.html` + `admin/*.js` (Users, Public access, Settings, Overview/sessions/audit), reusing the v3 CSS look
-- [ ] `GET/PUT /me/preferences` + `prefs.js` (theme, view mode, sort, show hidden), `localStorage` mirror, no FOUC; anonymous → localStorage only
-- [ ] `POST /me/password`; list/revoke own sessions (AU-10)
-- [ ] "Show hidden files" toggle for admins in the main UI
-- [ ] Janitor: audit log retention
+- [x] Admin API: users CRUD, disable, role, permission flags, reset password (set new or generated; the one-time reset link is deferred, see notes), revoke sessions; settings (public access + public perms, default user perms, read-only, upload/download limits, stale TTL, audit retention, update check); overview stats; audit log query
+- [x] `admin.html` + `pages/admin/*.js` (Users, Access & settings, Overview & sessions, Audit log), in the v3 look (same tokens, header gradient, buttons)
+- [x] `GET/PUT /me/preferences` + `prefs.js` (theme incl. "system", view mode, sort, show hidden), `localStorage` mirror, no FOUC; anonymous → localStorage only
+- [x] `POST /me/password`; list/revoke own sessions (AU-10), on the new `account.html`
+- [x] "Show hidden files" toggle for admins in the main UI (done in M4; now synced with the account)
+- [x] Janitor: audit log retention
+- [ ] Browser test of the admin console, account page and preference sync (Linux-host test, see notes)
 
 Tests: non-admin is denied every admin route; the last admin can't be demoted, disabled, or deleted; a permission change takes effect immediately; prefs round-trip and persist across a server restart and upgrade (migration fixture).
 Exit criteria: all user and permission management can be done without the CLI. The theme follows the user across two browsers.
+
+Notes (2026-12-07)
+- Verified locally: `fmt`, `clippy --all-targets -D warnings`, 234 tests (143 unit + 91 integration, including 7 in `tests/admin.rs`, 5 in `tests/me.rs` and the new page-gating test in `tests/auth.rs`), `cargo test --release` and `cargo deny check` pass. JS static checks (imports resolve, brackets balance) pass for all 33 modules.
+- Release binary, scripted over HTTP (28 checks):
+  - `/admin` and `/account` are served to the admin. A user gets `./` for `/admin` and 403 from the admin API. Public visitors get `login` for `/account`.
+  - Creating a user without a password returns a generated one, which logs in.
+  - A permission change shows in the user's next `/me`.
+  - The user's password change answers 204.
+  - Settings validation answers 400, and enabling public access works.
+  - The overview counts users; the audit log pages backwards; revoking a user's session from the admin list signs them out.
+  - Self-disable is refused with 403.
+- **Open:**
+  - Real-browser checks:
+    - all four admin tabs and the account page;
+    - the generated-password dialog (and its Copy fallback over plain HTTP);
+    - the exit criterion: the theme follows the user across two browsers.
+  - Logging in on a second browser applies the account's theme before the file manager paints. The login page writes the mirror before redirecting.
+- **Deviations:**
+  - **No one-time reset link.** The admin sets a password or has one generated, which is shown once. A link needs a new token table and a new page for little gain on a home server. The user can change the password on the Account page afterwards.
+  - **"Upgrade (migration fixture)" test:** `user_prefs` exists since the initial migration, so there is no older schema to upgrade from. The restart test covers persistence.
+  - **Settings show download limits, not stream limits.** M5 has one rate limit for all content (global and per download), and both are editable.
+- **Design decisions:**
+  - **Lockout rules** (`auth/accounts.rs`, one transaction with the audit entry):
+    - Admins cannot demote, disable or delete themselves → 403.
+    - After every change at least one enabled admin must remain → 409, as defense in depth.
+    - Disabling an account ends its sessions at once.
+    - Role and permission changes need nothing extra: every request reads them afresh.
+  - **Passwords:**
+    - A wrong current password answers 403, not 401: the frontend treats 401 as "session ended" and redirects to login.
+    - Changing one's own password signs out every *other* session. So does an admin resetting their own; for anyone else, a reset signs out every session.
+    - Wrong current passwords count towards the login throttle.
+  - **Session IDs** in lists are the hex token hash. It identifies the session but cannot be turned back into the token.
+  - **Preferences:**
+    - Stored per user on the server, with a `localStorage` mirror under the v3 keys, so the anti-flash script keeps working; "system" is stored as no value.
+    - Server values win on `/me` and login.
+    - Values only the browser has seed the account, so the first browser after upgrading from v3 keeps its choices.
+    - Changes are saved 800 ms after the last one, and flushed with `keepalive` on `pagehide`.
+    - `showHidden` is only stored for admins.
+  - **Settings:**
+    - `PATCH` takes only known fields (`deny_unknown_fields`).
+    - Ranges: stale uploads 1–720 h, audit retention 0–3650 days (0 = forever).
+    - Each change is audited with the patch as its detail.
+    - The form only sends edited fields, so rounding MB values for display never changes a stored byte value.
+  - **Audit log:** newest first, 100 per page (max 500), paged by entry ID (`before` / `nextBefore`), with an optional exact action filter. Retention is a daily job.
+  - **Pages:** `/admin` and `/account` are gated server-side, like the other pages: before setup → `setup`, no account → `login`, non-admin on `/admin` → `./`. All DOM is built with `textContent`; no server value is parsed as HTML.
 
 ---
 
@@ -426,3 +472,4 @@ Tasks
 - 2026-12-07 — M4 implemented: per-item batch results, streamed search with caps, hidden-items toggle pulled forward from M7; cross-disk moves deferred to the backlog.
 - 2026-12-07 — M5 implemented: inline only for script-free types, sniffing for extensionless names, `private, no-cache`; the real-player seeking check stays open for the Linux-host test.
 - 2026-12-07 — M6 implemented: in-place writes into a preallocated part file, fsync before a chunk counts, no-owner public sessions resumable by ID only; browser checks and the Pi exit criterion stay open for the Linux-host test.
+- 2026-12-07 — M7 implemented: no-self-lockout rules plus last-admin guard, 403 for a wrong current password, server-synced preferences with a localStorage mirror that seeds new accounts, gated /admin and /account pages; the one-time reset link is deferred, and browser checks stay open for the Linux-host test.
