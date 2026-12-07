@@ -148,6 +148,10 @@ async fn asset_cache_headers_depend_on_the_build_stamp() {
 }
 
 #[tokio::test]
+#[cfg_attr(
+    not(debug_assertions),
+    ignore = "Live mode is the default only in debug builds"
+)]
 async fn live_mode_never_marks_assets_immutable() {
     // Debug builds (which run the tests) default to Live mode.
     let app = TestApp::new().with_admin().await;

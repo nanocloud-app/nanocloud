@@ -1,5 +1,5 @@
 //! The audit log: security-relevant events (setup, logins, password resets,
-//! and later user and settings changes).
+//! changes to the shared storage, and later user and settings changes).
 
 use std::net::IpAddr;
 
@@ -20,6 +20,10 @@ pub enum Action {
     /// A password was reset (from the CLI or by an admin).
     PasswordReset,
     UserCreated,
+    FolderCreated,
+    Renamed,
+    Moved,
+    Deleted,
 }
 
 impl Action {
@@ -31,6 +35,10 @@ impl Action {
             Action::Logout => "logout",
             Action::PasswordReset => "password.reset",
             Action::UserCreated => "user.create",
+            Action::FolderCreated => "fs.mkdir",
+            Action::Renamed => "fs.rename",
+            Action::Moved => "fs.move",
+            Action::Deleted => "fs.delete",
         }
     }
 }

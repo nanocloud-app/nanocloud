@@ -1,21 +1,81 @@
 // ui/itemActions.js
 // File and directory operations (delete, rename, move, share)
+//
+// Move and delete send all chosen items in one request. The server handles
+// each item on its own and reports which ones failed and why, so one locked
+// file does not stop the rest.
 
-import { 
-  list as apiList, 
-  deleteFile as apiDeleteFile, 
-  deleteDir as apiDeleteDir,
-  renameFile as apiRenameFile,
-  renameDir as apiRenameDir,
-  moveItem as apiMoveItem
-} from '../nanocloudClient.js';
-import { DOWNLOAD_BASE } from '../constants.js';
-import { getCurrentPath, requestRefresh, isOperationAllowed } from '../state.js';
+import { listFolder, renameItem, moveItems, deleteItems, contentUrl } from '../api.js';
+import { folderLink } from '../nav.js';
+import { getCurrentPath, requestRefresh, showHiddenItems } from '../state.js';
+import { joinPath } from '../utils.js';
 import { showSuccess, showError, showWarning } from './toast.js';
 import { getSelectedItems, deselectAll } from './selection.js';
-import { getSearchMode, removeSearchResult, renameSearchResult } from './filterSort.js';
+import { getSearchMode, removeSearchResult, renameSearchResult, moveSearchResult } from './filterSort.js';
+
+/** Per-item failures shown as separate toasts; the rest are summarised. */
+const MAX_FAILURE_TOASTS = 3;
 
 let currentItems = [];
+
+/**
+ * The storage path of an item: deep search results carry it, items of the
+ * open folder are inside the current path.
+ * @param {Object} item
+ * @returns {string}
+ */
+function itemPath(item) {
+  return item.fullPath || joinPath(getCurrentPath(), item.name);
+}
+
+/** The last segment of a path. */
+function baseName(path) {
+  return path.slice(path.lastIndexOf('/') + 1);
+}
+
+/** "1 item" / "3 items". */
+function plural(count, noun = 'item') {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+/**
+ * Reports a batch result (`{done, failed}` from api.js) with toasts.
+ * @param {{done: string[], failed: Array<{path: string, message: string}>}} result
+ * @param {string} pastTense - e.g. 'deleted'
+ */
+function reportBatch(result, pastTense) {
+  const { done, failed } = result;
+  if (done.length === 1 && failed.length === 0) {
+    showSuccess(`${capitalize(pastTense)} "${baseName(done[0])}"`);
+  } else if (done.length > 0) {
+    showSuccess(`Successfully ${pastTense} ${plural(done.length)}`);
+  }
+
+  failed.slice(0, MAX_FAILURE_TOASTS).forEach(failure => {
+    showError(`"${baseName(failure.path)}": ${failure.message}`);
+  });
+  if (failed.length > MAX_FAILURE_TOASTS) {
+    showError(`${plural(failed.length)} could not be ${pastTense}`);
+  }
+}
+
+function capitalize(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/**
+ * Resolves the selected item IDs (names in a folder, full paths in deep
+ * search results) to the item objects.
+ * @returns {Array<Object>}
+ */
+function selectedItemObjects() {
+  const items = [];
+  for (const id of getSelectedItems()) {
+    const item = currentItems.find(i => (i.fullPath || i.name) === id);
+    if (item) items.push(item);
+  }
+  return items;
+}
 
 /**
  * Update current items reference
@@ -65,29 +125,18 @@ async function copyToClipboard(text) {
 }
 
 /**
- * Generate share URL for an item
+ * Generate share URL for an item: a deep link for folders, a download link
+ * for files. Either way the server checks the visitor's access when the
+ * link is opened.
  * @param {Object} item - Item to share
  * @returns {string} - Share URL
  */
 function getShareUrl(item) {
-  const origin = window.location.origin;
-  const pathname = window.location.pathname;
-  
+  const path = itemPath(item);
   if (item.type === 'dir') {
-    // Folder Logic: Generate deep-link URL
-    // Use fullPath from deep search results if available, otherwise construct from current path
-    const folderPath = item.fullPath || (getCurrentPath() ? `${getCurrentPath()}/${item.name}` : item.name);
-    return `${origin}${pathname}#path=${encodeURIComponent(folderPath)}`;
-  } else {
-    // File Logic: Generate direct download URL
-    // Use displayPath from deep search results if available, otherwise use current path
-    const parentPath = item.displayPath !== undefined ? item.displayPath : getCurrentPath();
-    
-    // Construct absolute download URL
-    const baseUrl = origin + pathname.substring(0, pathname.lastIndexOf('/') + 1);
-    const downloadUrl = `${baseUrl}${DOWNLOAD_BASE}?path=${encodeURIComponent(parentPath)}&file=${encodeURIComponent(item.name)}`;
-    return downloadUrl;
+    return folderLink(path);
   }
+  return new URL(contentUrl(path, { download: true }), window.location.href).href;
 }
 
 /**
@@ -129,125 +178,52 @@ export async function shareSelectedItem(targetItem = null) {
 }
 
 /**
- * Delete a single item
+ * Delete a single item (the 🗑️ button on an item).
  * @param {Object} entry - Item to delete
  */
 export async function deleteItem(entry) {
-  const message = entry.type === 'dir' 
+  const message = entry.type === 'dir'
     ? `Delete folder "${entry.name}" and all its contents?`
     : `Delete "${entry.name}"?`;
-  
   if (!confirm(message)) return;
-  
-  try {
-    // Use displayPath from deep search results if available, otherwise fall back to current path
-    const path = typeof entry.displayPath !== 'undefined' ? entry.displayPath : getCurrentPath();
-    
-    const resp = entry.type === 'dir' 
-      ? await apiDeleteDir(path, entry.name)
-      : await apiDeleteFile(path, entry.name);
-    
-    if (!resp.success) {
-      throw new Error(resp.message || 'Delete failed');
-    }
-    
-    showSuccess(`Deleted "${entry.name}"`);
-    
-    // If we are in deep search mode, we need to remove the item from the search results manually
-    // because requestRefresh only reloads the *current directory*, not the search results.
-    if (getSearchMode() === 'deep') {
-      // Use ID if available, otherwise name (though name is ambiguous in deep search, our ID refactor handles it)
-      // Actually, we should use the ID we used for the operation.
-      // But deleteItem takes `entry`. In deep search entry has fullPath.
-      removeSearchResult(entry.fullPath || entry.name);
-    }
-    
-    requestRefresh(true);
-  } catch (err) {
-    showError(`Error deleting "${entry.name}": ${err.message || err}`);
-  }
+  await deleteAndReport([entry]);
 }
 
 /**
- * Delete selected items
+ * Delete the selected items (or the given ones).
  * @param {Array} targetItems - Optional array of specific items to delete
  */
 export async function deleteSelectedItems(targetItems = null) {
-  let itemsToDelete = targetItems;
-  
-  if (!itemsToDelete) {
-    const selectedItems = getSelectedItems();
-    if (selectedItems.size === 0) return;
-    
-    const itemIds = Array.from(selectedItems);
-    // We need to resolve names for the confirmation message
-    // Note: This logic assumes at least one item can be found in currentItems
-    // If we used IDs that are not names, we must look them up.
-    // In normal view, ID=Name. In deep search, ID=FullPath.
-    // We can't easily display "Name" without finding the item first.
-    
-    // Let's resolve items first to get names
-    itemsToDelete = [];
-    for (const id of itemIds) {
-      const item = currentItems.find(i => (i.fullPath || i.name) === id);
-      if (item) itemsToDelete.push(item);
-    }
-    
-    if (itemsToDelete.length === 0) return;
-  }
+  const items = targetItems || selectedItemObjects();
+  if (items.length === 0) return;
 
-  const message = itemsToDelete.length === 1 
-    ? `Delete "${itemsToDelete[0].name}"?`
-    : `Delete ${itemsToDelete.length} selected items?`;
-  
+  const message = items.length === 1
+    ? `Delete "${items[0].name}"?`
+    : `Delete ${items.length} selected items?`;
   if (!confirm(message)) return;
-  
-  let successCount = 0;
-  let errorCount = 0;
-  
-  for (const item of itemsToDelete) {
-    // Declare itemName OUTSIDE the try block so it is accessible in the catch
-    // handler.  Previously it was const-scoped inside try {}, causing a
-    // ReferenceError whenever a delete operation failed.
-    const itemName = item.name;
 
-    try {
-      // Use displayPath from deep search results if available, otherwise fall back to current path
-      const path = typeof item.displayPath !== 'undefined' ? item.displayPath : getCurrentPath();
-
-      const resp = item.type === 'dir'
-        ? await apiDeleteDir(path, itemName)
-        : await apiDeleteFile(path, itemName);
-
-      if (resp.success) {
-        successCount++;
-      } else {
-        errorCount++;
-        showError(`Failed to delete "${itemName}": ${resp.message || 'Unknown error'}`);
-      }
-    } catch (err) {
-      errorCount++;
-      showError(`Error deleting "${itemName}": ${err.message || err}`);
-    }
-  }
-  
-  if (successCount > 0) {
-    showSuccess(`Successfully deleted ${successCount} item${successCount === 1 ? '' : 's'}`);
-    
-    // If in deep search, refresh UI by removing deleted items
-    if (getSearchMode() === 'deep') {
-      // itemsToDelete contains the objects we deleted
-      itemsToDelete.forEach(item => {
-        removeSearchResult(item.fullPath || item.name);
-      });
-    }
-  }
-  
-  if (errorCount > 0) {
-    showError(`Failed to delete ${errorCount} item${errorCount === 1 ? '' : 's'}`);
-  }
-  
+  await deleteAndReport(items);
   deselectAll();
+}
+
+/** Deletes items in one request and updates the UI. */
+async function deleteAndReport(items) {
+  try {
+    const result = await deleteItems(items.map(itemPath));
+    reportBatch(result, 'deleted');
+
+    // requestRefresh only reloads the open folder, so deep search results
+    // are updated by hand.
+    // An item inside a deleted folder is reported only as that folder.
+    if (getSearchMode() === 'deep') {
+      const isGone = path => result.done.some(done => path === done || path.startsWith(done + '/'));
+      items
+        .filter(item => isGone(itemPath(item)))
+        .forEach(item => removeSearchResult(item.fullPath || item.name));
+    }
+  } catch (err) {
+    showError(`Error deleting: ${err.message || err}`);
+  }
   requestRefresh(true);
 }
 
@@ -302,7 +278,11 @@ export async function renameSelectedItem(targetItem = null) {
   renameInput.select();
   
   // Handle rename confirmation
+  // Guards against a second Enter while the first rename is on its way.
+  let busy = false;
+
   const handleRename = async () => {
+    if (busy) return;
     const newName = renameInput.value.trim();
     
     if (!newName) {
@@ -314,22 +294,16 @@ export async function renameSelectedItem(targetItem = null) {
     }
     
     if (newName === itemName) {
-      renameModal.classList.add('hidden');
+      handleCancel();
       return;
     }
     
+    busy = true;
     try {
-      // Use displayPath from deep search results if available, otherwise fall back to current path
-      const path = typeof item.displayPath !== 'undefined' ? item.displayPath : getCurrentPath();
+      await renameItem(itemPath(item), newName);
+      // Done with this modal: its listeners must not fire for the next one.
+      cleanup();
 
-      const resp = item.type === 'dir'
-        ? await apiRenameDir(path, itemName, newName)
-        : await apiRenameFile(path, itemName, newName);
-      
-      if (!resp.success) {
-        throw new Error(resp.message || 'Rename failed');
-      }
-      
       showSuccess(`Renamed "${itemName}" to "${newName}"`);
       
       // If in deep search, update the item in the search results
@@ -345,6 +319,8 @@ export async function renameSelectedItem(targetItem = null) {
       msg.className = 'upload-error-message';
       msg.textContent = `Error: ${err.message || err}`;
       renameModalMessages.replaceChildren(msg);
+    } finally {
+      busy = false;
     }
   };
   
@@ -378,21 +354,14 @@ export async function renameSelectedItem(targetItem = null) {
 }
 
 /**
- * Move selected items
+ * Move selected items (or the given ones) into a folder chosen in the
+ * move modal.
  * @param {Array} targetItems - Optional array of specific items to move
  */
 export async function moveSelectedItems(targetItems = null) {
-  let itemIds = [];
-  
-  if (targetItems) {
-    // Use provided items
-    itemIds = targetItems.map(item => item.fullPath || item.name);
-  } else {
-    const selectedItems = getSelectedItems();
-    if (selectedItems.size === 0) return;
-    itemIds = Array.from(selectedItems);
-  }
-  
+  const items = targetItems || selectedItemObjects();
+  if (items.length === 0) return;
+
   // Show move modal
   const moveModal = document.getElementById('moveModal');
   const folderTree = document.getElementById('folderTree');
@@ -400,198 +369,197 @@ export async function moveSelectedItems(targetItems = null) {
   const moveCancelBtn = document.getElementById('moveCancelBtn');
   const moveModalClose = document.getElementById('moveModalClose');
   const moveModalMessages = document.getElementById('moveModalMessages');
-  
+
   if (!moveModal || !folderTree) {
     showError('Move modal not found');
     return;
   }
-  
+
+  /** Shows an error line inside the modal. */
+  const showModalError = (text) => {
+    const msg = document.createElement('div');
+    msg.className = 'upload-error-message';
+    msg.textContent = text;
+    moveModalMessages.replaceChildren(msg);
+  };
+
   // Clear previous messages and tree
-  moveModalMessages.innerHTML = '';
+  moveModalMessages.replaceChildren();
   folderTree.innerHTML = '<div class="list-loading">Loading folders...</div>';
-  
+
   moveModal.classList.remove('hidden');
-  
-  let selectedPath = null; // Start with null to detect if user has made a selection
-  let hasUserSelected = false; // Track if user has clicked on a folder
-  
+
+  // null until the user picks a folder ('' is the root, a valid choice).
+  let selectedPath = null;
+  let busy = false;
+
   // Build folder tree
   try {
-    const folders = await buildFolderTree();
+    const folders = await loadSubfolders('');
     renderFolderTree(folders, folderTree, (path) => {
       selectedPath = path;
-      hasUserSelected = true;
     });
   } catch (err) {
-    folderTree.innerHTML = `<div class="upload-error-message">Error loading folders: ${err.message}</div>`;
+    folderTree.replaceChildren();
+    showModalError(`Error loading folders: ${err.message || err}`);
   }
-  
+
   // Handle move confirmation
   const handleMove = async () => {
-    // Check if user has selected a folder
-    if (!hasUserSelected || selectedPath === null || selectedPath === undefined) {
-      moveModalMessages.innerHTML = '<div class="upload-error-message">Please select a destination folder</div>';
+    if (busy) return;
+    if (selectedPath === null) {
+      showModalError('Please select a destination folder');
       return;
     }
-    
-    // Only prevent move if trying to move to the same folder
-    // Note: selectedPath can be '' (root) or a path string
-    if (selectedPath === getCurrentPath()) {
-      moveModalMessages.innerHTML = '<div class="upload-error-message">Please select a different folder</div>';
-      showError('Please select a different folder');
+
+    // Items already in the chosen folder would only fail as conflicts.
+    const toMove = items.filter(item => parentOf(itemPath(item)) !== selectedPath);
+    if (toMove.length === 0) {
+      showModalError('Please select a different folder');
       return;
     }
-    
-    let successCount = 0;
-    let errorCount = 0;
-    
-    for (const id of itemIds) {
-      try {
-        const item = currentItems.find(i => (i.fullPath || i.name) === id);
-        if (!item) continue;
-        
-        const itemName = item.name;
-        
-        const resp = await apiMoveItem(
-          getCurrentPath(),
-          item.type,
-          itemName,
-          selectedPath
-        );
-        
-        if (resp.success) {
-          successCount++;
-        } else {
-          errorCount++;
-          showError(`Failed to move "${itemName}": ${resp.message || 'Unknown error'}`);
-        }
-      } catch (err) {
-        errorCount++;
-        showError(`Error moving "${itemName}": ${err.message || err}`);
+
+    busy = true;
+    try {
+      const result = await moveItems(toMove.map(itemPath), selectedPath);
+      reportBatch(result, 'moved');
+
+      if (getSearchMode() === 'deep') {
+        const moved = new Set(result.done);
+        toMove
+          .filter(item => moved.has(itemPath(item)))
+          .forEach(item => moveSearchResult(item.fullPath || item.name, selectedPath));
       }
+
+      moveModal.classList.add('hidden');
+      cleanup();
+      deselectAll();
+      requestRefresh(true);
+    } catch (err) {
+      // The whole request failed (e.g. the destination is gone): keep the
+      // modal open so another folder can be picked.
+      showModalError(`Error: ${err.message || err}`);
+    } finally {
+      busy = false;
     }
-    
-    if (successCount > 0) {
-      showSuccess(`Successfully moved ${successCount} item${successCount === 1 ? '' : 's'}`);
-    }
-    
-    if (errorCount > 0) {
-      showError(`Failed to move ${errorCount} item${errorCount === 1 ? '' : 's'}`);
-    }
-    
-    moveModal.classList.add('hidden');
-    deselectAll();
-    requestRefresh(true);
-    cleanup();
   };
-  
+
   // Handle cancel
   const handleCancel = () => {
     moveModal.classList.add('hidden');
     cleanup();
   };
-  
+
   // Cleanup function
   const cleanup = () => {
     moveConfirmBtn.removeEventListener('click', handleMove);
     moveCancelBtn.removeEventListener('click', handleCancel);
     moveModalClose.removeEventListener('click', handleCancel);
   };
-  
+
   // Add event listeners
   moveConfirmBtn.addEventListener('click', handleMove);
   moveCancelBtn.addEventListener('click', handleCancel);
   moveModalClose.addEventListener('click', handleCancel);
 }
 
-/**
- * Build folder tree recursively
- * @param {string} path - Current path
- * @param {number} depth - Current depth
- * @returns {Promise<Array>}
- */
-async function buildFolderTree(path = '', depth = 0) {
-  if (depth > 5) return []; // Limit recursion depth
-  
-  try {
-    const resp = await apiList(path);
-    if (!resp.success || !resp.items) return [];
-    
-    const folders = resp.items
-      .filter(item => item.type === 'dir')
-      .map(folder => ({
-        name: folder.name,
-        path: path ? `${path}/${folder.name}` : folder.name,
-        children: []
-      }));
-    
-    return folders;
-  } catch (err) {
-    console.error('Error building folder tree:', err);
-    return [];
-  }
+/** The folder containing a path ('' for top-level items). */
+function parentOf(path) {
+  const slash = path.lastIndexOf('/');
+  return slash < 0 ? '' : path.slice(0, slash);
 }
 
 /**
- * Render folder tree in the move modal
+ * Lists the subfolders of a folder for the move modal's tree.
+ * @param {string} path - Folder to list
+ * @returns {Promise<Array<{name: string, path: string, children: Array|null}>>}
+ *   `children` is null until the folder has been expanded.
+ */
+async function loadSubfolders(path) {
+  const resp = await listFolder(path, { hidden: showHiddenItems() });
+  return resp.items
+    .filter(item => item.type === 'dir')
+    .map(folder => ({
+      name: folder.name,
+      path: joinPath(path, folder.name),
+      children: null,
+    }));
+}
+
+/** Deepest level the tree expands to (0 = the top-level folders). */
+const MAX_TREE_LEVEL = 4;
+
+/** One clickable row of the folder tree. */
+function createTreeRow(label, level) {
+  const row = document.createElement('div');
+  row.className = 'folder-tree-item';
+  row.style.paddingLeft = `${level * 16 + 8}px`;
+
+  const icon = document.createElement('span');
+  icon.className = 'folder-icon';
+  icon.textContent = '📁';
+
+  const name = document.createElement('span');
+  name.className = 'folder-name';
+  name.textContent = label;
+
+  row.append(icon, name);
+  return row;
+}
+
+/**
+ * Render folder tree in the move modal. Clicking a folder selects it and
+ * loads its subfolders below it.
  * @param {Array} folders - Folder structure
  * @param {HTMLElement} container - Container element
  * @param {Function} onSelect - Callback when folder is selected
  * @param {number} level - Current nesting level
+ * @param {HTMLElement} tree - The whole tree (subtrees are rendered into a
+ *   detached container first, then moved into it)
  */
-function renderFolderTree(folders, container, onSelect, level = 0) {
-  container.innerHTML = '';
-  
+function renderFolderTree(folders, container, onSelect, level = 0, tree = container) {
+  container.replaceChildren();
+
+  const select = (row, path) => {
+    tree.querySelectorAll('.folder-tree-item').forEach(el => el.classList.remove('selected'));
+    row.classList.add('selected');
+    onSelect(path);
+  };
+
   // Add root option
   if (level === 0) {
-    const rootItem = document.createElement('div');
-    rootItem.className = 'folder-tree-item';
-    rootItem.style.paddingLeft = '8px';
-    rootItem.innerHTML = `
-      <span class="folder-icon">📁</span>
-      <span class="folder-name">Home (Root)</span>
-    `;
-    rootItem.addEventListener('click', () => {
-      container.querySelectorAll('.folder-tree-item').forEach(el => el.classList.remove('selected'));
-      rootItem.classList.add('selected');
-      onSelect('');
-    });
-    container.appendChild(rootItem);
+    const rootRow = createTreeRow('Home (Root)', 0);
+    rootRow.addEventListener('click', () => select(rootRow, ''));
+    container.appendChild(rootRow);
   }
-  
+
   // Add folders
   folders.forEach(folder => {
-    const item = document.createElement('div');
-    item.className = 'folder-tree-item';
-    item.style.paddingLeft = `${(level + 1) * 16 + 8}px`;
-    item.innerHTML = `
-      <span class="folder-icon">📁</span>
-      <span class="folder-name">${folder.name}</span>
-    `;
-    
-    item.addEventListener('click', async (e) => {
+    const row = createTreeRow(folder.name, level + 1);
+
+    row.addEventListener('click', async (e) => {
       e.stopPropagation();
-      container.querySelectorAll('.folder-tree-item').forEach(el => el.classList.remove('selected'));
-      item.classList.add('selected');
-      onSelect(folder.path);
-      
-      // Load subfolders if not already loaded
-      if (folder.children.length === 0 && level < 3) {
-        const subfolders = await buildFolderTree(folder.path, level + 1);
-        folder.children = subfolders;
-        
-        // Insert subfolders after this item
-        if (subfolders.length > 0) {
-          const subfoldersContainer = document.createElement('div');
-          renderFolderTree(subfolders, subfoldersContainer, onSelect, level + 1);
-          item.after(...subfoldersContainer.children);
-        }
+      select(row, folder.path);
+
+      // Load subfolders the first time a folder is opened
+      if (folder.children !== null || level >= MAX_TREE_LEVEL) return;
+      folder.children = [];
+      try {
+        folder.children = await loadSubfolders(folder.path);
+      } catch (err) {
+        console.warn('Cannot load subfolders:', err);
+        return;
+      }
+      if (folder.children.length > 0) {
+        const subtree = document.createElement('div');
+        renderFolderTree(folder.children, subtree, onSelect, level + 1, tree);
+        row.after(...subtree.children);
       }
     });
-    
-    container.appendChild(item);
+
+    container.appendChild(row);
   });
-  
+
   if (folders.length === 0 && level === 0) {
     const emptyMsg = document.createElement('div');
     emptyMsg.className = 'empty-state-description';

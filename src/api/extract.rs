@@ -1,8 +1,8 @@
 //! Request extractors shared by the API handlers.
 
 use axum::{
-    extract::{FromRequest, Request, rejection::JsonRejection},
-    http::{HeaderMap, header},
+    extract::{FromRequest, FromRequestParts, Request, rejection::JsonRejection},
+    http::{HeaderMap, header, request::Parts},
 };
 use serde::de::DeserializeOwned;
 
@@ -34,6 +34,29 @@ fn describe(rejection: &JsonRejection) -> String {
             "Expected a JSON body (Content-Type: application/json).".into()
         }
         other => format!("Invalid request body: {}", other.body_text()),
+    }
+}
+
+/// Like [`axum::extract::Query`], but a malformed query string produces the
+/// API's standard JSON error.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Query<T>(pub T);
+
+impl<S, T> FromRequestParts<S> for Query<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, AppError> {
+        match axum::extract::Query::<T>::from_request_parts(parts, state).await {
+            Ok(axum::extract::Query(value)) => Ok(Self(value)),
+            Err(rejection) => Err(AppError::BadRequest(format!(
+                "Invalid query string: {}",
+                rejection.body_text()
+            ))),
+        }
     }
 }
 

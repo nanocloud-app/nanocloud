@@ -1,6 +1,12 @@
 // updateChecker.js
 // Frontend update checker for NanoCloud
 // Handles checking for updates and triggering the update process
+//
+// Only init() (the version shown in the info modal) uses the v4 API so far;
+// checking for and installing updates still targets v3's update_api.php and
+// is rebuilt in M8.
+
+import { getInfo } from './api.js';
 
 /**
  * Update checker module
@@ -21,12 +27,8 @@ export class UpdateChecker {
     async init() {
         try {
             // Load current version
-            const response = await fetch('update_api.php?action=get_version');
-            const data = await response.json();
-            
-            if (data.success) {
-                this.currentVersion = data.version.version;
-            }
+            const info = await getInfo();
+            this.currentVersion = info.version;
         } catch (error) {
             console.error('Failed to load version:', error);
         }

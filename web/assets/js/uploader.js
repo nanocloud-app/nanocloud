@@ -3,12 +3,12 @@
 // Validates files, shows a progress panel, uploads with limited concurrency,
 // updates UI on completion, and refreshes the listing.
 
-import { MAX_CONCURRENT_UPLOADS, UPLOAD_PROGRESS_AUTO_HIDE_MS, CHUNK_SIZE, CHUNKED_UPLOAD_THRESHOLD } from './constants.js';
+import { MAX_CONCURRENT_UPLOADS, UPLOAD_PROGRESS_AUTO_HIDE_MS } from './constants.js';
 import { getCurrentPath, hasExistingName, markExistingName, requestRefresh } from './state.js';
 import { sanitizeFilename, sanitizeSegment } from './utils.js';
-import { showError, showInfo } from './ui/toast.js';
+import { showError } from './ui/toast.js';
 import { showPanel, hidePanel, hideModal, hideFab, showFab, clearAll, createItem } from './ui/progress.js';
-import { uploadSingle, uploadChunked } from './nanocloudClient.js';
+import { uploadFile } from './api.js';
 
 /**
  * Sanitize a relative path by sanitizing each segment.
@@ -116,43 +116,16 @@ export async function uploadFiles(fileItems, concurrency = MAX_CONCURRENT_UPLOAD
       const ui = uiMap.get(sanitizedPath);
 
       try {
-        let res;
-        
-        // Use chunked upload for large files
-        if (file.size > CHUNKED_UPLOAD_THRESHOLD) {
-          res = await uploadChunked(
-            file,
-            getCurrentPath(),
-            sanitizedPath,
-            CHUNK_SIZE,
-            pct => ui.setProgress(pct)
-          );
-        } else {
-          // Use standard upload for small files
-          res = await uploadSingle(
-            file,
-            getCurrentPath(),
-            sanitizedPath,
-            pct => ui.setProgress(pct)
-          );
-        }
-        
-        if (res && res.success) {
-          ui.markComplete();
-          // Mark top-level name as existing for duplicate checking
-          const topLevelName = sanitizedPath.split('/')[0];
-          markExistingName(topLevelName);
-        } else {
-          ui.markError();
-          const fname = res && res.filename ? res.filename : relativePath;
-          const msg = res && res.message ? res.message : 'Upload error';
-          showError(`Failed "${fname}": ${msg}`);
-        }
-        results.push(res);
+        await uploadFile(file, getCurrentPath(), sanitizedPath, pct => ui.setProgress(pct));
+        ui.markComplete();
+        // Mark top-level name as existing for duplicate checking
+        markExistingName(sanitizedPath.split('/')[0]);
+        results.push({ ok: true });
       } catch (err) {
         ui.markError();
+        ui.setErrorMessage(err.message || String(err));
         showError(`Upload failed for "${relativePath}": ${err.message || err}`);
-        results.push({ success: false, filename: relativePath, message: String(err) });
+        results.push({ ok: false });
       }
     }
   }
@@ -168,7 +141,7 @@ export async function uploadFiles(fileItems, concurrency = MAX_CONCURRENT_UPLOAD
   // Only auto-hide the progress panel when every upload succeeded.
   // If any file failed, leave the panel visible so the user can read the error
   // state — hiding it immediately would cause them to miss the failure messages.
-  const allSucceeded = results.every(r => r && r.success);
+  const allSucceeded = results.every(r => r.ok) && invalidFiles.length === 0;
   if (allSucceeded) {
     setTimeout(() => {
       clearAll();

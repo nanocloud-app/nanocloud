@@ -20,7 +20,7 @@ Inputs: `requirements.md` (IDs like `UP-3`), `stack.md`, `project_structure.md`
 | M1 | Core server, config, database & migrator | NF-7/8/10, OP-1/3/4/6/7, MG-1…6 | 🟨 awaiting review |
 | M2 | Embedded frontend & cache busting | NF-3, UI-5/6 | 🟨 |
 | M3 | Authentication, setup & sessions | AU-1…9/11, SP-2/6, OP-2 | 🟨 |
-| M4 | Filesystem API, permissions & search | SP-1…10, FM-1…7, UI-1…4, SH-1 | ⬜ |
+| M4 | Filesystem API, permissions & search | SP-1…10, FM-1…7, UI-1…4, SH-1 | 🟨 |
 | M5 | Streaming / download engine | ST-1…6 | ⬜ |
 | M6 | Upload engine (chunked, resumable) | UP-1…12, NF-4/5/6 | ⬜ |
 | M7 | Admin console, preferences & audit | AD-1…6, PR-1…4, AU-10, SP-7/11 | ⬜ |
@@ -190,20 +190,50 @@ Notes (2026-12-07)
 
 ---
 
-## M4 — Filesystem API, permissions & search ⬜
+## M4 — Filesystem API, permissions & search 🟨
 **Goal:** v3 file-management parity on the new API, with permissions enforced.
 
 Tasks
-- [ ] `fs/resolver.rs` + `fs/sanitize.rs`: traversal, NUL, absolute/UNC, Windows reserved names, `.nanocloud` reserved, symlink-escape checks (port the v3 `PathValidator`/`Sanitizer` rules)
-- [ ] `perms.rs`: `require(principal, Perm)` with the `read_only` override; public principal flags from settings; admin = all
-- [ ] `fs/ops.rs`: list (dirs first, size, mtime, child count, hidden filtering; `hidden=1` for admins only), mkdir, rename, move (many), recursive delete (many), atomic no-overwrite
-- [ ] `fs/disk.rs`: cached disk usage, refreshed by the janitor / after writes
-- [ ] `fs/search.rs` + `GET /fs/search`: streamed NDJSON, depth/result caps, cancel on disconnect
-- [ ] Frontend: `api.js` replaces `nanocloudClient.js`; `state.js` holds principal + perms; hide/disable actions per perms; header user menu / Login button; deep links `/#/a/b` (SH-1); deep search uses the server endpoint; existing keyboard/context-menu/long-press/drag-drop behaviour preserved
-- [ ] Audit entries: mkdir, rename, move, delete
+- [x] `fs/resolver.rs` + `fs/sanitize.rs`: traversal, NUL, absolute/UNC, Windows reserved names, `.nanocloud` reserved, symlink-escape checks (port the v3 `PathValidator`/`Sanitizer` rules)
+- [x] `perms.rs`: `require(principal, Perm)` with the `read_only` override; public principal flags from settings; admin = all
+- [x] `fs/ops.rs`: list (dirs first, size, mtime, child count, hidden filtering; `hidden=1` for admins only), mkdir, rename, move (many), recursive delete (many), atomic no-overwrite
+- [x] `fs/disk.rs`: cached disk usage, refreshed by the janitor / after writes
+- [x] `fs/search.rs` + `GET /fs/search`: streamed NDJSON, depth/result caps, cancel on disconnect
+- [x] Frontend: `api.js` replaces `nanocloudClient.js`; `state.js` holds principal + perms; hide/disable actions per perms; header user menu / Login button; deep links `/#/a/b` (SH-1); deep search uses the server endpoint; existing keyboard/context-menu/long-press/drag-drop behaviour preserved
+- [x] Audit entries: mkdir, rename, move, delete
 
 Tests: permission matrix (admin/user-with-flags/user-without/public on/off/read-only) × every operation; traversal and symlink-escape attempts; name conflicts; out-of-band files appear; search streaming + caps.
 Exit criteria: everything v3 could do with files (except upload and download) works through the v4 UI under the permission model.
+
+Notes (2026-12-07)
+- Verified locally: `fmt`, `clippy --all-targets -D warnings`, 140 tests (94 unit + 46 integration, including 11 in `tests/fs.rs`), and `cargo deny check` pass. `cargo test --release` passes too: the M2 Live-mode test is now skipped in release builds, where Live mode is not the default.
+- Release binary, with curl:
+  - Setup, then `/me` as admin.
+  - List: folders first, child counts, storage meter. Hidden items appear only with `hidden=1`.
+  - mkdir (201), rename, and a batch move with one missing item: two moved, one `not_found`.
+  - Streamed search (`curl -N`) ends with a `done` line.
+  - A batch delete of a folder plus a file inside it deletes the folder only.
+  - `..` → 400, a cross-site POST → 403, anonymous with public access off → 401.
+  - The page loads `api.js` and `nav.js` with build-stamped URLs.
+- **Open:**
+  - A real browser check of the ported UI (no browser on the dev host). There is no JS engine either, so the JS was checked only by a static import/export check and a bracket-balance heuristic.
+  - Check during the Linux-host test: list, breadcrumbs, back button, deep links, rename/move/delete (single and batch), the move tree, deep search, the user menu, logout, and the admins' hidden-items toggle.
+- **Deviations:**
+  - Moving between two disks (e.g. a second drive mounted inside the storage) answers `conflict`: "Moving between different disks is not supported yet." A copy-then-delete fallback is in the backlog.
+  - The admins' "Show hidden items" toggle (in View options, remembered in `localStorage`) arrived here instead of M7. M7 still moves it into the server-side preferences.
+- **Interim states, until later milestones:**
+  - Uploads are refused in `api.js` until M6.
+  - Open and download links already point at `api/v1/files/content` (with `download=1`), which arrives in M5.
+  - The header Admin link comes in M7.
+  - The update check reads the version from `api/v1/info`, but the check and install still call v3's `update_api.php` until M8.
+- **Design decisions:**
+  - Paths are relative to the storage and use `/`. Path segments may not be empty, `.`, `..` or contain NUL (on Windows also `\`, `:` or a reserved name). The resolved path must stay inside the storage, even through symlinks, and outside the private `.nanocloud` folder at the root.
+  - New names (mkdir, rename) are also refused if they contain control characters or characters Windows forbids, or are Windows reserved names, so that the storage stays portable.
+  - Batches (move and delete) report each item: `{done, failed: [{path, code, message}]}`. Items inside another item of the same batch are dropped, so a folder and its contents count once.
+  - Moves and renames never overwrite: they use an atomic no-replace rename, and a taken name answers `conflict`.
+  - Search walks the tree on every request (no index). The walk stops at 500 results, 200,000 entries visited, depth 32, or 20 s, and the `done` line says which limit stopped it. The walk also stops when the browser disconnects.
+  - The storage meter is cached for 5 s and dropped after every write made through NanoCloud.
+  - `/me` returns permissions with read-only mode already applied, so the UI only checks one set of flags. The server enforces every rule again.
 
 ---
 
@@ -309,6 +339,7 @@ Tasks
 | Image thumbnails (`thumbnails` feature) | ST-8 | |
 | Built-in TLS (`tls` feature, rustls) | NF-11 | |
 | Copy, trash / restore | FM-8, FM-9 | |
+| Moves between disks (copy, then delete) | FM-3 | answers `conflict` in 4.0, see M4 notes |
 | `nanocloud doctor` | OP-5 | |
 
 ---
@@ -319,3 +350,4 @@ Tasks
 - 2026-12-07 — M1 implemented: one migration per milestone; pending migrations applied in a single transaction.
 - 2026-12-07 — M2 implemented: content-hash build ID; Live mode for debug builds.
 - 2026-12-07 — M3 implemented: hashed session and setup tokens, rotation on login, hashed-script page CSP; Argon2 tuning on the Pi moved to M9.
+- 2026-12-07 — M4 implemented: per-item batch results, streamed search with caps, hidden-items toggle pulled forward from M7; cross-disk moves deferred to the backlog.

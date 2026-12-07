@@ -1,23 +1,22 @@
 // state.js
-// Centralized client-side state management for the upload app.
-// This module holds mutable UI state and provides state management functions.
+// Centralized client-side state: the current folder, the names in it, the
+// refresh bookkeeping, and who is looking at the page (from api/v1/me).
 
-import { API_URL, DOWNLOAD_BASE, REFRESH_DEBOUNCE_MS } from './constants.js';
-
-// Re-export API constants for backward compatibility
-export { API_URL, DOWNLOAD_BASE };
+import { REFRESH_DEBOUNCE_MS } from './constants.js';
 
 /** Current relative path within the uploads tree. Empty string means root. */
 let currentPath = '';
 let previousPath = '';
 
-/** Server configuration for operation control */
-let serverConfig = {
+/**
+ * The visitor, as reported by api/v1/me. Until it has loaded nothing is
+ * allowed, so no button flashes up only to disappear again.
+ */
+let session = {
+  principal: 'public',
+  user: null,
+  permissions: { upload: false, rename: false, move: false, delete: false },
   readOnly: false,
-  uploadEnabled: true,
-  deleteEnabled: true,
-  renameEnabled: true,
-  moveEnabled: true,
 };
 
 /** Set of names (files + dirs) present in the current directory for duplicate checks. */
@@ -154,58 +153,93 @@ export async function requestRefresh(force = false, targetPath = null) {
 }
 
 // =====================================
-// SERVER CONFIGURATION MANAGEMENT
+// SESSION & PERMISSIONS
 // =====================================
 
+/** What each permission lets the visitor do, for "not allowed" messages. */
+const PERMISSION_VERBS = {
+  upload: 'upload or create folders',
+  rename: 'rename items',
+  move: 'move items',
+  delete: 'delete items',
+};
+
 /**
- * Set server configuration from API response.
- * @param {Object} config
+ * Store the visitor from an api/v1/me (or login) response.
+ * @param {{principal: string, user: Object|null, permissions: Object, readOnly: boolean}} me
  */
-export function setServerConfig(config) {
-  serverConfig = { ...serverConfig, ...config };
+export function setSession(me) {
+  session = {
+    principal: me.principal,
+    user: me.user || null,
+    permissions: { ...me.permissions },
+    readOnly: !!me.readOnly,
+  };
+}
+
+/** A copy of the stored visitor (see setSession). */
+export function getSession() {
+  return { ...session, permissions: { ...session.permissions } };
+}
+
+/** localStorage key of the admin's "show hidden items" choice. */
+const SHOW_HIDDEN_STORAGE_KEY = 'nanocloud.showHidden';
+
+/** The admin's "show hidden items" choice, kept across visits. */
+let showHidden = readStoredFlag(SHOW_HIDDEN_STORAGE_KEY);
+
+function readStoredFlag(key) {
+  try {
+    return localStorage.getItem(key) === '1';
+  } catch {
+    return false; // Storage blocked (some private modes).
+  }
 }
 
 /**
- * Get current server configuration.
- * @returns {Object}
+ * Whether listings and searches should include hidden items (names starting
+ * with a dot). Only admins can see them; for everyone else this is false.
  */
-export function getServerConfig() {
-  return { ...serverConfig };
+export function showHiddenItems() {
+  return isAdmin() && showHidden;
+}
+
+/** Change (and remember) the admin's "show hidden items" choice. */
+export function setShowHiddenItems(show) {
+  showHidden = !!show;
+  try {
+    if (showHidden) localStorage.setItem(SHOW_HIDDEN_STORAGE_KEY, '1');
+    else localStorage.removeItem(SHOW_HIDDEN_STORAGE_KEY);
+  } catch {
+    // Storage blocked: the choice lasts until the page is closed.
+  }
+}
+
+/** Whether the visitor is an admin (who also sees hidden items). */
+export function isAdmin() {
+  return session.principal === 'admin';
 }
 
 /**
- * Check if an operation is allowed based on server configuration.
+ * Check whether the visitor may perform an operation. The server enforces
+ * the same rules; this only keeps the UI from offering what it would refuse.
+ * The reasons match the server's own messages.
  * @param {string} operation - One of: 'upload', 'delete', 'rename', 'move'
- * @returns {Object} - {allowed: boolean, reason: string}
+ * @returns {{allowed: boolean, reason: string}}
  */
 export function isOperationAllowed(operation) {
-  // READ_ONLY overrides everything
-  if (serverConfig.readOnly) {
-    return { allowed: false, reason: 'System is read-only' };
+  const verb = PERMISSION_VERBS[operation];
+  if (!verb) return { allowed: true, reason: '' };
+  if (session.permissions[operation]) return { allowed: true, reason: '' };
+
+  // `permissions` already has read-only mode applied (admins are exempt).
+  let reason;
+  if (session.readOnly && !isAdmin()) {
+    reason = 'The storage is in read-only mode.';
+  } else if (session.principal === 'public') {
+    reason = `Log in to ${verb}.`;
+  } else {
+    reason = `You are not allowed to ${verb}.`;
   }
-  
-  switch (operation) {
-    case 'upload':
-      return { 
-        allowed: serverConfig.uploadEnabled, 
-        reason: serverConfig.uploadEnabled ? '' : 'Uploads disabled by administrator'
-      };
-    case 'delete':
-      return { 
-        allowed: serverConfig.deleteEnabled, 
-        reason: serverConfig.deleteEnabled ? '' : 'Deletion disabled by administrator'
-      };
-    case 'rename':
-      return { 
-        allowed: serverConfig.renameEnabled, 
-        reason: serverConfig.renameEnabled ? '' : 'Renaming disabled by administrator'
-      };
-    case 'move':
-      return { 
-        allowed: serverConfig.moveEnabled, 
-        reason: serverConfig.moveEnabled ? '' : 'Moving disabled by administrator'
-      };
-    default:
-      return { allowed: true, reason: '' };
-  }
+  return { allowed: false, reason };
 }

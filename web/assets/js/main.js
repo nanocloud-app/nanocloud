@@ -1,14 +1,25 @@
 // main.js
 // Modern frontend entrypoint (ES module).
-// Wires DOM events, initializes UI modules, fetches server info and listings,
-// and delegates uploads to the uploader orchestrator.
+// Wires DOM events, initializes UI modules, loads the visitor (api/v1/me)
+// and the folder named in the URL (#/a/b), and delegates uploads to the
+// uploader orchestrator.
 
 import {
   DRAG_HOVER_CLASS,
   MODAL_HIDDEN_CLASS,
   MODAL_ARIA_HIDDEN,
 } from './constants.js';
-import { getCurrentPath, setCurrentPath, hasExistingName, setServerConfig, getServerConfig, isOperationAllowed } from './state.js';
+import {
+  getCurrentPath,
+  setCurrentPath,
+  hasExistingName,
+  setSession,
+  getSession,
+  isAdmin,
+  isOperationAllowed,
+  showHiddenItems,
+  setShowHiddenItems,
+} from './state.js';
 import { deselectAll } from './ui/selection.js';
 import { updateSelectionButtonStates } from './ui/list.js';
 import { parentPath, sanitizeSegment, formatBytes, extractFilesFromDataTransfer, extractFilesFromFileList } from './utils.js';
@@ -16,21 +27,15 @@ import { initProgress, showFab } from './ui/progress.js';
 import { initList, fetchAndRenderList, handleItemClick, buildContextMenuItems } from './ui/list.js';
 import { initToast, showSuccess, showError, showInfo } from './ui/toast.js';
 import { requestRefresh as stateRequestRefresh, setCurrentPathWithRefresh } from './state.js';
-import { info as apiInfo, createDir as apiCreateDir } from './nanocloudClient.js';
+import { getMe, logout, createFolder } from './api.js';
+import { navigateTo, pathFromHash, replaceFolder } from './nav.js';
 import { uploadFiles } from './uploader.js';
 import { updateChecker } from './updateChecker.js';
-import { isSearchActive } from './ui/filterSort.js';
+import { isSearchActive, resetSearch } from './ui/filterSort.js';
 import { setHideSearchModalCallback, setToastCallbacks } from './ui/filterSort.js';
 import { initInputHandlers } from './ui/inputHandlers.js';
 import { initTheme } from './ui/theme.js';
 import { initStaleBuildBanner } from './banners.js';
-
-// Capture the initial URL hash at module load time, BEFORE any
-// history.replaceState() call can strip it.  setupGlobalEventHandlers()
-// calls replaceState with window.location.pathname (no hash), which would
-// destroy a shared-folder deep-link like index.php#path=folder/sub before
-// handleHashNavigation() ever gets a chance to read it.
-const INITIAL_HASH = window.location.hash;
 
 // =====================================
 // DOM REFERENCES (grouped by concern)
@@ -71,6 +76,16 @@ const DOM = {
   // Storage meter
   storageText: document.getElementById('storageText'),
   storageBar: document.getElementById('storageBar'),
+
+  // User menu (header)
+  userMenu: document.getElementById('userMenu'),
+  userName: document.getElementById('userName'),
+  logoutBtn: document.getElementById('logoutBtn'),
+  loginLink: document.getElementById('loginLink'),
+
+  // Hidden items option (admins only, in the View Options modal)
+  hiddenItemsSection: document.getElementById('hiddenItemsSection'),
+  showHiddenCheckbox: document.getElementById('showHiddenCheckbox'),
 
   // Info modal
   infoBtn: document.getElementById('infoBtn'),
@@ -446,11 +461,8 @@ function handleNavigationUp() {
   if (getCurrentPath() === '') return;
   // Clear any active selection before navigating — consistent with breadcrumb behaviour
   deselectAll();
-  const newPath = parentPath(getCurrentPath());
-  // Push history state so browser back / swipe-back stays consistent.
-  // Use the clean base URL — path is stored in state only, not in the URL bar.
-  history.pushState({ path: newPath }, '', window.location.pathname);
-  setCurrentPathWithRefresh(newPath);
+  // Adds a history entry, so browser back / swipe-back stays consistent.
+  navigateTo(parentPath(getCurrentPath()));
 }
 
 async function handleCreateFolder() {
@@ -487,8 +499,7 @@ async function handleCreateFolder() {
   }
 
   try {
-    const resp = await apiCreateDir(getCurrentPath(), trimmed);
-    if (!resp.success) throw new Error(resp.message || 'Create folder failed');
+    await createFolder(getCurrentPath(), trimmed);
     showSuccess(`Created folder "${trimmed}".`);
     stateRequestRefresh(true);
   } catch (err) {
@@ -551,33 +562,31 @@ async function initializeApp() {
       fileListEl: DOM.fileList,
     });
 
-    // If a shared-folder deep-link hash is present (e.g. #path=folder/sub),
-    // set the initial path NOW — before setupGlobalEventHandlers() — so that
-    // history.replaceState() stamps the correct folder path into the initial
-    // history entry.  This ensures browser-back from a subfolder returns to
-    // the shared folder rather than root.
-    if (INITIAL_HASH.startsWith('#path=')) {
-      const sharedPath = decodeURIComponent(INITIAL_HASH.substring(6));
-      setCurrentPath(sharedPath);
-    }
+    // Open the folder named in the URL (#/a/b), if any. Set NOW, before
+    // setupGlobalEventHandlers() stamps it into the initial history entry,
+    // so browser-back from a subfolder returns to this folder.
+    setCurrentPath(pathFromHash());
 
     // Setup global drag-and-drop and browser history handlers
-    // (must come after the setCurrentPath call above so replaceState uses
-    // the correct initial path)
     setupGlobalEventHandlers();
+    setupUserMenu();
+    setupHiddenItemsOption();
 
-    // Fetch server information
-    await fetchServerInfo();
+    // Who is this? Needed before listing: admins may see hidden items.
+    await loadSession();
 
-    // Load initial file listing (loads the shared folder directly if
-    // setCurrentPath was called above, otherwise loads root)
+    // Load initial file listing
     await fetchAndRenderList();
 
     // Ensure FAB is visible on first load
     showFab();
 
     // Show welcome message
-    showInfo('Welcome to NanoCloud! Upload files using the + button or drag and drop.');
+    const greeting = getSession().user ? `Welcome, ${getSession().user.username}!` : 'Welcome to NanoCloud!';
+    const hint = isOperationAllowed('upload').allowed
+      ? ' Upload files using the + button or drag and drop.'
+      : '';
+    showInfo(greeting + hint);
 
   } catch (error) {
     console.error('Failed to initialize app:', error);
@@ -613,36 +622,26 @@ async function initializeUpdateChecker() {
   }
 }
 
-async function fetchServerInfo() {
+/**
+ * Loads the visitor (api/v1/me) and adapts the UI to what they may do.
+ * Until this succeeds, every change is disabled.
+ */
+async function loadSession() {
   try {
-    const data = await apiInfo();
-    if (data && data.success) {
-      setServerConfig({
-        readOnly:      data.readOnly      ?? false,
-        uploadEnabled: data.uploadEnabled ?? true,
-        deleteEnabled: data.deleteEnabled ?? true,
-        renameEnabled: data.renameEnabled ?? true,
-        moveEnabled:   data.moveEnabled   ?? true,
-      });
-
-      updateUIForConfiguration();
-    }
+    setSession(await getMe());
   } catch (error) {
-    console.warn('Failed to fetch server info:', error);
+    console.warn('Failed to load the session:', error);
+    showError(`Cannot load your account: ${error.message || error}`);
   }
+  renderUserMenu();
+  updateUIForConfiguration();
 }
 
 /**
- * Update UI controls based on server configuration.
+ * Update UI controls based on the visitor's permissions.
  */
 function updateUIForConfiguration() {
-  const config = getServerConfig();
-
-  const getTooltip = (operation) => {
-    if (config.readOnly) return 'System is read-only';
-    const check = isOperationAllowed(operation);
-    return check.allowed ? '' : check.reason;
-  };
+  const getTooltip = (operation) => isOperationAllowed(operation).reason;
 
   const uploadAllowed = isOperationAllowed('upload').allowed;
 
@@ -689,7 +688,7 @@ function setupGlobalEventHandlers() {
   // The browser never sets state on the very first entry (state === null).
   // Without this, a mobile swipe-back to the first entry fires popstate with
   // e.state === null and the handler below has nothing to navigate to.
-  history.replaceState({ path: getCurrentPath() }, '', window.location.pathname);
+  replaceFolder(getCurrentPath());
 
   // Global drag and drop for the entire page
   let dragCounter = 0;
@@ -761,13 +760,16 @@ function setupGlobalEventHandlers() {
     deselectAll();
 
     if (e.state && typeof e.state.path === 'string') {
-      // State-based navigation (pushed by handleItemClick / handleNavigationUp)
+      // An entry added by navigateTo() (or the initial one, see above)
       setCurrentPathWithRefresh(e.state.path);
     } else {
-      // Fallback: e.state is null on the initial page-load history entry
-      // (replaceState above should prevent this in normal use, but guard
-      // defensively for any edge-case where state is missing).
-      setCurrentPathWithRefresh('');
+      // The URL fragment was edited by hand (or a #/ link inside the page
+      // was followed): it names the folder. Stamp it into the entry so a
+      // later back/forward lands here again.
+      const path = pathFromHash();
+      replaceFolder(path);
+      resetSearch();
+      setCurrentPathWithRefresh(path);
     }
   });
 
@@ -777,38 +779,60 @@ function setupGlobalEventHandlers() {
       stateRequestRefresh();
     }
   });
+}
 
-  // Setup breadcrumb click handler for deep search results
-  document.addEventListener('click', (e) => {
-    if (e.target.classList.contains('breadcrumb-link')) {
-      e.stopPropagation();
-      const path = e.target.dataset.path;
-      const url = `${window.location.origin}${window.location.pathname}#path=${encodeURIComponent(path)}`;
-      window.open(url, '_blank');
+// =====================================
+// USER MENU & HIDDEN ITEMS
+// =====================================
+
+/** Wires the header's Log out button. */
+function setupUserMenu() {
+  if (!DOM.logoutBtn) return;
+  DOM.logoutBtn.addEventListener('click', async () => {
+    DOM.logoutBtn.disabled = true;
+    try {
+      await logout();
+    } catch (error) {
+      // The session is gone on the server side either way, or the server
+      // is unreachable; the login page will tell.
+      console.warn('Logout failed:', error);
     }
+    window.location.replace('login');
+  });
+}
+
+/**
+ * Shows who is logged in (with Log out), or a Log in link for public
+ * visitors. Admins also get the hidden-items option.
+ */
+function renderUserMenu() {
+  if (!DOM.userMenu) return;
+  const { user } = getSession();
+
+  if (DOM.userName) {
+    DOM.userName.textContent = user ? user.username : 'Guest';
+    DOM.userName.title = user ? (isAdmin() ? 'Administrator' : 'User') : 'Not logged in';
+  }
+  if (DOM.logoutBtn) DOM.logoutBtn.hidden = !user;
+  if (DOM.loginLink) DOM.loginLink.hidden = !!user;
+  DOM.userMenu.hidden = false;
+
+  if (DOM.hiddenItemsSection) DOM.hiddenItemsSection.hidden = !isAdmin();
+  if (DOM.showHiddenCheckbox) DOM.showHiddenCheckbox.checked = showHiddenItems();
+}
+
+/** Wires the admin-only "show hidden items" checkbox. */
+function setupHiddenItemsOption() {
+  if (!DOM.showHiddenCheckbox) return;
+  DOM.showHiddenCheckbox.addEventListener('change', () => {
+    setShowHiddenItems(DOM.showHiddenCheckbox.checked);
+    stateRequestRefresh(true);
   });
 }
 
 // =====================================
 // SINGLE ENTRY POINT
 // =====================================
-
-/**
- * Handle hash-based navigation for shared folder links.
- * Called once on initial page load to support URLs like index.php#path=folder/sub.
- * In-app navigation uses clean URLs (no hash); this only handles the initial load.
- *
- * IMPORTANT: uses INITIAL_HASH (captured at module load) rather than
- * window.location.hash, because setupGlobalEventHandlers() calls
- * history.replaceState(..., window.location.pathname) which strips the hash
- * from the live URL before this function is ever invoked.
- */
-function handleHashNavigation() {
-  if (INITIAL_HASH.startsWith('#path=')) {
-    const path = decodeURIComponent(INITIAL_HASH.substring(6));
-    setCurrentPathWithRefresh(path);
-  }
-}
 
 initializeApp().catch(error => {
   console.error('Application failed to start:', error);

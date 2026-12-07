@@ -4,8 +4,9 @@
 //! 2. load the configuration,
 //! 3. create the storage directories,
 //! 4. open the database and bring its schema up to date,
-//! 5. render the frontend's page templates,
-//! 6. issue a first-run setup token if no administrator exists yet.
+//! 5. open the shared storage,
+//! 6. render the frontend's page templates,
+//! 7. issue a first-run setup token if no administrator exists yet.
 //!
 //! Everything here is synchronous and runs before the server accepts any
 //! connection, so a problem stops startup with a clear message instead of
@@ -23,6 +24,7 @@ use crate::{
     config::{Config, Overrides},
     data_dir,
     db::{self, Db, OpenMode, migrate},
+    fs::Storage,
     state::AppState,
     web::{self, Frontend},
 };
@@ -54,6 +56,13 @@ pub fn bootstrap(
     };
     let migration = migrate::run(&mut conn, &policy).context("database upgrade failed")?;
 
+    let storage = Storage::open(&config.storage_dir).with_context(|| {
+        format!(
+            "cannot open the storage folder {}",
+            config.storage_dir.display()
+        )
+    })?;
+
     let frontend =
         Frontend::new(web::Mode::for_this_build()).context("the embedded frontend is broken")?;
 
@@ -64,6 +73,7 @@ pub fn bootstrap(
     let state = AppState {
         db: Db::new(conn, &db_path),
         config: Arc::new(config),
+        storage: Arc::new(storage),
         web: Arc::new(frontend),
         throttle: Arc::new(LoginThrottle::new()),
         setup: Arc::new(SetupStatus::new(setup_token.is_none())),
