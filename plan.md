@@ -1,0 +1,239 @@
+# NanoCloud v4 — Implementation Plan
+
+Branch: `v4_development` → merged to `main` at **v4.0.0**
+Inputs: `requirements.md` (IDs like `UP-3`), `stack.md`, `project_structure.md`
+
+## How we work
+- Milestones are implemented **one at a time, in order**. Each milestone ends with a review with you before the next one starts.
+- This file is the single progress tracker. Update the status table, tick tasks, and add notes under each milestone as work happens.
+- **Definition of done** (every milestone): `cargo fmt` + `cargo clippy -D warnings` clean · tests for the milestone pass · no regression in earlier tests · relevant docs updated · committed as `Souvik Pal <souvik.ranju@gmail.com>` · reviewed with you.
+- Legend: ⬜ not started · 🟨 in progress · ✅ done · ⏸ deferred
+
+---
+
+## Status
+
+| # | Milestone | Covers | Status |
+|---|---|---|---|
+| P | Planning: requirements, stack, structure, plan | — | ✅ |
+| M0 | Repository restructure & Rust scaffolding | NF-3 | ⬜ |
+| M1 | Core server, config, database & migrator | NF-7/8/10, OP-1/3/4/6/7, MG-1…6 | ⬜ |
+| M2 | Embedded frontend & cache busting | NF-3, UI-5/6 | ⬜ |
+| M3 | Authentication, setup & sessions | AU-1…9/11, SP-2/6, OP-2 | ⬜ |
+| M4 | Filesystem API, permissions & search | SP-1…10, FM-1…7, UI-1…4, SH-1 | ⬜ |
+| M5 | Streaming / download engine | ST-1…6 | ⬜ |
+| M6 | Upload engine (chunked, resumable) | UP-1…12, NF-4/5/6 | ⬜ |
+| M7 | Admin console, preferences & audit | AD-1…6, PR-1…4, AU-10, SP-7/11 | ⬜ |
+| M8 | Update check & guided CLI updater | AD-7, OP-8/9 | ⬜ |
+| M9 | Packaging, cross-platform release & Pi validation | NF-1/2/4/9, NF-4 targets | ⬜ |
+| M10 | Documentation, hardening & v4.0.0 release | MG-7, all | ⬜ |
+| — | Post-4.0 backlog | SH-2/3, FM-8/9/10, ST-7/8, NF-11, OP-5 | ⏸ |
+
+---
+
+## P — Planning ✅
+- [x] Review v3 implementation, list defects → `requirements.md` §1
+- [x] Feature requirements → `requirements.md`
+- [x] Technology stack → `stack.md` (reviewed)
+- [x] Project structure → `project_structure.md` (reviewed)
+- [x] Plan → `plan.md` (approved)
+- [x] Commit planning docs on `v4_development`
+
+---
+
+## M0 — Repository restructure & Rust scaffolding ⬜
+**Goal:** v3 safely parked in `legacy/`, an empty-but-building Rust project, and CI running.
+
+Tasks
+- [ ] `git mv` all v3 files into `legacy/` (keep layout), plus `legacy/README.md` ("v3.4.0 reference snapshot")
+- [ ] Copy `legacy/public/assets/` → `web/assets/` in a **copy-only commit**
+- [ ] `Cargo.toml` (`nanocloud` 4.0.0-dev, release profile, features `thumbnails`, `tls` declared but empty), `rust-toolchain.toml`, `deny.toml`, `.gitignore` (target/, data/)
+- [ ] Module skeleton from `project_structure.md` (empty modules compile)
+- [ ] `nanocloud --version`, `nanocloud serve` stub that binds and answers `GET /healthz`
+- [ ] `.github/workflows/ci.yml`: fmt, clippy, test on Linux/macOS/Windows, cargo-deny. Legacy is excluded. The v3 `release.yml` is disabled until M9
+
+Exit criteria: `cargo build` on all three OSes in CI · `curl /healthz` → `200 ok` · `legacy/` intact (`git log --follow` works on a moved file).
+
+---
+
+## M1 — Core server, config, database & migrator ⬜
+**Goal:** a production-shaped server process with persistent state and safe schema evolution.
+
+Tasks
+- [ ] `config.rs`: defaults < `data/config.toml` < `NANOCLOUD_*` env < CLI flags. Generate a commented `config.toml` on first run
+- [ ] Data dir init: `data/`, `storage/`, `storage/.nanocloud/uploads/`, `backups/`, with permission checks and clear errors
+- [ ] `db/mod.rs`: writer connection + reader pool, WAL pragmas, `db.read()/db.write()` async helpers over `spawn_blocking`
+- [ ] `db/migrate.rs`: ordered `MIGRATIONS` (SQL + Rust steps), `user_version` + `schema_migrations`, checksum verification, pre-migration `VACUUM INTO` backup (keep last N), **downgrade guard**
+- [ ] `migrations/0001_init.sql`: all tables from `project_structure.md` §3
+- [ ] `db/settings.rs` typed settings with defaults
+- [ ] `error.rs` (`AppError` → JSON error), `tracing` setup, request trace layer, timeouts, body-limit default
+- [ ] Graceful shutdown (SIGINT/SIGTERM/Ctrl-C): drain, WAL checkpoint
+- [ ] Startup banner (as in `task.txt`), `GET /healthz`
+- [ ] CLI: `migrate --status | --dry-run`, `backup <file>`
+- [ ] `jobs.rs` janitor skeleton (periodic tick, no jobs yet)
+
+Tests: migrations from empty; a fake "future" schema triggers the downgrade guard; a failed migration rolls back and leaves the DB untouched; a backup file is created; config precedence.
+Exit criteria: first start creates the data dir and DB and prints the banner. Restart is idempotent. Idle RSS is measured and recorded here.
+
+---
+
+## M2 — Embedded frontend & cache busting ⬜
+**Goal:** the existing UI is served from the binary with v3-equivalent (improved) cache busting.
+
+Tasks
+- [ ] `web/mod.rs`: rust-embed of `web/`, asset handler with MIME, `ETag`, and cache rules (`immutable` when `?v=BUILD` matches, otherwise `no-cache`)
+- [ ] `web/render.rs`: build ID = hash of the embedded asset hashes. Render HTML templates once at startup: `{{BUILD}}` and a generated `{{IMPORTMAP}}` covering every `.js` module
+- [ ] `web/index.html` from `legacy/public/index.php` (anti-FOUC theme script kept)
+- [ ] `GET /api/v1/info` → `{version, build, installType, capabilities}`
+- [ ] `banners.js`: stale-build "NanoCloud was updated — reload" banner (polls `/info` when the tab becomes visible)
+- [ ] Dev mode: debug build reads `web/` from disk, so editing JS/CSS needs no rebuild
+
+Tests: rendered HTML contains versioned URLs and an import map that covers all JS files; cache headers per case; build ID changes when an asset changes.
+Exit criteria: the UI shell loads in the browser from the single binary. Changing a JS file + rebuild → the browser fetches the new file with no hard refresh.
+
+---
+
+## M3 — Authentication, setup & sessions ⬜
+**Goal:** secure first-run setup, login/logout, and host-side recovery, working over HTTP and HTTPS.
+
+Tasks
+- [ ] Setup token: generated when no admin exists, printed in the banner (`http://host:8080/setup?token=…`), stored hashed, invalidated after use. `nanocloud admin setup-token` re-issues it
+- [ ] Redirect everything to `/setup` until an admin exists. Add `setup.html` + `pages/setup.js`
+- [ ] `auth/password.rs` (Argon2id with Pi-tuned parameters, benchmarked on the Pi), `auth/token.rs`
+- [ ] Sessions: create/touch (sliding idle + absolute expiry)/revoke; cookie `HttpOnly; SameSite=Lax; Secure=auto` (direct TLS or trusted-proxy `X-Forwarded-Proto`); rotate on login
+- [ ] `POST /auth/login`, `POST /auth/logout`, `GET /me`. Add `login.html` + `pages/login.js` with the plain-HTTP notice (AU-11)
+- [ ] `Principal` extractor: session → Admin/User, no session → Public (if enabled) or 401 → login redirect for pages
+- [ ] CSRF middleware (Origin / `Sec-Fetch-Site`), login throttling (per IP, per username), security headers (CSP etc.)
+- [ ] CLI: `admin reset-password [--user]` (revokes that user's sessions), `admin create`, `user list`. Safe while the server runs
+- [ ] Janitor: purge expired sessions, GC throttle entries
+- [ ] Audit entries: setup, login ok/fail, logout, password reset
+
+Tests: setup without/with a wrong/valid token; setup is impossible once an admin exists; login/logout; disabled user blocked; Secure flag on HTTPS and absent on HTTP; CSRF rejection on a cross-origin POST; throttle kicks in; CLI reset works while the server runs and kills old sessions.
+Exit criteria: fresh install → setup → admin logged in, on both `http://LAN-IP` and through an HTTPS proxy.
+
+---
+
+## M4 — Filesystem API, permissions & search ⬜
+**Goal:** v3 file-management parity on the new API, with permissions enforced.
+
+Tasks
+- [ ] `fs/resolver.rs` + `fs/sanitize.rs`: traversal, NUL, absolute/UNC, Windows reserved names, `.nanocloud` reserved, symlink-escape checks (port the v3 `PathValidator`/`Sanitizer` rules)
+- [ ] `perms.rs`: `require(principal, Perm)` with the `read_only` override; public principal flags from settings; admin = all
+- [ ] `fs/ops.rs`: list (dirs first, size, mtime, child count, hidden filtering; `hidden=1` for admins only), mkdir, rename, move (many), recursive delete (many), atomic no-overwrite
+- [ ] `fs/disk.rs`: cached disk usage, refreshed by the janitor / after writes
+- [ ] `fs/search.rs` + `GET /fs/search`: streamed NDJSON, depth/result caps, cancel on disconnect
+- [ ] Frontend: `api.js` replaces `nanocloudClient.js`; `state.js` holds principal + perms; hide/disable actions per perms; header user menu / Login button; deep links `/#/a/b` (SH-1); deep search uses the server endpoint; existing keyboard/context-menu/long-press/drag-drop behaviour preserved
+- [ ] Audit entries: mkdir, rename, move, delete
+
+Tests: permission matrix (admin/user-with-flags/user-without/public on/off/read-only) × every operation; traversal and symlink-escape attempts; name conflicts; out-of-band files appear; search streaming + caps.
+Exit criteria: everything v3 could do with files (except upload and download) works through the v4 UI under the permission model.
+
+---
+
+## M5 — Streaming / download engine ⬜
+**Goal:** correct, efficient media streaming and downloads (fixing v3 defects #2 and #10).
+
+Tasks
+- [ ] `stream/range.rs`: `a-b`, `a-`, `-n`, clamping, `416` + `Content-Range: */size`; multi-range → `200` full body
+- [ ] `stream/conditional.rs`: `ETag`, `Last-Modified`, `If-None-Match`, `If-Modified-Since`, `If-Range`, `HEAD`
+- [ ] `stream/mime.rs`: MIME overrides (port the v3 map), inline vs attachment policy (never inline HTML/JS/SVG), RFC 5987 filenames, `nosniff`
+- [ ] Bounded 64 KiB streaming; disconnect stops reading; `Cache-Control: private`
+- [ ] `stream/ratelimit.rs`: optional global/per-connection limit (setting)
+- [ ] Frontend: open/download through `/api/v1/files/content`; video/audio seeking verified
+
+Tests: range edge-case table (including the v3 bug cases); conditional request matrix; HTML files are never served inline; memory stays flat while streaming a multi-GB file (manual on the Pi, numbers recorded here).
+Exit criteria: seeking works in Chrome, Firefox, Safari, and VLC (network stream) for MP4/WebM/MKV.
+
+---
+
+## M6 — Upload engine (chunked, resumable) ⬜
+**Goal:** reliable, bounded-memory uploads with cross-device resume (fixing v3 defects #1, #3–#8).
+
+Tasks
+- [ ] `fs/platform.rs`: `rename_noreplace` (Linux `renameat2`, macOS `renamex_np`, Windows `MoveFileExW`, link+unlink fallback), `preallocate`, `fsync` file + dir
+- [ ] `db/uploads.rs` + `upload/bitmap.rs`: session row, received bitmap, resume lookup by (principal, dir, name, fingerprint)
+- [ ] `upload/writer.rs`: stream body → positioned write, exact length check, optional `X-Chunk-CRC32C`
+- [ ] API: `POST /uploads`, `PUT /uploads/{id}/chunks/{n}`, `GET /uploads/{id}`, `POST /uploads/{id}/complete`, `DELETE /uploads/{id}`; single-request upload for small files
+- [ ] Checks: `upload` perm, disk space (+ preallocate), chunk size limits, global concurrency limit on the chunk route
+- [ ] Folder uploads: relative paths, intermediate dirs created safely
+- [ ] Janitor: expire stale sessions (setting, default 24 h), delete orphaned `.part` files
+- [ ] Frontend `upload/chunked.js` + adapted `uploader.js`: parallel chunks (3) and files (3), exponential back-off, resume after reload/another device, cancel, pause/resume (UP-12)
+- [ ] Audit entry: upload completed (records the uploader, SP-11)
+
+Tests: out-of-order and parallel chunks; duplicate chunk is idempotent; wrong length rejected; resume after a server restart; two concurrent uploads of the same name → exactly one wins, no overwrite; cancel frees the disk; public-principal uploads are session-bound; RSS stays flat during a 10 GB upload (Pi, recorded here).
+Exit criteria: a 5 GB file uploaded over Wi-Fi to a Pi survives a forced disconnect and resumes from another browser.
+
+---
+
+## M7 — Admin console, preferences & audit ⬜
+**Goal:** full administration from the browser, plus per-user preferences.
+
+Tasks
+- [ ] Admin API: users CRUD, disable, role, permission flags, reset password (set new / one-time reset link), revoke sessions; settings (public access + public perms, default user perms, read-only, upload/stream limits, stale TTL, update check); stats; audit log query
+- [ ] `admin.html` + `admin/*.js` (Users, Public access, Settings, Overview/sessions/audit), reusing the v3 CSS look
+- [ ] `GET/PUT /me/preferences` + `prefs.js` (theme, view mode, sort, show hidden), `localStorage` mirror, no FOUC; anonymous → localStorage only
+- [ ] `POST /me/password`; list/revoke own sessions (AU-10)
+- [ ] "Show hidden files" toggle for admins in the main UI
+- [ ] Janitor: audit log retention
+
+Tests: non-admin is denied every admin route; the last admin can't be demoted, disabled, or deleted; a permission change takes effect immediately; prefs round-trip and persist across a server restart and upgrade (migration fixture).
+Exit criteria: all user and permission management can be done without the CLI. The theme follows the user across two browsers.
+
+---
+
+## M8 — Update check & guided CLI updater ⬜
+**Goal:** a safe upgrade path for binary installs, with a hint in the UI (no background polling).
+
+Tasks
+- [ ] `update/mod.rs`: GitHub latest release (ureq + rustls), semver compare, 1 h cache, `update_check` setting
+- [ ] `GET /api/v1/info/update` (admin), called **only when the Info dialog opens**. The Info dialog shows "vX.Y.Z available — run `nanocloud update`" or the `docker pull` hint (from `installType`)
+- [ ] `update/install.rs`: pick the asset for OS/arch, download with progress, verify against `SHA256SUMS`, DB backup, `self-replace` with `nanocloud.old` kept, `--rollback`
+- [ ] `cli/update.rs`: guided flow (stack.md §3.8), `--check`, `--yes`, `--version`; systemd detection + restart offer; "not writable → use sudo" message; refusal + instructions in Docker; `--update` alias
+- [ ] Rollback safety: the downgrade guard (M1) explains how to restore the matching backup
+
+Tests: release JSON parsing and asset selection per target (fixtures); checksum mismatch aborts without touching the binary; rollback restores; Docker detection.
+Exit criteria: updating a test release `v4.0.0-rc1 → v4.0.0-rc2` on a Pi via `nanocloud update` works end to end.
+
+---
+
+## M9 — Packaging, cross-platform release & Pi validation ⬜
+**Goal:** one tag push produces every artifact. Performance targets are verified on real hardware.
+
+Tasks
+- [ ] `release.yml`: matrix (Linux arm64/x86_64/armv7/armv6 musl via cargo-zigbuild; macOS arm64/x86_64; Windows x86_64), archives, `SHA256SUMS`, GitHub release with changelog
+- [ ] `packaging/Dockerfile` (`scratch`, non-root, `VOLUME /data`, `NANOCLOUD_INSTALL=docker`, `HEALTHCHECK`), multi-arch push to GHCR
+- [ ] `docker-compose.yml`, `nanocloud.service`, `install.sh` (download + verify + systemd), `Caddyfile.example`
+- [ ] Smoke test of every artifact in CI (run `--version`, start, `/healthz`)
+- [ ] Pi 4 (and Pi Zero 2 / armv6 if available) validation: binary size, idle RSS, RSS under 3 concurrent uploads + 2 streams, upload/download throughput, Argon2 login latency. Record the numbers here
+
+Exit criteria: `git tag v4.0.0-rc1` → all artifacts published. Targets from `stack.md` §4 met or deviations documented.
+
+---
+
+## M10 — Documentation, hardening & v4.0.0 release ⬜
+**Goal:** ship.
+
+Tasks
+- [ ] Docs: README (v4), QUICK_START (binary, Docker, systemd), CONFIGURATION, API, ARCHITECTURE, SECURITY, HTTPS (Caddy/nginx), UPGRADING_FROM_V3 (point `storage_dir` at the old `storage/`, config mapping), TROUBLESHOOTING, CHANGELOG
+- [ ] Optional `nanocloud import-v3-config <local.php>` (MG-7)
+- [ ] Security review pass (auth, path resolver, upload, headers); `cargo audit`/`deny` clean
+- [ ] Full regression run on Pi + desktop browsers + mobile (iOS Safari, Android Chrome)
+- [ ] Merge `v4_development` → `main`, tag **v4.0.0**, release
+
+---
+
+## Post-4.0 backlog ⏸
+| Item | Req | Notes |
+|---|---|---|
+| Share links (token, expiry, password, drop-box upload) + management | SH-2, SH-3 | target v4.1 |
+| Folder/selection ZIP download (streamed, store mode) | FM-10 | v4.1 |
+| In-browser viewers (lightbox, player page) | ST-7 | v4.1 |
+| Image thumbnails (`thumbnails` feature) | ST-8 | |
+| Built-in TLS (`tls` feature, rustls) | NF-11 | |
+| Copy, trash / restore | FM-8, FM-9 | |
+| `nanocloud doctor` | OP-5 | |
+
+---
+
+## Change log of this plan
+- 2026-12-07 — Initial plan created after review of requirements/stack/structure.
