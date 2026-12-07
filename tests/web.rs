@@ -186,6 +186,18 @@ async fn etags_allow_cheap_revalidation() {
         assert_eq!(again.status, StatusCode::NOT_MODIFIED, "{uri}");
         assert!(again.body.is_empty());
         assert_eq!(again.header("etag"), Some(etag.as_str()));
+        // Browsers copy a 304's headers onto the cached copy, so a 304
+        // must not carry a policy other than the page's own. (It used to
+        // get the strict default CSP, which blocked every script and
+        // stylesheet from the second visit on.)
+        assert_eq!(
+            again.header("content-security-policy"),
+            first
+                .header("content-security-policy")
+                .filter(|_| uri == "/"),
+            "{uri}"
+        );
+        assert_eq!(again.header("x-frame-options"), None, "{uri}");
 
         let other = revalidate(&app, uri, "\"something-else\"").await;
         assert_eq!(other.status, StatusCode::OK, "{uri}");

@@ -2,9 +2,15 @@
 //!
 //! Handlers may set their own value first (pages send a CSP tailored to
 //! their inline scripts, see `web`); these are only defaults.
+//!
+//! `304 Not Modified` responses get none of them. A browser copies the
+//! headers of a 304 onto its cached copy, so a default here would replace
+//! the page's or file's own policy, and the cached page would then load
+//! under `default-src 'none'`. A 304 has no body, so it needs no
+//! protection of its own.
 
 use axum::{
-    http::{HeaderName, HeaderValue, header},
+    http::{HeaderName, HeaderValue, StatusCode, header},
     response::Response,
 };
 
@@ -23,8 +29,12 @@ const DEFAULTS: &[(HeaderName, &str)] = &[
     (header::CONTENT_SECURITY_POLICY, DEFAULT_CSP),
 ];
 
-/// Adds each default header that the response does not already have.
+/// Adds each default header that the response does not already have
+/// (except on a `304`, see above).
 pub async fn add_headers(mut response: Response) -> Response {
+    if response.status() == StatusCode::NOT_MODIFIED {
+        return response;
+    }
     let headers = response.headers_mut();
     for (name, value) in DEFAULTS {
         if !headers.contains_key(name) {

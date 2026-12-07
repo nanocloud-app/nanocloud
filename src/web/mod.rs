@@ -412,7 +412,14 @@ fn serve_page(state: &AppState, name: &str, headers: &HeaderMap) -> Response {
     };
 
     if etag_matches(headers, &page.etag) {
-        return not_modified(&page.etag, NO_CACHE);
+        // The page's own policy again: browsers copy a 304's headers onto
+        // the cached page, and this repairs copies that an older version
+        // stored with the wrong one (see `api::security`).
+        let mut response = not_modified(&page.etag, NO_CACHE);
+        response
+            .headers_mut()
+            .insert(header::CONTENT_SECURITY_POLICY, page.csp.clone());
+        return response;
     }
     (
         [
