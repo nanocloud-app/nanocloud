@@ -36,6 +36,7 @@ nanocloud/
 │   ├── bootstrap.rs              # startup sequence shared by `serve` and tests:
 │   │                             #   data dir → config → storage → DB open + migrate → AppState
 │   ├── clock.rs                  # unix-seconds timestamps and their formatting
+│   ├── hash.rs                   # SHA-256 + hex helpers (checksums, build ID, tokens)
 │   ├── error.rs                  # AppError (thiserror) + IntoResponse → JSON {error:{code,message}}
 │   ├── state.rs                  # AppState { cfg, db, disk_cache, throttle, assets, build_id }
 │   ├── server.rs                 # tower layers, janitor, graceful shutdown (drain timeout, WAL checkpoint)
@@ -153,6 +154,7 @@ nanocloud/
 │   ├── common/mod.rs             # TestApp: temp data dir, seeded admin/user, http helpers
 │   ├── routing.rs                # healthz, 404s, JSON error shape
 │   ├── startup.rs                # first start, restart, downgrade guard, config errors
+│   ├── web.rs                    # page rendering, import map, cache headers, /info
 │   ├── setup_auth.rs
 │   ├── permissions.rs
 │   ├── fs_ops.rs
@@ -170,6 +172,7 @@ nanocloud/
 │
 ├── docs/                         # v4 docs (rewritten): QUICK_START, CONFIGURATION, API,
 │                                 #   ARCHITECTURE, SECURITY, UPGRADING_FROM_V3, HTTPS, CHANGELOG
+│   └── images/                   # README screenshots (not embedded in the binary)
 ├── .github/workflows/
 │   ├── ci.yml                    # fmt, clippy, test (linux/mac/windows), cargo-deny
 │   └── release.yml               # build matrix, SHA256SUMS, GitHub release, multi-arch image

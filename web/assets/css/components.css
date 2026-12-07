@@ -1851,3 +1851,34 @@ body.drag-active::after {
     box-shadow: 0 0 0 0 rgba(25, 118, 210, 0);
   }
 }
+
+/* =====================================
+   STALE BUILD BANNER (banners.js)
+   Shown when the server was updated while this tab stayed open.
+   ===================================== */
+.stale-build-banner {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--primary-800);
+  color: white;
+  font-size: var(--font-size-sm);
+  box-shadow: var(--shadow-lg);
+  z-index: var(--z-toast);
+}
+
+.stale-build-banner .stale-build-reload {
+  background: rgba(255, 255, 255, 0.2);
+  color: white;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+}
+
+.stale-build-banner .stale-build-reload:hover {
+  background: rgba(255, 255, 255, 0.3);
+}

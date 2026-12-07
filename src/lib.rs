@@ -23,10 +23,12 @@ pub mod config;
 pub mod data_dir;
 pub mod db;
 pub mod error;
+pub mod hash;
 pub mod jobs;
 pub mod server;
 pub mod state;
 pub mod version;
+pub mod web;
 
 // Modules below are placeholders that are filled in by later milestones
 // (see plan.md). They are declared now so the module map is visible from
@@ -37,7 +39,6 @@ pub mod perms;
 pub mod stream;
 pub mod update;
 pub mod upload;
-pub mod web;
 
 /// Builds the complete HTTP application.
 ///

@@ -74,6 +74,12 @@ impl AppError {
 
 /// Database errors are always unexpected at the HTTP level; expected cases
 /// (such as "no such user") are mapped to specific variants by the caller.
+impl From<crate::web::FrontendError> for AppError {
+    fn from(err: crate::web::FrontendError) -> Self {
+        Self::Internal(err.into())
+    }
+}
+
 impl From<rusqlite::Error> for AppError {
     fn from(err: rusqlite::Error) -> Self {
         Self::Internal(err.into())

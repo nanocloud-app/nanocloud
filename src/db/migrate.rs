@@ -28,10 +28,9 @@
 use std::path::PathBuf;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
-use sha2::{Digest, Sha256};
 
 use super::backup::{self, BackupError};
-use crate::clock;
+use crate::{clock, hash};
 
 /// One step in the schema history.
 #[derive(Debug)]
@@ -306,11 +305,10 @@ fn latest_in(migrations: &[Migration]) -> u32 {
 /// For Rust steps only the name is hashed: the compiled code cannot be
 /// inspected, so renaming is the only change that can be detected.
 fn checksum(migration: &Migration) -> String {
-    let digest = match migration.step {
-        Step::Sql(sql) => Sha256::digest(sql.as_bytes()),
-        Step::Rust(_) => Sha256::digest(format!("rust:{}", migration.name).as_bytes()),
-    };
-    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+    match migration.step {
+        Step::Sql(sql) => hash::sha256_hex(sql.as_bytes()),
+        Step::Rust(_) => hash::sha256_hex(format!("rust:{}", migration.name).as_bytes()),
+    }
 }
 
 fn count_foreign_key_violations(conn: &Connection) -> rusqlite::Result<usize> {
