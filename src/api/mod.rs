@@ -3,23 +3,40 @@
 //! Handlers translate HTTP into calls to the service modules and back. They
 //! contain no business logic of their own.
 
+mod auth;
+mod extract;
 mod health;
 mod info;
+mod security;
+mod setup;
 
-use axum::{Router, extract::DefaultBodyLimit, routing::get};
+use axum::{
+    Router,
+    extract::DefaultBodyLimit,
+    middleware,
+    routing::{get, post},
+};
 
-use crate::{error::AppError, state::AppState, web};
+use crate::{auth::csrf, error::AppError, state::AppState, web};
 
 /// Largest JSON request body accepted by API endpoints. Uploads use their
 /// own streaming endpoint (M6) and are not affected.
 const API_BODY_LIMIT: usize = 1024 * 1024;
 
 /// Assembles every route served by NanoCloud.
+///
+/// Middleware (outermost first): security headers on every response, then
+/// the CSRF check on every state-changing request.
 pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(health::healthz))
         .nest("/api/v1", api_v1())
         .merge(web::routes())
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            csrf::middleware,
+        ))
+        .layer(middleware::map_response(security::add_headers))
         .with_state(state)
 }
 
@@ -27,6 +44,10 @@ pub fn router(state: AppState) -> Router {
 fn api_v1() -> Router<AppState> {
     Router::new()
         .route("/info", get(info::info))
+        .route("/setup", post(setup::setup))
+        .route("/auth/login", post(auth::login))
+        .route("/auth/logout", post(auth::logout))
+        .route("/me", get(auth::me))
         // Unknown API paths get a JSON error (not an HTML page), so API
         // clients can always parse the response.
         .fallback(|| async { AppError::NotFound("No such API endpoint".into()) })

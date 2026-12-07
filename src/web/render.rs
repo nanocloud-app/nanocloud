@@ -97,6 +97,38 @@ pub fn render(template: &str, vars: &[(&str, &str)]) -> Result<String, TemplateE
     Ok(out)
 }
 
+/// The contents of every inline `<script>` element (one without `src`) in
+/// `html`, byte-exact, as the browser hashes them for the CSP.
+///
+/// This is a simple scanner for NanoCloud's own templates, not a general
+/// HTML parser: it expects lowercase tags and no `</script>` inside scripts.
+pub fn inline_scripts(html: &str) -> Vec<&str> {
+    let mut scripts = Vec::new();
+    let mut rest = html;
+    while let Some(start) = rest.find("<script") {
+        let after_name = &rest[start + "<script".len()..];
+        let Some(tag_end) = after_name.find('>') else {
+            break;
+        };
+        let attributes = &after_name[..tag_end];
+        let body_and_rest = &after_name[tag_end + 1..];
+        let Some(body_end) = body_and_rest.find("</script") else {
+            break;
+        };
+        if !has_src_attribute(attributes) {
+            scripts.push(&body_and_rest[..body_end]);
+        }
+        rest = &body_and_rest[body_end..];
+    }
+    scripts
+}
+
+fn has_src_attribute(attributes: &str) -> bool {
+    attributes
+        .split(|c: char| c.is_ascii_whitespace())
+        .any(|attribute| attribute == "src" || attribute.starts_with("src="))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,6 +171,15 @@ mod tests {
     fn import_map_cannot_close_the_script_element() {
         let json = import_map(["assets/js/</script>.js"], "x");
         assert!(!json.contains("</"), "{json}");
+    }
+
+    #[test]
+    fn inline_scripts_are_found_exactly() {
+        let html = "<script>\n  a()\n</script>\
+                    <script type=\"module\" src=\"x.js\"></script>\
+                    <script type=\"importmap\">{}</script><p>";
+        assert_eq!(inline_scripts(html), vec!["\n  a()\n", "{}"]);
+        assert!(inline_scripts("<p>no scripts</p>").is_empty());
     }
 
     #[test]

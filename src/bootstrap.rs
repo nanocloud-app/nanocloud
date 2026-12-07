@@ -4,7 +4,8 @@
 //! 2. load the configuration,
 //! 3. create the storage directories,
 //! 4. open the database and bring its schema up to date,
-//! 5. render the frontend's page templates.
+//! 5. render the frontend's page templates,
+//! 6. issue a first-run setup token if no administrator exists yet.
 //!
 //! Everything here is synchronous and runs before the server accepts any
 //! connection, so a problem stops startup with a clear message instead of
@@ -15,6 +16,10 @@ use std::{path::Path, sync::Arc};
 use anyhow::Context;
 
 use crate::{
+    auth::{
+        setup::{self, SetupStatus},
+        throttle::LoginThrottle,
+    },
     config::{Config, Overrides},
     data_dir,
     db::{self, Db, OpenMode, migrate},
@@ -27,6 +32,8 @@ use crate::{
 pub struct StartupReport {
     pub storage_created: bool,
     pub migration: migrate::Outcome,
+    /// Set while no admin exists: the token that authorizes `/setup`.
+    pub setup_token: Option<String>,
 }
 
 /// Prepares everything the server needs and returns the shared state.
@@ -50,14 +57,21 @@ pub fn bootstrap(
     let frontend =
         Frontend::new(web::Mode::for_this_build()).context("the embedded frontend is broken")?;
 
+    // A new token on every start: only its hash is stored, so an earlier
+    // one could not be printed again anyway.
+    let setup_token = setup::issue_if_pending(&conn).context("cannot issue a setup token")?;
+
     let state = AppState {
         db: Db::new(conn, &db_path),
         config: Arc::new(config),
         web: Arc::new(frontend),
+        throttle: Arc::new(LoginThrottle::new()),
+        setup: Arc::new(SetupStatus::new(setup_token.is_none())),
     };
     let report = StartupReport {
         storage_created: prepared.storage_created,
         migration,
+        setup_token,
     };
     Ok((state, report))
 }

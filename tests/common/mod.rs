@@ -9,6 +9,7 @@
 #![allow(dead_code)]
 
 use std::{
+    net::SocketAddr,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -16,20 +17,37 @@ use std::{
 use axum::{
     Router,
     body::{Body, Bytes},
-    http::{HeaderMap, Request, StatusCode},
+    extract::ConnectInfo,
+    http::{HeaderMap, Request, StatusCode, header},
 };
 use http_body_util::BodyExt;
 use nanocloud::{
+    auth::password,
     bootstrap,
     config::Overrides,
+    db::users::{self, NewUser, Role},
+    perms::Permissions,
     state::AppState,
     web::{Frontend, Mode},
 };
 use tower::ServiceExt;
 
+/// TCP peer of test requests that do not choose one ([`TestApp::send_from`]).
+/// Loopback, which is a trusted proxy by default.
+pub const DEFAULT_PEER: &str = "127.0.0.1:40000";
+
+/// Credentials of the admin created by [`TestApp::with_admin`].
+pub const ADMIN_NAME: &str = "admin";
+pub const ADMIN_PASSWORD: &str = "admin-password";
+
 pub struct TestApp {
     pub state: AppState,
     router: Router,
+    /// The setup token printed at startup (`None` once an admin exists).
+    pub setup_token: Option<String>,
+    /// Session cookie (`nc_session=…`) sent with every request that has no
+    /// `Cookie` header of its own. Set by [`TestApp::with_admin`].
+    pub cookie: Option<String>,
     // Deleted when the TestApp is dropped.
     tmp: tempfile::TempDir,
 }
@@ -52,10 +70,67 @@ impl TestApp {
     /// Starts an instance on an existing (possibly pre-populated) directory.
     pub fn start(tmp: tempfile::TempDir) -> Self {
         let data_dir = tmp.path().join("data");
-        let (state, _report) =
+        let (state, report) =
             bootstrap::bootstrap(&data_dir, Overrides::default()).expect("bootstrap");
         let router = nanocloud::build_app(state.clone());
-        Self { state, router, tmp }
+        Self {
+            state,
+            router,
+            setup_token: report.setup_token,
+            cookie: None,
+            tmp,
+        }
+    }
+
+    /// Completes first-run setup and keeps the admin's session cookie for
+    /// all further requests.
+    pub async fn with_admin(mut self) -> Self {
+        let token = self.setup_token.clone().expect("setup is pending");
+        let response = self
+            .post_json(
+                "/api/v1/setup",
+                serde_json::json!({
+                    "token": token,
+                    "username": ADMIN_NAME,
+                    "password": ADMIN_PASSWORD,
+                }),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::CREATED, "{}", response.text());
+        self.cookie = Some(response.session_cookie().expect("setup sets a cookie"));
+        self
+    }
+
+    /// Creates an account directly in the database.
+    pub async fn create_user(&self, name: &str, password: &str, role: Role, perms: Permissions) {
+        let hash = password::hash(password.to_owned()).await.unwrap();
+        let name = name.to_owned();
+        self.state
+            .db
+            .write(move |tx| {
+                users::create(
+                    tx,
+                    &NewUser {
+                        username: &name,
+                        password_hash: &hash,
+                        role,
+                        permissions: perms,
+                    },
+                )
+            })
+            .await
+            .unwrap();
+    }
+
+    /// Logs in and returns the response (the cookie is not kept).
+    pub async fn login(&self, name: &str, password: &str) -> TestResponse {
+        let body = serde_json::json!({ "username": name, "password": password });
+        let request = json_request("/api/v1/auth/login")
+            // An explicit (empty) cookie: do not send the stored session.
+            .header(header::COOKIE, "")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        self.send(request).await
     }
 
     /// Serves the frontend the way a release build does (pages rendered
@@ -80,8 +155,30 @@ impl TestApp {
         self.send(request).await
     }
 
-    /// Sends any request.
+    /// Sends a JSON `POST` request.
+    pub async fn post_json(&self, uri: &str, body: serde_json::Value) -> TestResponse {
+        let request = json_request(uri)
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        self.send(request).await
+    }
+
+    /// Sends any request, from [`DEFAULT_PEER`].
     pub async fn send(&self, request: Request<Body>) -> TestResponse {
+        self.send_from(DEFAULT_PEER, request).await
+    }
+
+    /// Sends a request as if it arrived over TCP from `peer` (`ip:port`).
+    pub async fn send_from(&self, peer: &str, mut request: Request<Body>) -> TestResponse {
+        let peer: SocketAddr = peer.parse().expect("peer is ip:port");
+        request.extensions_mut().insert(ConnectInfo(peer));
+        if let Some(cookie) = &self.cookie
+            && !request.headers().contains_key(header::COOKIE)
+        {
+            request
+                .headers_mut()
+                .insert(header::COOKIE, cookie.parse().unwrap());
+        }
         let response = self.router.clone().oneshot(request).await.unwrap();
         let status = response.status();
         let headers = response.headers().clone();
@@ -114,4 +211,18 @@ impl TestResponse {
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name).and_then(|v| v.to_str().ok())
     }
+
+    /// The `nc_session=…` pair from `Set-Cookie`, ready for a `Cookie`
+    /// header. `None` if no session cookie was set (or it was cleared).
+    pub fn session_cookie(&self) -> Option<String> {
+        let set_cookie = self.header("set-cookie")?;
+        let pair = set_cookie.split(';').next()?.trim();
+        (pair.starts_with("nc_session=") && pair.len() > "nc_session=".len())
+            .then(|| pair.to_owned())
+    }
+}
+
+/// A `POST` request builder with a JSON content type.
+pub fn json_request(uri: &str) -> axum::http::request::Builder {
+    Request::post(uri).header(header::CONTENT_TYPE, "application/json")
 }

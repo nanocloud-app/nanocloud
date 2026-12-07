@@ -18,10 +18,30 @@
 //! current build ID, a browser picks up a new release on the next page load
 //! without a hard refresh. See [`render`] for how the build ID and import map
 //! are produced.
+//!
+//! # Pages and access
+//!
+//! | Page     | Shown when                                | Otherwise redirects to |
+//! |----------|-------------------------------------------|------------------------|
+//! | `/setup` | no admin exists yet                       | `./`                   |
+//! | `/login` | setup is done and not logged in           | `setup` or `./`        |
+//! | `/`      | logged in, or public access is enabled    | `setup` or `login`     |
+//!
+//! Redirect targets are relative, so NanoCloud also works behind a reverse
+//! proxy that serves it under a sub-path.
+//!
+//! # Content Security Policy
+//!
+//! Each page gets a CSP that allows scripts only from NanoCloud itself plus
+//! the page's own inline scripts (the import map and the theme snippet),
+//! identified by their SHA-256. Injected markup can therefore never run
+//! script.
 
 pub mod render;
 
 use std::{borrow::Cow, collections::HashMap, sync::Arc};
+
+use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 
 use axum::{
     Router,
@@ -34,7 +54,13 @@ use axum::{
 use rust_embed::RustEmbed;
 use serde::Deserialize;
 
-use crate::{error::AppError, hash, state::AppState, version};
+use crate::{
+    auth::{Principal, principal::CurrentSession},
+    error::AppError,
+    hash,
+    state::AppState,
+    version,
+};
 
 pub use render::TemplateError;
 
@@ -100,6 +126,8 @@ struct Snapshot {
 struct Page {
     html: Bytes,
     etag: HeaderValue,
+    /// `Content-Security-Policy` allowing exactly this page's inline scripts.
+    csp: HeaderValue,
 }
 
 impl Frontend {
@@ -182,16 +210,43 @@ fn render_page(file: &str, bytes: &[u8], vars: &[(&str, &str)]) -> Result<Page, 
         source,
     })?;
     let etag = etag_for(&hash::sha256(html.as_bytes()));
+    let csp = page_csp(&render::inline_scripts(&html));
     Ok(Page {
         html: Bytes::from(html),
         etag,
+        csp,
     })
+}
+
+/// The CSP for a page with the given inline scripts.
+///
+/// Styles may be inline (`'unsafe-inline'`): the existing UI sets element
+/// styles from JavaScript, and CSS cannot execute code. Images and media
+/// may also come from `data:`/`blob:` URLs (thumbnails, previews).
+fn page_csp(inline_scripts: &[&str]) -> HeaderValue {
+    let hashes: String = inline_scripts
+        .iter()
+        .map(|script| {
+            format!(
+                " 'sha256-{}'",
+                BASE64.encode(hash::sha256(script.as_bytes()))
+            )
+        })
+        .collect();
+    let csp = format!(
+        "default-src 'self'; script-src 'self'{hashes}; style-src 'self' 'unsafe-inline'; \
+         img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; \
+         object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+    );
+    HeaderValue::from_str(&csp).expect("the CSP is plain ASCII")
 }
 
 /// Routes that serve the frontend.
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/", get(index_page))
+        .route("/login", get(login_page))
+        .route("/setup", get(setup_page))
         .route("/assets/{*path}", get(asset))
         // Bookmarks from v3, where the app lived at /index.php or under
         // /public/. Relative targets keep working behind a sub-path proxy.
@@ -201,8 +256,45 @@ pub fn routes() -> Router<AppState> {
         .route("/public/index.php", get(|| async { Redirect::to("../") }))
 }
 
-async fn index_page(State(state): State<AppState>, headers: HeaderMap) -> Response {
-    serve_page(&state, "index.html", &headers)
+/// `GET /`: the file manager.
+async fn index_page(
+    State(state): State<AppState>,
+    principal: Result<Principal, AppError>,
+    headers: HeaderMap,
+) -> Response {
+    match state.setup.is_done(&state.db).await {
+        Ok(true) => {}
+        Ok(false) => return Redirect::to("setup").into_response(),
+        Err(err) => return AppError::from(err).into_response(),
+    }
+    match principal {
+        Ok(_) => serve_page(&state, "index.html", &headers),
+        Err(AppError::Unauthorized) => Redirect::to("login").into_response(),
+        Err(err) => err.into_response(),
+    }
+}
+
+/// `GET /login`
+async fn login_page(
+    State(state): State<AppState>,
+    CurrentSession(session): CurrentSession,
+    headers: HeaderMap,
+) -> Response {
+    match state.setup.is_done(&state.db).await {
+        Ok(true) if session.is_some() => Redirect::to("./").into_response(),
+        Ok(true) => serve_page(&state, "login.html", &headers),
+        Ok(false) => Redirect::to("setup").into_response(),
+        Err(err) => AppError::from(err).into_response(),
+    }
+}
+
+/// `GET /setup`: only reachable until the first admin exists.
+async fn setup_page(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    match state.setup.is_done(&state.db).await {
+        Ok(true) => Redirect::to("./").into_response(),
+        Ok(false) => serve_page(&state, "setup.html", &headers),
+        Err(err) => AppError::from(err).into_response(),
+    }
 }
 
 /// Serves a rendered page (or `304` if the browser's copy is current).
@@ -227,6 +319,7 @@ fn serve_page(state: &AppState, name: &str, headers: &HeaderMap) -> Response {
             ),
             (header::CACHE_CONTROL, HeaderValue::from_static(NO_CACHE)),
             (header::ETAG, page.etag.clone()),
+            (header::CONTENT_SECURITY_POLICY, page.csp.clone()),
         ],
         page.html.clone(),
     )
@@ -401,8 +494,22 @@ mod tests {
     }
 
     #[test]
+    fn page_csp_lists_inline_script_hashes() {
+        let csp = page_csp(&["alert(1)"]);
+        let csp = csp.to_str().unwrap();
+        // echo -n 'alert(1)' | openssl dgst -sha256 -binary | base64
+        assert!(
+            csp.contains("script-src 'self' 'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI='"),
+            "{csp}"
+        );
+        assert!(csp.contains("frame-ancestors 'none'"));
+    }
+
+    #[test]
     fn embedded_templates_render() {
         let snapshot = Snapshot::load().expect("templates in web/ render");
-        assert!(snapshot.pages.contains_key("index.html"));
+        for page in ["index.html", "login.html", "setup.html"] {
+            assert!(snapshot.pages.contains_key(page), "missing {page}");
+        }
     }
 }

@@ -12,7 +12,7 @@
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Serialize, de::DeserializeOwned};
 
-use crate::clock;
+use crate::{clock, perms::Permissions};
 
 /// A setting with a fixed key, value type and default.
 #[derive(Debug, Clone, Copy)]
@@ -28,6 +28,15 @@ pub const READ_ONLY: Setting<bool> = Setting::new("read_only", || false);
 /// Visitors without an account may browse (and do whatever the public
 /// permissions allow).
 pub const PUBLIC_ENABLED: Setting<bool> = Setting::new("public_enabled", || false);
+
+/// What public visitors may do besides browsing (only while public access
+/// is enabled). Nothing by default.
+pub const PUBLIC_PERMISSIONS: Setting<Permissions> =
+    Setting::new("public_permissions", Permissions::default);
+
+/// SHA-256 (hex) of the one-time token that authorizes first-run setup.
+/// `None` once setup is complete. See [`crate::auth::setup`].
+pub const SETUP_TOKEN_HASH: Setting<Option<String>> = Setting::new("setup_token_hash", || None);
 
 impl<T: Serialize + DeserializeOwned> Setting<T> {
     pub const fn new(key: &'static str, default: fn() -> T) -> Self {

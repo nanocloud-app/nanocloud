@@ -13,9 +13,12 @@
 //!
 //! All SQL in NanoCloud lives in the sub-modules of `db`.
 
+pub mod audit;
 pub mod backup;
 pub mod migrate;
+pub mod sessions;
 pub mod settings;
+pub mod users;
 
 use std::{
     path::{Path, PathBuf},

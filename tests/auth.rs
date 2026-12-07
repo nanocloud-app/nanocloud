@@ -1,0 +1,475 @@
+//! First-run setup, login/logout, sessions, CSRF, throttling, page gating
+//! and security headers.
+
+mod common;
+
+use axum::{
+    body::Body,
+    http::{Request, StatusCode, header},
+};
+use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
+use common::{ADMIN_NAME, ADMIN_PASSWORD, TestApp, TestResponse, json_request};
+use nanocloud::{
+    db::{settings, users::Role},
+    perms::Permissions,
+};
+use serde_json::{Value, json};
+
+/// A GET with an explicit cookie (`""` for none).
+async fn get_with_cookie(app: &TestApp, uri: &str, cookie: &str) -> TestResponse {
+    let request = Request::get(uri)
+        .header(header::COOKIE, cookie)
+        .body(Body::empty())
+        .unwrap();
+    app.send(request).await
+}
+
+/// A JSON POST with an explicit cookie and extra headers.
+async fn post_with(
+    app: &TestApp,
+    peer: &str,
+    uri: &str,
+    body: Value,
+    headers: &[(&str, &str)],
+) -> TestResponse {
+    let mut builder = json_request(uri);
+    for (name, value) in headers {
+        builder = builder.header(*name, *value);
+    }
+    let request = builder.body(Body::from(body.to_string())).unwrap();
+    app.send_from(peer, request).await
+}
+
+fn location(response: &TestResponse) -> Option<&str> {
+    response.header("location")
+}
+
+// ---------------------------------------------------------------- setup ---
+
+#[tokio::test]
+async fn setup_requires_the_valid_token() {
+    let app = TestApp::new();
+    let token = app
+        .setup_token
+        .clone()
+        .expect("a fresh instance issues a token");
+    let account =
+        |token: &str| json!({ "token": token, "username": "boss", "password": "long-enough" });
+
+    let missing = app.post_json("/api/v1/setup", account("")).await;
+    assert_eq!(missing.status, StatusCode::FORBIDDEN);
+    let wrong = app
+        .post_json("/api/v1/setup", account("AAAAAAAAAAAAAAAAAAAAAA"))
+        .await;
+    assert_eq!(wrong.status, StatusCode::FORBIDDEN);
+    assert_eq!(wrong.json()["error"]["code"], "forbidden");
+
+    let ok = app.post_json("/api/v1/setup", account(&token)).await;
+    assert_eq!(ok.status, StatusCode::CREATED, "{}", ok.text());
+    assert_eq!(ok.json()["principal"], "admin");
+    assert_eq!(ok.json()["user"]["username"], "boss");
+    let cookie = ok.session_cookie().expect("setup logs the admin in");
+
+    let me = get_with_cookie(&app, "/api/v1/me", &cookie).await;
+    assert_eq!(me.status, StatusCode::OK);
+    assert_eq!(me.json()["user"]["role"], "admin");
+}
+
+#[tokio::test]
+async fn setup_is_impossible_once_an_admin_exists() {
+    let app = TestApp::new();
+    let token = app.setup_token.clone().unwrap();
+    let app = app.with_admin().await;
+
+    // Not even with the (now consumed) token.
+    let again = app
+        .post_json(
+            "/api/v1/setup",
+            json!({ "token": token, "username": "intruder", "password": "long-enough" }),
+        )
+        .await;
+    assert_eq!(again.status, StatusCode::CONFLICT);
+    let stored = app
+        .state
+        .db
+        .read(|conn| settings::SETUP_TOKEN_HASH.get(conn))
+        .await
+        .unwrap();
+    assert_eq!(
+        stored, None,
+        "the token is deleted when the admin is created"
+    );
+}
+
+#[tokio::test]
+async fn setup_validates_the_account() {
+    let app = TestApp::new();
+    let token = app.setup_token.clone().unwrap();
+    for (username, password) in [("bad name", "long-enough"), ("ok", "short")] {
+        let response = app
+            .post_json(
+                "/api/v1/setup",
+                json!({ "token": token, "username": username, "password": password }),
+            )
+            .await;
+        assert_eq!(response.status, StatusCode::BAD_REQUEST, "{username}");
+    }
+    let not_json = app
+        .send(
+            Request::post("/api/v1/setup")
+                .body(Body::from("token=x"))
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(not_json.status, StatusCode::BAD_REQUEST);
+    assert_eq!(not_json.json()["error"]["code"], "bad_request");
+}
+
+// --------------------------------------------------------- page gating ---
+
+#[tokio::test]
+async fn pages_redirect_to_setup_until_an_admin_exists() {
+    let app = TestApp::new();
+    for uri in ["/", "/login"] {
+        let response = app.get(uri).await;
+        assert_eq!(response.status, StatusCode::SEE_OTHER, "{uri}");
+        assert_eq!(location(&response), Some("setup"), "{uri}");
+    }
+    let setup = app.get("/setup").await;
+    assert_eq!(setup.status, StatusCode::OK);
+    assert!(setup.text().contains("id=\"setupForm\""));
+}
+
+#[tokio::test]
+async fn pages_after_setup() {
+    let app = TestApp::new().with_admin().await;
+
+    // Logged in: the file manager; setup and login send you home.
+    assert_eq!(app.get("/").await.status, StatusCode::OK);
+    for uri in ["/setup", "/login"] {
+        let response = app.get(uri).await;
+        assert_eq!(location(&response), Some("./"), "{uri}");
+    }
+
+    // Anonymous, public access off: the login page.
+    let anonymous = get_with_cookie(&app, "/", "").await;
+    assert_eq!(location(&anonymous), Some("login"));
+    let login = get_with_cookie(&app, "/login", "").await;
+    assert_eq!(login.status, StatusCode::OK);
+    assert!(login.text().contains("id=\"loginForm\""));
+}
+
+#[tokio::test]
+async fn public_access_lets_visitors_in() {
+    let app = TestApp::new().with_admin().await;
+    assert_eq!(
+        get_with_cookie(&app, "/api/v1/me", "").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    app.state
+        .db
+        .write(|tx| {
+            settings::PUBLIC_ENABLED.set(tx, &true)?;
+            settings::PUBLIC_PERMISSIONS.set(
+                tx,
+                &Permissions {
+                    upload: true,
+                    ..Permissions::default()
+                },
+            )
+        })
+        .await
+        .unwrap();
+
+    let me = get_with_cookie(&app, "/api/v1/me", "").await;
+    assert_eq!(me.status, StatusCode::OK);
+    let me = me.json();
+    assert_eq!(me["principal"], "public");
+    assert_eq!(me["user"], Value::Null);
+    assert_eq!(
+        me["permissions"],
+        json!({ "upload": true, "rename": false, "move": false, "delete": false })
+    );
+    assert_eq!(get_with_cookie(&app, "/", "").await.status, StatusCode::OK);
+}
+
+// ------------------------------------------------------- login/logout ---
+
+#[tokio::test]
+async fn login_and_logout() {
+    let app = TestApp::new().with_admin().await;
+
+    let login = app.login(ADMIN_NAME, ADMIN_PASSWORD).await;
+    assert_eq!(login.status, StatusCode::OK, "{}", login.text());
+    assert_eq!(login.json()["user"]["username"], ADMIN_NAME);
+    let cookie = login.session_cookie().unwrap();
+    assert_ne!(
+        Some(&cookie),
+        app.cookie.as_ref(),
+        "each login is a new session"
+    );
+
+    // Usernames are case-insensitive.
+    assert_eq!(
+        app.login("ADMIN", ADMIN_PASSWORD).await.status,
+        StatusCode::OK
+    );
+
+    let logout = post_with(
+        &app,
+        common::DEFAULT_PEER,
+        "/api/v1/auth/logout",
+        json!({}),
+        &[("cookie", &cookie)],
+    )
+    .await;
+    assert_eq!(logout.status, StatusCode::NO_CONTENT);
+    assert!(logout.header("set-cookie").unwrap().contains("Max-Age=0"));
+    assert_eq!(
+        get_with_cookie(&app, "/api/v1/me", &cookie).await.status,
+        StatusCode::UNAUTHORIZED,
+        "the session is gone after logout"
+    );
+    // Other sessions are unaffected.
+    assert_eq!(app.get("/api/v1/me").await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn wrong_credentials_all_look_the_same() {
+    let app = TestApp::new().with_admin().await;
+    let wrong_password = app.login(ADMIN_NAME, "not-the-password").await;
+    let unknown_user = app.login("nobody", "not-the-password").await;
+    for response in [&wrong_password, &unknown_user] {
+        assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(response.json()["error"]["code"], "invalid_credentials");
+        assert!(response.header("set-cookie").is_none());
+    }
+    assert_eq!(wrong_password.body, unknown_user.body);
+}
+
+#[tokio::test]
+async fn login_rotates_the_session() {
+    let app = TestApp::new().with_admin().await;
+    let old = app.cookie.clone().unwrap();
+
+    let body = json!({ "username": ADMIN_NAME, "password": ADMIN_PASSWORD });
+    let relogin = post_with(
+        &app,
+        common::DEFAULT_PEER,
+        "/api/v1/auth/login",
+        body,
+        &[("cookie", &old)],
+    )
+    .await;
+    assert_eq!(relogin.status, StatusCode::OK);
+    assert_ne!(relogin.session_cookie(), Some(old.clone()));
+    assert_eq!(
+        get_with_cookie(&app, "/api/v1/me", &old).await.status,
+        StatusCode::UNAUTHORIZED,
+        "the pre-login session is revoked"
+    );
+}
+
+#[tokio::test]
+async fn disabled_users_are_locked_out() {
+    let app = TestApp::new().with_admin().await;
+    app.create_user(
+        "carol",
+        "carol-password",
+        Role::User,
+        Permissions::default(),
+    )
+    .await;
+    let session = app
+        .login("carol", "carol-password")
+        .await
+        .session_cookie()
+        .unwrap();
+    let me = get_with_cookie(&app, "/api/v1/me", &session).await.json();
+    assert_eq!(me["principal"], "user");
+    assert_eq!(me["permissions"]["delete"], false);
+
+    app.state
+        .db
+        .write(|tx| tx.execute("UPDATE users SET disabled = 1 WHERE username = 'carol'", []))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        get_with_cookie(&app, "/api/v1/me", &session).await.status,
+        StatusCode::UNAUTHORIZED,
+        "existing sessions stop working"
+    );
+    let login = app.login("carol", "carol-password").await;
+    assert_eq!(login.status, StatusCode::FORBIDDEN);
+    assert!(login.session_cookie().is_none());
+    // A wrong password does not reveal that the account exists.
+    assert_eq!(
+        app.login("carol", "wrong-password").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn failed_and_successful_logins_are_audited() {
+    let app = TestApp::new().with_admin().await;
+    app.login(ADMIN_NAME, "nope-nope").await;
+    app.login(ADMIN_NAME, ADMIN_PASSWORD).await;
+    let actions: Vec<String> = app
+        .state
+        .db
+        .read(|conn| {
+            conn.prepare("SELECT action FROM audit_log ORDER BY id")?
+                .query_map([], |row| row.get(0))?
+                .collect()
+        })
+        .await
+        .unwrap();
+    assert_eq!(actions, ["setup", "login.fail", "login.ok"]);
+}
+
+// ------------------------------------------------------ cookie Secure ---
+
+#[tokio::test]
+async fn secure_flag_follows_the_connection() {
+    let app = TestApp::new().with_admin().await;
+    let body = json!({ "username": ADMIN_NAME, "password": ADMIN_PASSWORD });
+    let set_cookie = |response: &TestResponse| response.header("set-cookie").unwrap().to_owned();
+
+    // Plain HTTP from a LAN client: no Secure (the browser would drop it).
+    let lan = post_with(
+        &app,
+        "192.168.1.20:5000",
+        "/api/v1/auth/login",
+        body.clone(),
+        &[],
+    )
+    .await;
+    assert!(!set_cookie(&lan).contains("Secure"));
+
+    // HTTPS terminated by a trusted reverse proxy on loopback.
+    let proxied = post_with(
+        &app,
+        "127.0.0.1:5000",
+        "/api/v1/auth/login",
+        body.clone(),
+        &[
+            ("x-forwarded-proto", "https"),
+            ("x-forwarded-for", "203.0.113.7"),
+        ],
+    )
+    .await;
+    assert!(set_cookie(&proxied).ends_with("; Secure"));
+
+    // The same header from an untrusted client is ignored.
+    let spoofed = post_with(
+        &app,
+        "192.168.1.20:5000",
+        "/api/v1/auth/login",
+        body,
+        &[("x-forwarded-proto", "https")],
+    )
+    .await;
+    assert!(!set_cookie(&spoofed).contains("Secure"));
+}
+
+// ---------------------------------------------------------------- CSRF ---
+
+#[tokio::test]
+async fn cross_site_posts_are_rejected() {
+    let app = TestApp::new().with_admin().await;
+    let body = json!({ "username": ADMIN_NAME, "password": ADMIN_PASSWORD });
+    let login = |headers: &'static [(&'static str, &'static str)]| {
+        post_with(
+            &app,
+            common::DEFAULT_PEER,
+            "/api/v1/auth/login",
+            body.clone(),
+            headers,
+        )
+    };
+
+    let cross = login(&[("sec-fetch-site", "cross-site")]).await;
+    assert_eq!(cross.status, StatusCode::FORBIDDEN);
+    let foreign = login(&[("origin", "http://evil.example"), ("host", "nas:8080")]).await;
+    assert_eq!(foreign.status, StatusCode::FORBIDDEN);
+
+    let same = login(&[
+        ("sec-fetch-site", "same-origin"),
+        ("origin", "http://nas:8080"),
+        ("host", "nas:8080"),
+    ])
+    .await;
+    assert_eq!(same.status, StatusCode::OK);
+    let matching_origin = login(&[("origin", "http://nas:8080"), ("host", "nas:8080")]).await;
+    assert_eq!(matching_origin.status, StatusCode::OK);
+
+    // Reads are never blocked. (Each login above rotated the stored session,
+    // so use the newest one.)
+    let read = app
+        .send(
+            Request::get("/api/v1/me")
+                .header("sec-fetch-site", "cross-site")
+                .header(header::COOKIE, matching_origin.session_cookie().unwrap())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await;
+    assert_eq!(read.status, StatusCode::OK);
+}
+
+// ------------------------------------------------------------ throttle ---
+
+#[tokio::test]
+async fn repeated_failures_are_throttled() {
+    let app = TestApp::new().with_admin().await;
+    for _ in 0..5 {
+        assert_eq!(
+            app.login(ADMIN_NAME, "guess-guess").await.status,
+            StatusCode::UNAUTHORIZED
+        );
+    }
+    // Now even the right password has to wait.
+    let blocked = app.login(ADMIN_NAME, ADMIN_PASSWORD).await;
+    assert_eq!(blocked.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(blocked.json()["error"]["code"], "too_many_requests");
+    let retry_after: u64 = blocked.header("retry-after").unwrap().parse().unwrap();
+    assert!((1..=60).contains(&retry_after), "{retry_after}");
+}
+
+// ---------------------------------------------------- security headers ---
+
+#[tokio::test]
+async fn security_headers_are_set() {
+    let app = TestApp::new().with_admin().await;
+
+    let api = app.get("/api/v1/info").await;
+    assert_eq!(api.header("x-content-type-options"), Some("nosniff"));
+    assert_eq!(api.header("x-frame-options"), Some("DENY"));
+    assert_eq!(api.header("referrer-policy"), Some("same-origin"));
+    assert_eq!(
+        api.header("content-security-policy"),
+        Some("default-src 'none'; frame-ancestors 'none'")
+    );
+
+    // Each page's CSP allows exactly its inline scripts, by hash.
+    for uri in ["/", "/login", "/setup"] {
+        let anonymous_setup = TestApp::new();
+        let page = match uri {
+            "/" => app.get(uri).await,
+            "/login" => get_with_cookie(&app, uri, "").await,
+            _ => anonymous_setup.get(uri).await,
+        };
+        assert_eq!(page.status, StatusCode::OK, "{uri}");
+        let csp = page.header("content-security-policy").unwrap().to_owned();
+        assert!(csp.contains("default-src 'self'") && csp.contains("object-src 'none'"));
+        let scripts = nanocloud::web::render::inline_scripts(page.text());
+        assert_eq!(scripts.len(), 2, "{uri}: theme snippet + import map");
+        for script in scripts {
+            let digest = nanocloud::hash::sha256(script.as_bytes());
+            let source = format!("'sha256-{}'", BASE64.encode(digest));
+            assert!(csp.contains(&source), "{uri}: {source} missing from {csp}");
+        }
+    }
+}

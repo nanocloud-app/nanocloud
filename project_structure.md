@@ -37,6 +37,7 @@ nanocloud/
 │   │                             #   data dir → config → storage → DB open + migrate → AppState
 │   ├── clock.rs                  # unix-seconds timestamps and their formatting
 │   ├── hash.rs                   # SHA-256 + hex helpers (checksums, build ID, tokens)
+│   ├── net.rs                    # Client { ip, https }: peer address + trusted-proxy headers
 │   ├── error.rs                  # AppError (thiserror) + IntoResponse → JSON {error:{code,message}}
 │   ├── state.rs                  # AppState { cfg, db, disk_cache, throttle, assets, build_id }
 │   ├── server.rs                 # tower layers, janitor, graceful shutdown (drain timeout, WAL checkpoint)
@@ -65,11 +66,12 @@ nanocloud/
 │   │   └── audit.rs              # audit log insert/query/prune
 │   │
 │   ├── auth/
-│   │   ├── mod.rs
+│   │   ├── mod.rs                # username rules
 │   │   ├── password.rs           # argon2id hash/verify, tuned params
 │   │   ├── token.rs              # random tokens, sha256-at-rest helpers
 │   │   ├── session.rs            # cookie build/parse, Secure=auto (direct TLS / trusted proxy)
-│   │   ├── principal.rs          # Principal { Admin(User) | User(User) | Public } + Axum extractor
+│   │   ├── principal.rs          # Principal { Admin(User) | User(User) | Public(perms) } + Axum
+│   │   │                         #   extractors (Principal, CurrentSession)
 │   │   ├── csrf.rs               # Origin / Sec-Fetch-Site check middleware
 │   │   ├── throttle.rs           # login rate limiting (per IP, per username)
 │   │   └── setup.rs              # first-run setup token lifecycle
@@ -104,15 +106,18 @@ nanocloud/
 │   │   └── install.rs            # asset selection, download, SHA-256 verify, self-replace, rollback
 │   │
 │   ├── web/
-│   │   ├── mod.rs                # rust-embed `web/`, asset handler, cache headers
+│   │   ├── mod.rs                # rust-embed `web/`, asset handler, cache headers, pages
+│   │   │                         #   (/, /login, /setup) with access redirects and per-page CSP
 │   │   └── render.rs             # build ID, render HTML templates once: {{BUILD}} + import map
 │   │
 │   └── api/                      # HTTP layer — thin handlers, request/response DTOs (serde)
 │       ├── mod.rs                # router(): mounts everything under /api/v1 + pages
 │       ├── dto.rs                # shared JSON types (Entry, Breadcrumb, StorageInfo, …)
+│       ├── extract.rs            # Json<T> with JSON-shaped rejections, header helpers
+│       ├── security.rs           # security headers on every response (nosniff, CSP, …)
 │       ├── health.rs             # GET /healthz
 │       ├── info.rs               # GET /info, GET /info/update
-│       ├── setup.rs              # GET/POST /setup
+│       ├── setup.rs              # POST /setup (first admin; the page is in web/)
 │       ├── auth.rs               # POST /auth/login, /auth/logout, GET /me
 │       ├── me.rs                 # GET/PUT /me/preferences, POST /me/password, sessions
 │       ├── fs.rs                 # GET /fs/list, POST /fs/mkdir|rename|move|delete, GET /fs/search
@@ -142,6 +147,7 @@ nanocloud/
 │           │   └── chunked.js    # new protocol: session, parallel chunks, resume, retry
 │           ├── ui/               # existing ui/*.js modules, adapted for permissions
 │           ├── pages/
+│           │   ├── authForm.js   # shared helpers of the login and setup pages
 │           │   ├── login.js
 │           │   └── setup.js
 │           └── admin/
@@ -155,7 +161,8 @@ nanocloud/
 │   ├── routing.rs                # healthz, 404s, JSON error shape
 │   ├── startup.rs                # first start, restart, downgrade guard, config errors
 │   ├── web.rs                    # page rendering, import map, cache headers, /info
-│   ├── setup_auth.rs
+│   ├── auth.rs                   # setup, login/logout, sessions, CSRF, throttle, headers
+│   ├── cli.rs                    # admin/user commands run as a process against a live server
 │   ├── permissions.rs
 │   ├── fs_ops.rs
 │   ├── uploads.rs

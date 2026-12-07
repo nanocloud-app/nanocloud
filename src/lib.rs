@@ -25,6 +25,7 @@ pub mod db;
 pub mod error;
 pub mod hash;
 pub mod jobs;
+pub mod net;
 pub mod server;
 pub mod state;
 pub mod version;

@@ -4,15 +4,14 @@
 //! short and independent; a failing job is logged and retried at its next
 //! interval, it never stops the janitor.
 //!
-//! Later milestones add jobs here (expired sessions, stale uploads, login
-//! throttle cleanup, audit log pruning).
+//! Later milestones add jobs here (stale uploads, audit log pruning).
 
 use std::time::Duration;
 
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
-use crate::db::Db;
+use crate::{auth::session, clock, db::sessions, state::AppState};
 
 /// How often the janitor checks for due jobs.
 const TICK: Duration = Duration::from_secs(60);
@@ -20,16 +19,26 @@ const TICK: Duration = Duration::from_secs(60);
 /// A housekeeping job.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Job {
+    /// Delete sessions past their idle or absolute expiry.
+    PurgeSessions,
+    /// Forget login-throttle counters that have fully recovered.
+    ThrottleCleanup,
     /// Refresh SQLite's query-planner statistics.
     OptimizeDatabase,
 }
 
 impl Job {
     /// Every job, in the order they run when several are due.
-    const ALL: &[Job] = &[Job::OptimizeDatabase];
+    const ALL: &[Job] = &[
+        Job::PurgeSessions,
+        Job::ThrottleCleanup,
+        Job::OptimizeDatabase,
+    ];
 
     fn name(self) -> &'static str {
         match self {
+            Job::PurgeSessions => "purge expired sessions",
+            Job::ThrottleCleanup => "login throttle cleanup",
             Job::OptimizeDatabase => "optimize database",
         }
     }
@@ -37,20 +46,36 @@ impl Job {
     /// How often the job runs.
     fn interval(self) -> Duration {
         match self {
+            Job::PurgeSessions => Duration::from_secs(60 * 60),
+            Job::ThrottleCleanup => Duration::from_secs(10 * 60),
             Job::OptimizeDatabase => Duration::from_secs(6 * 60 * 60),
         }
     }
 
-    async fn run(self, db: &Db) -> anyhow::Result<()> {
+    async fn run(self, state: &AppState) -> anyhow::Result<()> {
         match self {
-            Job::OptimizeDatabase => db.optimize().await?,
+            Job::PurgeSessions => {
+                let now = clock::now_unix();
+                let idle_cutoff = now - session::IDLE_TIMEOUT.as_secs() as i64;
+                let purged = state
+                    .db
+                    .write(move |tx| sessions::purge_expired(tx, now, idle_cutoff))
+                    .await?;
+                if purged > 0 {
+                    tracing::debug!("janitor: removed {purged} expired session(s)");
+                }
+            }
+            Job::ThrottleCleanup => {
+                state.throttle.collect_garbage();
+            }
+            Job::OptimizeDatabase => state.db.optimize().await?,
         }
         Ok(())
     }
 }
 
 /// Runs the janitor until `shutdown` is cancelled.
-pub async fn run_janitor(db: Db, shutdown: CancellationToken) {
+pub async fn run_janitor(state: AppState, shutdown: CancellationToken) {
     // Each job first runs one full interval after startup: nothing is due
     // right after a (re)start.
     let started = Instant::now();
@@ -72,7 +97,7 @@ pub async fn run_janitor(db: Db, shutdown: CancellationToken) {
                         continue;
                     }
                     tracing::debug!("janitor: running '{}'", job.name());
-                    if let Err(err) = job.run(&db).await {
+                    if let Err(err) = job.run(&state).await {
                         tracing::warn!("janitor: '{}' failed: {err:#}", job.name());
                     }
                     *due = now + job.interval();
@@ -86,16 +111,19 @@ pub async fn run_janitor(db: Db, shutdown: CancellationToken) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::{OpenMode, open_writer};
+    use crate::{bootstrap, config::Overrides};
+
+    fn state() -> (tempfile::TempDir, AppState) {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _) = bootstrap::bootstrap(dir.path(), Overrides::default()).unwrap();
+        (dir, state)
+    }
 
     #[tokio::test]
     async fn janitor_stops_on_shutdown() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("test.db");
-        let db = Db::new(open_writer(&path, OpenMode::Create).unwrap(), &path);
-
+        let (_dir, state) = state();
         let shutdown = CancellationToken::new();
-        let janitor = tokio::spawn(run_janitor(db, shutdown.clone()));
+        let janitor = tokio::spawn(run_janitor(state, shutdown.clone()));
         shutdown.cancel();
         tokio::time::timeout(Duration::from_secs(5), janitor)
             .await
@@ -105,11 +133,9 @@ mod tests {
 
     #[tokio::test]
     async fn every_job_runs_successfully() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("test.db");
-        let db = Db::new(open_writer(&path, OpenMode::Create).unwrap(), &path);
+        let (_dir, state) = state();
         for job in Job::ALL {
-            job.run(&db).await.unwrap();
+            job.run(&state).await.unwrap();
         }
     }
 }

@@ -1,6 +1,6 @@
 //! HTTP server lifecycle: serve, run background jobs, shut down gracefully.
 
-use std::{future::IntoFuture, time::Duration};
+use std::{future::IntoFuture, net::SocketAddr, time::Duration};
 
 use anyhow::Context;
 use tokio::net::TcpListener;
@@ -22,7 +22,7 @@ const DRAIN_TIMEOUT: Duration = Duration::from_secs(8);
 pub async fn run(listener: TcpListener, state: AppState) -> anyhow::Result<()> {
     let shutdown = CancellationToken::new();
 
-    let janitor = tokio::spawn(jobs::run_janitor(state.db.clone(), shutdown.clone()));
+    let janitor = tokio::spawn(jobs::run_janitor(state.clone(), shutdown.clone()));
     tokio::spawn({
         let shutdown = shutdown.clone();
         async move {
@@ -33,7 +33,9 @@ pub async fn run(listener: TcpListener, state: AppState) -> anyhow::Result<()> {
     });
 
     let app = crate::build_app(state.clone()).layer(TraceLayer::new_for_http());
-    let server = axum::serve(listener, app)
+    // Handlers need the TCP peer address (client IP, trusted-proxy check).
+    let service = app.into_make_service_with_connect_info::<SocketAddr>();
+    let server = axum::serve(listener, service)
         .with_graceful_shutdown(shutdown.clone().cancelled_owned())
         .into_future();
 

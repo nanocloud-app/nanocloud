@@ -73,7 +73,7 @@ fn local_urls(html: &str) -> Vec<&str> {
 
 #[tokio::test]
 async fn index_page_is_rendered_with_versioned_urls() {
-    let app = TestApp::new().with_cached_frontend();
+    let app = TestApp::new().with_cached_frontend().with_admin().await;
     let build = build_of(&app).await;
 
     let page = app.get("/").await;
@@ -111,7 +111,7 @@ async fn index_page_is_rendered_with_versioned_urls() {
 
 #[tokio::test]
 async fn import_map_covers_every_js_module() {
-    let app = TestApp::new().with_cached_frontend();
+    let app = TestApp::new().with_cached_frontend().with_admin().await;
     let build = build_of(&app).await;
     let page = app.get("/").await;
     let map = import_map(page.text());
@@ -126,7 +126,7 @@ async fn import_map_covers_every_js_module() {
 
 #[tokio::test]
 async fn asset_cache_headers_depend_on_the_build_stamp() {
-    let app = TestApp::new().with_cached_frontend();
+    let app = TestApp::new().with_cached_frontend().with_admin().await;
     let build = build_of(&app).await;
 
     let current = app.get(&format!("/assets/css/base.css?v={build}")).await;
@@ -150,7 +150,7 @@ async fn asset_cache_headers_depend_on_the_build_stamp() {
 #[tokio::test]
 async fn live_mode_never_marks_assets_immutable() {
     // Debug builds (which run the tests) default to Live mode.
-    let app = TestApp::new();
+    let app = TestApp::new().with_admin().await;
     let build = build_of(&app).await;
     let response = app.get(&format!("/assets/js/main.js?v={build}")).await;
     assert_eq!(response.status, StatusCode::OK);
@@ -172,7 +172,7 @@ async fn revalidate(app: &TestApp, uri: &str, etag: &str) -> TestResponse {
 
 #[tokio::test]
 async fn etags_allow_cheap_revalidation() {
-    let app = TestApp::new().with_cached_frontend();
+    let app = TestApp::new().with_cached_frontend().with_admin().await;
 
     for uri in ["/", "/assets/js/main.js"] {
         let first = app.get(uri).await;

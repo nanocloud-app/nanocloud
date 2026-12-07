@@ -12,7 +12,7 @@
 
 use axum::{
     Json,
-    http::StatusCode,
+    http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
 use serde_json::json;
@@ -27,8 +27,13 @@ pub enum AppError {
     BadRequest(String),
 
     /// Not logged in, or the session has expired (401).
-    #[error("authentication required")]
+    #[error("Please log in.")]
     Unauthorized,
+
+    /// A login with a wrong username or password (401). Deliberately does
+    /// not say which of the two was wrong.
+    #[error("Wrong username or password.")]
+    InvalidCredentials,
 
     /// Logged in (or public), but not allowed to do this (403).
     #[error("{0}")]
@@ -42,6 +47,10 @@ pub enum AppError {
     #[error("{0}")]
     Conflict(String),
 
+    /// Too many attempts; the client may retry after the given time (429).
+    #[error("Too many attempts. Try again in {} seconds.", retry_after.as_secs().max(1))]
+    TooManyRequests { retry_after: std::time::Duration },
+
     /// Anything unexpected (500). The details are logged, not sent.
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
@@ -51,10 +60,11 @@ impl AppError {
     pub fn status(&self) -> StatusCode {
         match self {
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
-            Self::Unauthorized => StatusCode::UNAUTHORIZED,
+            Self::Unauthorized | Self::InvalidCredentials => StatusCode::UNAUTHORIZED,
             Self::Forbidden(_) => StatusCode::FORBIDDEN,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::TooManyRequests { .. } => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -64,22 +74,25 @@ impl AppError {
         match self {
             Self::BadRequest(_) => "bad_request",
             Self::Unauthorized => "unauthorized",
+            Self::InvalidCredentials => "invalid_credentials",
             Self::Forbidden(_) => "forbidden",
             Self::NotFound(_) => "not_found",
             Self::Conflict(_) => "conflict",
+            Self::TooManyRequests { .. } => "too_many_requests",
             Self::Internal(_) => "internal",
         }
     }
 }
 
-/// Database errors are always unexpected at the HTTP level; expected cases
-/// (such as "no such user") are mapped to specific variants by the caller.
+/// A broken page template is a bug in the shipped frontend.
 impl From<crate::web::FrontendError> for AppError {
     fn from(err: crate::web::FrontendError) -> Self {
         Self::Internal(err.into())
     }
 }
 
+/// Database errors are always unexpected at the HTTP level; expected cases
+/// (such as "no such user") are mapped to specific variants by the caller.
 impl From<rusqlite::Error> for AppError {
     fn from(err: rusqlite::Error) -> Self {
         Self::Internal(err.into())
@@ -97,6 +110,13 @@ impl IntoResponse for AppError {
             other => other.to_string(),
         };
         let body = json!({ "error": { "code": self.code(), "message": message } });
-        (self.status(), Json(body)).into_response()
+        let mut response = (self.status(), Json(body)).into_response();
+        if let Self::TooManyRequests { retry_after } = self {
+            let seconds = retry_after.as_secs().max(1);
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
+        }
+        response
     }
 }

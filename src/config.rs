@@ -20,6 +20,8 @@ use std::{
 
 use serde::Deserialize;
 
+use crate::net::IpNet;
+
 /// Name of the configuration file inside the data directory.
 pub const CONFIG_FILE_NAME: &str = "config.toml";
 
@@ -33,9 +35,26 @@ pub const INTERNAL_DIR_NAME: &str = ".nanocloud";
 // Built-in defaults. Keep in sync with `config_template.toml` (a unit test
 // checks this).
 const DEFAULT_BIND: IpAddr = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
-const DEFAULT_PORT: u16 = 8080;
+pub const DEFAULT_PORT: u16 = 8080;
 const DEFAULT_STORAGE_DIR: &str = "storage";
 const DEFAULT_BACKUPS_TO_KEEP: usize = 3;
+const DEFAULT_COOKIE_SECURE: CookieSecure = CookieSecure::Auto;
+/// Loopback only: a reverse proxy on the same machine (the common case).
+const DEFAULT_TRUSTED_PROXIES: [&str; 2] = ["127.0.0.1", "::1"];
+
+/// When the session cookie gets the `Secure` attribute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CookieSecure {
+    /// Per request: only when the browser connected over HTTPS (directly, or
+    /// through a trusted proxy that says so in `X-Forwarded-Proto`). Login
+    /// then works on both `http://LAN-IP` and `https://` addresses.
+    Auto,
+    /// Always. Plain-HTTP logins stop working (browsers drop the cookie).
+    Always,
+    /// Never.
+    Never,
+}
 
 /// Fully resolved configuration.
 #[derive(Debug, Clone)]
@@ -50,6 +69,11 @@ pub struct Config {
     pub storage_dir: PathBuf,
     /// Number of automatic database backups to keep.
     pub backups_to_keep: usize,
+    /// When the session cookie is marked `Secure`.
+    pub cookie_secure: CookieSecure,
+    /// Reverse proxies whose `X-Forwarded-For` / `X-Forwarded-Proto` headers
+    /// are believed. Requests from anyone else are taken at face value.
+    pub trusted_proxies: Vec<IpNet>,
 }
 
 /// Values given on the command line or through environment variables.
@@ -86,6 +110,8 @@ struct FileSettings {
     port: Option<u16>,
     storage_dir: Option<PathBuf>,
     backups_to_keep: Option<usize>,
+    cookie_secure: Option<CookieSecure>,
+    trusted_proxies: Option<Vec<IpNet>>,
 }
 
 impl Config {
@@ -121,6 +147,8 @@ impl Config {
             port: overrides.port.or(file.port).unwrap_or(DEFAULT_PORT),
             storage_dir,
             backups_to_keep: file.backups_to_keep.unwrap_or(DEFAULT_BACKUPS_TO_KEEP),
+            cookie_secure: file.cookie_secure.unwrap_or(DEFAULT_COOKIE_SECURE),
+            trusted_proxies: file.trusted_proxies.unwrap_or_else(default_trusted_proxies),
         };
         config.validate()?;
         Ok(config)
@@ -174,6 +202,13 @@ impl Config {
     pub fn uploads_dir(&self) -> PathBuf {
         self.internal_dir().join("uploads")
     }
+}
+
+fn default_trusted_proxies() -> Vec<IpNet> {
+    DEFAULT_TRUSTED_PROXIES
+        .iter()
+        .map(|net| net.parse().expect("built-in default is valid"))
+        .collect()
 }
 
 /// Location of the database file for a given data directory. Used by CLI
@@ -267,6 +302,23 @@ mod tests {
     }
 
     #[test]
+    fn proxy_and_cookie_settings_parse() {
+        let text =
+            "cookie_secure = \"always\"\ntrusted_proxies = [\"172.16.0.0/12\", \"10.0.0.5\"]\n";
+        let config = load_str(text, Overrides::default()).unwrap();
+        assert_eq!(config.cookie_secure, CookieSecure::Always);
+        assert_eq!(config.trusted_proxies.len(), 2);
+
+        let err = load_str(
+            "trusted_proxies = [\"10.0.0.0/33\"]\n",
+            Overrides::default(),
+        );
+        assert!(err.is_err());
+        let err = load_str("cookie_secure = \"yes\"\n", Overrides::default());
+        assert!(err.is_err());
+    }
+
+    #[test]
     fn zero_backups_is_rejected() {
         let err = load_str("backups_to_keep = 0\n", Overrides::default()).unwrap_err();
         assert!(matches!(err, ConfigError::Invalid(_)), "{err}");
@@ -289,7 +341,9 @@ mod tests {
         assert_eq!(from_template.port, defaults.port);
         assert_eq!(from_template.storage_dir, defaults.storage_dir);
         assert_eq!(from_template.backups_to_keep, defaults.backups_to_keep);
+        assert_eq!(from_template.cookie_secure, defaults.cookie_secure);
+        assert_eq!(from_template.trusted_proxies, defaults.trusted_proxies);
         // Every key in FileSettings appears in the template.
-        assert_eq!(uncommented.lines().count(), 4, "{uncommented}");
+        assert_eq!(uncommented.lines().count(), 6, "{uncommented}");
     }
 }

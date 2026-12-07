@@ -1,0 +1,45 @@
+//! Request extractors shared by the API handlers.
+
+use axum::{
+    extract::{FromRequest, Request, rejection::JsonRejection},
+    http::{HeaderMap, header},
+};
+use serde::de::DeserializeOwned;
+
+use crate::error::AppError;
+
+/// Like [`axum::Json`], but a malformed body produces the API's standard
+/// JSON error (`400 bad_request`) instead of a plain-text response.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Json<T>(pub T);
+
+impl<S, T> FromRequest<S> for Json<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = AppError;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, AppError> {
+        match axum::Json::<T>::from_request(request, state).await {
+            Ok(axum::Json(value)) => Ok(Self(value)),
+            Err(rejection) => Err(AppError::BadRequest(describe(&rejection))),
+        }
+    }
+}
+
+fn describe(rejection: &JsonRejection) -> String {
+    match rejection {
+        JsonRejection::MissingJsonContentType(_) => {
+            "Expected a JSON body (Content-Type: application/json).".into()
+        }
+        other => format!("Invalid request body: {}", other.body_text()),
+    }
+}
+
+/// The request's `User-Agent`, if readable.
+pub fn user_agent(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+}
