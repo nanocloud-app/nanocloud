@@ -8,6 +8,7 @@ use crate::{
     db::Db,
     fs::Storage,
     stream::DownloadThrottle,
+    update::check::UpdateCheck,
     upload::Uploads,
     web::Frontend,
 };
@@ -29,6 +30,8 @@ pub struct AppState {
     pub uploads: Arc<Uploads>,
     /// Whether the first admin has been created.
     pub setup: Arc<SetupStatus>,
+    /// The cached check for a newer release (Info dialog).
+    pub updates: Arc<UpdateCheck>,
     /// When this process started (unix seconds), for the uptime.
     pub started_at: i64,
 }

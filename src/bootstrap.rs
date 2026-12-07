@@ -28,6 +28,7 @@ use crate::{
     fs::Storage,
     state::AppState,
     stream::DownloadThrottle,
+    update::{check::UpdateCheck, github::Releases},
     upload::Uploads,
     web::{self, Frontend},
 };
@@ -57,7 +58,16 @@ pub fn bootstrap(
         dir: config.backups_dir(),
         keep: config.backups_to_keep,
     };
-    let migration = migrate::run(&mut conn, &policy).context("database upgrade failed")?;
+    let migration = match migrate::run(&mut conn, &policy) {
+        Ok(outcome) => outcome,
+        // After going back to an older binary: say exactly how to restore
+        // a backup this version can read.
+        Err(err @ migrate::MigrateError::DatabaseTooNew { binary, .. }) => {
+            let advice = db::backup::restore_instructions(&db_path, &policy.dir, binary);
+            return Err(anyhow::anyhow!("{err}\n{advice}"));
+        }
+        Err(err) => return Err(anyhow::Error::new(err).context("database upgrade failed")),
+    };
 
     let storage = Storage::open(&config.storage_dir).with_context(|| {
         format!(
@@ -83,6 +93,7 @@ pub fn bootstrap(
         downloads: Arc::new(DownloadThrottle::default()),
         uploads,
         setup: Arc::new(SetupStatus::new(setup_token.is_none())),
+        updates: Arc::new(UpdateCheck::new(Releases::from_env())),
         started_at: clock::now_unix(),
     };
     let report = StartupReport {

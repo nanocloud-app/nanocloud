@@ -15,6 +15,8 @@ use crate::clock;
 
 /// File name prefix of the automatic backups taken before schema upgrades.
 const PRE_MIGRATION_PREFIX: &str = "pre-migration-";
+/// File name prefix of the backups `nanocloud update` takes.
+const PRE_UPDATE_PREFIX: &str = "pre-update-";
 
 /// Errors while taking a backup.
 #[derive(Debug, thiserror::Error)]
@@ -65,15 +67,88 @@ pub fn pre_migration_backup(
     );
     let path = dir.join(name);
     vacuum_into(conn, &path)?;
-    prune(dir, keep);
+    prune(dir, PRE_MIGRATION_PREFIX, keep);
     Ok(path)
 }
 
-/// Deletes all but the newest `keep` pre-migration backups in `dir`.
+/// Takes the backup before `nanocloud update` installs version `to`, and
+/// deletes old ones, keeping the newest `keep`. Returns the new backup's path.
+///
+/// Named `pre-update-<to>-<UTC time>-schema<NNNN>.db`, like
+/// [`pre_migration_backup`], so the downgrade guard can recommend it.
+pub fn pre_update_backup(
+    conn: &Connection,
+    dir: &Path,
+    to: &str,
+    schema_version: u32,
+    keep: usize,
+) -> Result<PathBuf, BackupError> {
+    std::fs::create_dir_all(dir)?;
+    let name = format!(
+        "{PRE_UPDATE_PREFIX}{to}-{}-schema{schema_version:04}.db",
+        clock::format_compact(clock::now_unix())
+    );
+    let path = dir.join(name);
+    vacuum_into(conn, &path)?;
+    prune(dir, PRE_UPDATE_PREFIX, keep);
+    Ok(path)
+}
+
+/// The schema version recorded in an automatic backup's name
+/// (`…-schema0003.db` → 3).
+fn schema_of(name: &str) -> Option<u32> {
+    let digits = name.strip_suffix(".db")?.rsplit_once("-schema")?.1;
+    digits.parse().ok()
+}
+
+/// The most recent automatic backup in `dir` whose schema is at most
+/// `max_schema`, i.e. one this binary can open. Newest by modification time,
+/// since the two kinds of backups are named differently.
+pub fn newest_usable(dir: &Path, max_schema: u32) -> Option<PathBuf> {
+    std::fs::read_dir(dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .and_then(schema_of)
+                .is_some_and(|schema| schema <= max_schema)
+        })
+        .filter_map(|entry| Some((entry.metadata().ok()?.modified().ok()?, entry.path())))
+        .max()
+        .map(|(_, path)| path)
+}
+
+/// Step-by-step instructions for going back to an older NanoCloud's
+/// database, shown when a database is newer than this binary.
+pub fn restore_instructions(db: &Path, backups: &Path, max_schema: u32) -> String {
+    let Some(backup) = newest_usable(backups, max_schema) else {
+        return format!(
+            "  No backup in {} can be used by this version. Install the newer \
+             NanoCloud again (`nanocloud update --rollback` if you just rolled back).",
+            backups.display()
+        );
+    };
+    let db = db.display();
+    format!(
+        "  To use this version anyway, restore the newest backup it can read:\n    \
+         {backup}\n  \
+         1. Stop NanoCloud.\n  \
+         2. Move {db} and, if present, {db}-wal and {db}-shm somewhere safe.\n  \
+         3. Copy the backup to {db}.\n  \
+         4. Start NanoCloud again.\n  \
+         Changes made after the backup was taken are lost; going back to the newer \
+         version (`nanocloud update --rollback`) keeps them.",
+        backup = backup.display(),
+    )
+}
+
+/// Deletes all but the newest `keep` backups named `<prefix>…` in `dir`.
 ///
 /// Best effort: a backup that cannot be deleted is logged and left alone,
 /// because failing the upgrade over a stale file would be worse.
-fn prune(dir: &Path, keep: usize) {
+fn prune(dir: &Path, prefix: &str, keep: usize) {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(err) => {
@@ -89,7 +164,7 @@ fn prune(dir: &Path, keep: usize) {
         .filter(|path| {
             path.file_name()
                 .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with(PRE_MIGRATION_PREFIX) && name.ends_with(".db"))
+                .is_some_and(|name| name.starts_with(prefix) && name.ends_with(".db"))
         })
         .collect();
     backups.sort();
@@ -136,7 +211,15 @@ mod tests {
         // Unrelated files are never touched.
         std::fs::write(dir.path().join("manual.db"), b"").unwrap();
 
-        prune(dir.path(), 2);
+        // A backup of the other kind is not counted.
+        std::fs::write(
+            dir.path()
+                .join("pre-update-4.1.0-20250101T000000Z-schema0001.db"),
+            b"",
+        )
+        .unwrap();
+
+        prune(dir.path(), PRE_MIGRATION_PREFIX, 2);
 
         let mut left: Vec<String> = std::fs::read_dir(dir.path())
             .unwrap()
@@ -149,7 +232,59 @@ mod tests {
                 "manual.db",
                 "pre-migration-20260201T000000Z-schema0001.db",
                 "pre-migration-20260301T000000Z-schema0001.db",
+                "pre-update-4.1.0-20250101T000000Z-schema0001.db",
             ]
         );
+    }
+
+    #[test]
+    fn schema_version_from_the_name() {
+        assert_eq!(
+            schema_of("pre-migration-20260101T000000Z-schema0003.db"),
+            Some(3)
+        );
+        assert_eq!(
+            schema_of("pre-update-4.1.0-20260101T000000Z-schema0012.db"),
+            Some(12)
+        );
+        assert_eq!(schema_of("manual.db"), None);
+        assert_eq!(schema_of("pre-migration-x-schema0003.db-wal"), None);
+    }
+
+    #[test]
+    fn newest_usable_backup_ignores_newer_schemas() {
+        let dir = tempfile::tempdir().unwrap();
+        let touch = |name: &str, age_secs: u64| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"").unwrap();
+            let time = std::time::SystemTime::now() - std::time::Duration::from_secs(age_secs);
+            std::fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(time)
+                .unwrap();
+        };
+        touch("pre-migration-20260101T000000Z-schema0001.db", 300);
+        touch("pre-update-4.1.0-20260102T000000Z-schema0002.db", 200);
+        touch("pre-migration-20260103T000000Z-schema0003.db", 100);
+        touch("manual.db", 0);
+
+        let pick = |max| newest_usable(dir.path(), max).map(|p| p.file_name().unwrap().to_owned());
+        assert_eq!(
+            pick(2).unwrap(),
+            "pre-update-4.1.0-20260102T000000Z-schema0002.db"
+        );
+        assert_eq!(
+            pick(9).unwrap(),
+            "pre-migration-20260103T000000Z-schema0003.db"
+        );
+        assert_eq!(pick(0), None);
+
+        let text = restore_instructions(Path::new("/d/nanocloud.db"), dir.path(), 2);
+        assert!(text.contains("schema0002.db"), "{text}");
+        assert!(text.contains("/d/nanocloud.db-wal"), "{text}");
+        let none = restore_instructions(Path::new("/d/nanocloud.db"), dir.path(), 0);
+        assert!(none.contains("No backup"), "{none}");
     }
 }

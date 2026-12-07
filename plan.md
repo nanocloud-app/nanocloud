@@ -24,7 +24,7 @@ Inputs: `requirements.md` (IDs like `UP-3`), `stack.md`, `project_structure.md`
 | M5 | Streaming / download engine | ST-1…6 | 🟨 |
 | M6 | Upload engine (chunked, resumable) | UP-1…12, NF-4/5/6 | 🟨 |
 | M7 | Admin console, preferences & audit | AD-1…6, PR-1…4, AU-10, SP-7/11 | 🟨 |
-| M8 | Update check & guided CLI updater | AD-7, OP-8/9 | ⬜ |
+| M8 | Update check & guided CLI updater | AD-7, OP-8/9 | 🟨 |
 | M9 | Packaging, cross-platform release & Pi validation | NF-1/2/4/9, NF-4 targets | ⬜ |
 | M10 | Documentation, hardening & v4.0.0 release | MG-7, all | ⬜ |
 | — | Post-4.0 backlog | SH-2/3, FM-8/9/10, ST-7/8, NF-11, OP-5 | ⏸ |
@@ -407,18 +407,47 @@ Notes (2026-12-07)
 
 ---
 
-## M8 — Update check & guided CLI updater ⬜
+## M8 — Update check & guided CLI updater 🟨
 **Goal:** a safe upgrade path for binary installs, with a hint in the UI (no background polling).
 
 Tasks
-- [ ] `update/mod.rs`: GitHub latest release (ureq + rustls), semver compare, 1 h cache, `update_check` setting
-- [ ] `GET /api/v1/info/update` (admin), called **only when the Info dialog opens**. The Info dialog shows "vX.Y.Z available — run `nanocloud update`" or the `docker pull` hint (from `installType`)
-- [ ] `update/install.rs`: pick the asset for OS/arch, download with progress, verify against `SHA256SUMS`, DB backup, `self-replace` with `nanocloud.old` kept, `--rollback`
-- [ ] `cli/update.rs`: guided flow (stack.md §3.8), `--check`, `--yes`, `--version`; systemd detection + restart offer; "not writable → use sudo" message; refusal + instructions in Docker; `--update` alias
-- [ ] Rollback safety: the downgrade guard (M1) explains how to restore the matching backup
+- [x] `update/` (`release.rs`, `github.rs`, `check.rs`): GitHub latest release (ureq + rustls), semver compare, 1 h cache, `update_check` setting
+- [x] `GET /api/v1/info/update` (admin), called **only when the Info dialog opens**. The Info dialog shows "vX.Y.Z available — run `nanocloud update`" or the `docker pull` hint (from `installType`)
+- [x] `update/install.rs`: pick the asset for OS/arch, download with progress, verify against `SHA256SUMS`, DB backup, swap in the new binary with `nanocloud.old` kept, `--rollback`
+- [x] `cli/update.rs`: guided flow (stack.md §3.8), `--check`, `--yes`, `--version`; systemd detection + restart offer; "not writable → use sudo" message; refusal + instructions in Docker; `--update` alias
+- [x] Rollback safety: the downgrade guard (M1) explains how to restore the matching backup
+- [ ] Exit criterion on a Pi with real releases (needs M9's release pipeline; see notes)
 
 Tests: release JSON parsing and asset selection per target (fixtures); checksum mismatch aborts without touching the binary; rollback restores; Docker detection.
 Exit criteria: updating a test release `v4.0.0-rc1 → v4.0.0-rc2` on a Pi via `nanocloud update` works end to end.
+
+Notes (2026-12-07)
+- **Verified locally:**
+  - `fmt`, `clippy --all-targets -D warnings`, 278 tests (171 unit + 107 integration), `cargo test --release` and `cargo deny check` pass. The JS static checks pass for all 33 modules.
+  - The new `tests/update.rs` (16 tests) runs against `tests/common/release_server.rs`, a small loopback HTTP server that plays the GitHub API and the downloads:
+    - API: available, up to date (same or older version), no releases yet, failure with GitHub's message, setting off (GitHub not contacted), admins only, and the one-hour cache (a second request does not reach GitHub).
+    - CLI (on a copy of the real binary): `--check` exits 3; `--yes` installs, keeps the original bytes as `nanocloud.old`, leaves nothing else next to the binary, and writes `pre-update-99.0.0-…db` into `data/backups`. A wrong checksum exits 1 with the binary untouched. With no terminal and no `--yes` the update is cancelled (exit 4). An unknown `--version` is refused. Docker exits 5 without contacting GitHub. Rollback swaps both ways and fails clearly without `.old`. `--update` runs the command.
+  - Release binary, by hand, against `python3 -m http.server` as the release server and with the server running on the same data directory: the Info endpoint (401 anonymous, `no-store`, `available`, one GitHub request for two calls); `update --check` → 3; no terminal → 4; `--yes` → download, SHA-256, "it runs and reports 99.0.0", backup of the live database, install; `--rollback`; a release whose binary reports the wrong version is refused with nothing left behind; `NANOCLOUD_INSTALL=docker` → 5 with the pull commands.
+  - The real GitHub API is reachable over TLS (ring), but this host's shared address had used up the anonymous limit (403, `x-ratelimit-remaining: 0`). That is now reported as "GitHub's limit of requests from this network is used up; try again in N minutes".
+- **Bug found by the tests:** `args_conflicts_with_subcommands`, added for `--update`, made `--data` conflict with every command. It is gone; `--update` with another command, or options with no command, are usage errors (exit 2) instead.
+- **Open:**
+  - The Pi exit criterion needs published releases (M9). The flow is the same as above; only the asset name and TLS differ.
+  - Browser check of the Info dialog: version line for everyone, the four states for admins, the release-notes link.
+  - The systemd restart offer was not exercised here (no `nanocloud` unit on this host).
+- **Deviations:**
+  - **No `self-replace` crate.** The swap is small and explicit (`install.rs::replace`): on Unix, the running binary is copied to `nanocloud.old` (written as a temp file, then renamed) and the staged `nanocloud.new` is renamed over the binary, so the path never points at a missing or half-written file. On Windows the running binary is renamed out of the way first, and restored if the second rename fails.
+  - **No restore command.** When a database is newer than the binary, the error explains how to restore: stop the server, move the database and its `-wal`/`-shm` aside, copy in the newest `pre-update-…` backup with a schema this binary understands (named in the message). A command that does this would have to be safe against a running server; instructions are enough for a rare case.
+  - **The updater does not migrate the database.** It only backs it up (`pre-update-<version>-<time>-schemaNNNN.db`, pruned with the other backups); the new version migrates it on its first start, with its own backup, so there is one upgrade path for every install.
+  - **TLS uses `ring`, not `aws-lc-rs`.** rustls marks its ring provider deprecated (no post-quantum key exchange). Everything fetched is public and checked against `SHA256SUMS`, and ring builds for armv6 and every other target without cmake.
+- **Design decisions:**
+  - **Releases:** assets are `nanocloud-<version>-<platform>.tar.gz` (`.zip` on Windows) plus one `SHA256SUMS`. Platforms: `linux-arm64`, `linux-x86_64`, `linux-armv7`, `linux-armv6`, `macos-arm64`, `macos-x86_64`, `windows-x86_64`, derived from the build target (`build.rs` → `version::TARGET`). M9's release workflow must use these names.
+  - **Which release:** a stable build asks `/releases/latest` (never a pre-release). A pre-release build (like `4.0.0-dev`, or an rc) looks through the newest 30 releases, pre-releases included. Versions compare by semver precedence, so pre-release tags should be numbered `rc.1`, `rc.2`… (`rc10` sorts before `rc2`).
+  - **Safety order:** everything that can fail runs before the binary is touched: asset and checksum file present, directory writable, download (256 MiB cap), SHA-256, unpack only the executable, stage as `nanocloud.new` and run `--version` (it must report the expected version), database backup. Only then the swap.
+  - **Questions:** without a terminal the answer is "no" (exit 4), so a script must say `--yes`. Exit codes: 0 done or up to date, 1 failed, 3 update available (`--check`), 4 cancelled, 5 not possible (Docker).
+  - **Docker** is detected by `NANOCLOUD_INSTALL=docker` (set in the image) or `/.dockerenv`. `NANOCLOUD_INSTALL=binary` overrides the file. Containers get pull instructions and are never changed in place.
+  - **`NANOCLOUD_RELEASES_URL`** points the check and the updater at another repository API (forks, mirrors, tests) and then also allows plain HTTP. By default only HTTPS is used, redirects included.
+  - **The server's check:** one request at a time (concurrent callers wait for it), one hour cache, five minutes for failures, notes cut at 4000 characters. No credentials and nothing about the install are sent (User-Agent `nanocloud/<version>`).
+  - **Info dialog:** the running version, install type and platform for everyone; the update status only for admins. All text is set with `textContent`; the release link must be http(s). Removed the v3 in-browser install UI and its CSS.
 
 ---
 
@@ -473,3 +502,4 @@ Tasks
 - 2026-12-07 — M5 implemented: inline only for script-free types, sniffing for extensionless names, `private, no-cache`; the real-player seeking check stays open for the Linux-host test.
 - 2026-12-07 — M6 implemented: in-place writes into a preallocated part file, fsync before a chunk counts, no-owner public sessions resumable by ID only; browser checks and the Pi exit criterion stay open for the Linux-host test.
 - 2026-12-07 — M7 implemented: no-self-lockout rules plus last-admin guard, 403 for a wrong current password, server-synced preferences with a localStorage mirror that seeds new accounts, gated /admin and /account pages; the one-time reset link is deferred, and browser checks stay open for the Linux-host test.
+- 2026-12-07 — M8 implemented: update check cached server-side and asked only from the Info dialog; CLI updater verifies, test-runs and backs up before an atomic swap with `nanocloud.old` kept; restore instructions instead of a restore command; asset naming fixed for M9; the Pi exit criterion waits for M9's releases.

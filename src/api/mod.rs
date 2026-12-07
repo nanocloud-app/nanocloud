@@ -49,6 +49,7 @@ pub fn router(state: AppState) -> Router {
 fn api_v1() -> Router<AppState> {
     Router::new()
         .route("/info", get(info::info))
+        .route("/info/update", get(info::update))
         .route("/setup", post(setup::setup))
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))

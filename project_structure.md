@@ -17,6 +17,7 @@ Principles:
 ```
 nanocloud/
 ├── Cargo.toml                    # package "nanocloud", version 4.0.0, features: thumbnails, tls
+├── build.rs                      # passes the target triple to the code (release platform names)
 ├── Cargo.lock                    # committed (binary crate)
 ├── rust-toolchain.toml           # pinned stable toolchain + targets
 ├── deny.toml                     # cargo-deny: licences & advisories
@@ -29,7 +30,7 @@ nanocloud/
 ├── src/
 │   ├── main.rs                   # parse CLI → dispatch to cli::*
 │   ├── lib.rs                    # module tree, pub fn build_app(state) -> Router (used by tests)
-│   ├── version.rs                # VERSION, GIT_SHA, TARGET, install type detection
+│   ├── version.rs                # VERSION, TARGET → release platform name, install type detection
 │   ├── config.rs                 # Config struct; defaults < config.toml < env NANOCLOUD_* < CLI
 │   ├── config_template.toml      # commented config.toml written on first run
 │   ├── data_dir.rs               # create/check data, storage, uploads, backups dirs
@@ -50,7 +51,7 @@ nanocloud/
 │   │   ├── user.rs               # user list
 │   │   ├── migrate.rs            # migrate --status | --dry-run
 │   │   ├── backup.rs             # backup <file>
-│   │   └── update.rs             # guided updater UI (prompts, progress) → update::*
+│   │   └── update.rs             # `nanocloud update`: guided flow, --check/--yes/--version/--rollback, exit codes
 │   │
 │   ├── db/
 │   │   ├── mod.rs                # Db { writer: Mutex<Connection>, readers: pool }, pragmas,
@@ -105,8 +106,11 @@ nanocloud/
 │   │   └── ratelimit.rs          # token buckets (all downloads / each download), throttled body stream
 │   │
 │   ├── update/
-│   │   ├── mod.rs                # GitHub latest-release lookup (ureq), semver compare, 1 h cache
-│   │   └── install.rs            # asset selection, download, SHA-256 verify, self-replace, rollback
+│   │   ├── mod.rs                # UpdateError, Docker update instructions
+│   │   ├── release.rs            # release JSON, asset per platform, semver choice of the newest
+│   │   ├── github.rs             # release API + downloads over HTTPS (ureq, rustls/ring), rate-limit errors
+│   │   ├── check.rs              # the server's cached check (1 h; failures 5 min) for the Info dialog
+│   │   └── install.rs            # SHA256SUMS, unpack, stage + test-run, swap with nanocloud.old, rollback
 │   │
 │   ├── web/
 │   │   ├── mod.rs                # rust-embed `web/`, asset handler, cache headers, pages
@@ -150,7 +154,8 @@ nanocloud/
 │           ├── api.js            # replaces nanocloudClient.js — every /api/v1 call, ApiError, streamed search
 │           ├── nav.js            # deep links `#/a/b` (SH-1), history entries for the back button
 │           ├── prefs.js          # server-synced prefs ↔ localStorage mirror
-│           ├── banners.js        # stale-build reload banner, update-available hint
+│           ├── banners.js        # stale-build reload banner
+│           ├── updateChecker.js  # Info dialog: running version; update status for admins
 │           ├── uploader.js       # orchestrator (existing file, adapted): validation, panel, 3 files at a time
 │           ├── upload/
 │           │   └── chunked.js    # UploadTask: whole or chunked, parallel chunks, resume, retry, pause/cancel
@@ -171,12 +176,14 @@ nanocloud/
 │
 ├── tests/                        # integration tests (in-process via tower::ServiceExt + tempdir)
 │   ├── common/mod.rs             # TestApp: temp data dir, seeded admin/user, http helpers
+│   ├── common/release_server.rs  # loopback stand-in for the GitHub release API and downloads
 │   ├── routing.rs                # healthz, 404s, JSON error shape
 │   ├── startup.rs                # first start, restart, downgrade guard, config errors
 │   ├── web.rs                    # page rendering, import map, cache headers, /info
 │   ├── auth.rs                   # setup, login/logout, sessions, CSRF, throttle, headers, page gating
 │   ├── admin.rs                  # admin-only routes, last-admin guard, accounts, settings, sessions, audit
 │   ├── me.rs                     # preferences (incl. restart), password change, own sessions
+│   ├── update.rs                 # /info/update states and cache; `nanocloud update` end to end on a binary copy
 │   ├── cli.rs                    # admin/user commands run as a process against a live server
 │   ├── fs.rs                     # list, hidden items, bad paths, symlinks, ops, audit, permission matrix, search
 │   ├── uploads.rs
