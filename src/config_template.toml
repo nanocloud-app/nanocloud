@@ -23,3 +23,16 @@
 # Number of automatic database backups to keep (taken before every schema
 # upgrade). Older backups are deleted.
 # backups_to_keep = 3
+
+# When the login cookie is marked "Secure" (sent over HTTPS only):
+#   "auto"   - when the browser connected over HTTPS, directly or through a
+#              trusted reverse proxy. Login works on http://LAN-IP and https://.
+#   "always" - always (plain-HTTP logins will not work).
+#   "never"  - never.
+# cookie_secure = "auto"
+
+# Reverse proxies (IP addresses or CIDR ranges) allowed to report the real
+# client address and protocol via X-Forwarded-For / X-Forwarded-Proto.
+# Add your proxy here if it runs on another machine or container,
+# e.g. ["127.0.0.1", "::1", "172.16.0.0/12"].
+# trusted_proxies = ["127.0.0.1", "::1"]

@@ -51,6 +51,7 @@ pub fn run(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
     };
     let (state, report) = bootstrap::bootstrap(data_dir, overrides)?;
     print_startup_report(&state.config, &report);
+    let setup_token = report.setup_token.clone();
 
     // A small, fixed number of worker threads is plenty for a home server
     // and keeps memory usage predictable on a Raspberry Pi.
@@ -65,7 +66,7 @@ pub fn run(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
         let listener = TcpListener::bind(addr)
             .await
             .with_context(|| format!("failed to listen on {addr} (is the port already in use?)"))?;
-        print_urls(listener.local_addr()?);
+        print_urls(listener.local_addr()?, setup_token.as_deref());
         server::run(listener, state).await
     })
 }
@@ -99,17 +100,30 @@ fn print_startup_report(config: &Config, report: &StartupReport) {
 }
 
 /// Prints the URLs NanoCloud can be reached at.
-fn print_urls(addr: SocketAddr) {
-    println!("Open:");
+///
+/// Until the first administrator exists, the URLs point at the setup page
+/// and carry the one-time setup token.
+fn print_urls(addr: SocketAddr, setup_token: Option<&str>) {
+    let path = match setup_token {
+        Some(token) => {
+            println!("First-run setup: open this link to create the administrator account.");
+            println!("Keep it private: whoever opens it first can claim this server.");
+            format!("/setup?token={token}")
+        }
+        None => {
+            println!("Open:");
+            String::new()
+        }
+    };
     if addr.ip().is_unspecified() {
         // Listening on all interfaces: localhost always works, and the LAN
         // address is what other devices on the network need.
-        println!("  http://localhost:{}", addr.port());
+        println!("  http://localhost:{}{path}", addr.port());
         if let Some(lan_ip) = lan_ip() {
-            println!("  {}", url(SocketAddr::new(lan_ip, addr.port())));
+            println!("  {}{path}", url(SocketAddr::new(lan_ip, addr.port())));
         }
     } else {
-        println!("  {}", url(addr));
+        println!("  {}{path}", url(addr));
     }
     println!();
 }

@@ -19,7 +19,7 @@ Inputs: `requirements.md` (IDs like `UP-3`), `stack.md`, `project_structure.md`
 | M0 | Repository restructure & Rust scaffolding | NF-3 | 🟨 awaiting review (macOS/Windows CI deferred, see notes) |
 | M1 | Core server, config, database & migrator | NF-7/8/10, OP-1/3/4/6/7, MG-1…6 | 🟨 awaiting review |
 | M2 | Embedded frontend & cache busting | NF-3, UI-5/6 | 🟨 |
-| M3 | Authentication, setup & sessions | AU-1…9/11, SP-2/6, OP-2 | ⬜ |
+| M3 | Authentication, setup & sessions | AU-1…9/11, SP-2/6, OP-2 | 🟨 |
 | M4 | Filesystem API, permissions & search | SP-1…10, FM-1…7, UI-1…4, SH-1 | ⬜ |
 | M5 | Streaming / download engine | ST-1…6 | ⬜ |
 | M6 | Upload engine (chunked, resumable) | UP-1…12, NF-4/5/6 | ⬜ |
@@ -145,23 +145,48 @@ Notes (2026-12-07)
 
 ---
 
-## M3 — Authentication, setup & sessions ⬜
+## M3 — Authentication, setup & sessions 🟨
 **Goal:** secure first-run setup, login/logout, and host-side recovery, working over HTTP and HTTPS.
 
 Tasks
-- [ ] Setup token: generated when no admin exists, printed in the banner (`http://host:8080/setup?token=…`), stored hashed, invalidated after use. `nanocloud admin setup-token` re-issues it
-- [ ] Redirect everything to `/setup` until an admin exists. Add `setup.html` + `pages/setup.js`
-- [ ] `auth/password.rs` (Argon2id with Pi-tuned parameters, benchmarked on the Pi), `auth/token.rs`
-- [ ] Sessions: create/touch (sliding idle + absolute expiry)/revoke; cookie `HttpOnly; SameSite=Lax; Secure=auto` (direct TLS or trusted-proxy `X-Forwarded-Proto`); rotate on login
-- [ ] `POST /auth/login`, `POST /auth/logout`, `GET /me`. Add `login.html` + `pages/login.js` with the plain-HTTP notice (AU-11)
-- [ ] `Principal` extractor: session → Admin/User, no session → Public (if enabled) or 401 → login redirect for pages
-- [ ] CSRF middleware (Origin / `Sec-Fetch-Site`), login throttling (per IP, per username), security headers (CSP etc.)
-- [ ] CLI: `admin reset-password [--user]` (revokes that user's sessions), `admin create`, `user list`. Safe while the server runs
-- [ ] Janitor: purge expired sessions, GC throttle entries
-- [ ] Audit entries: setup, login ok/fail, logout, password reset
+- [x] Setup token: generated when no admin exists, printed in the banner (`http://host:8080/setup?token=…`), stored hashed, invalidated after use. `nanocloud admin setup-token` re-issues it
+- [x] Redirect everything to `/setup` until an admin exists. Add `setup.html` + `pages/setup.js`
+- [x] `auth/password.rs` (Argon2id with Pi-tuned parameters, benchmarked on the Pi), `auth/token.rs`
+- [x] Sessions: create/touch (sliding idle + absolute expiry)/revoke; cookie `HttpOnly; SameSite=Lax; Secure=auto` (direct TLS or trusted-proxy `X-Forwarded-Proto`); rotate on login
+- [x] `POST /auth/login`, `POST /auth/logout`, `GET /me`. Add `login.html` + `pages/login.js` with the plain-HTTP notice (AU-11)
+- [x] `Principal` extractor: session → Admin/User, no session → Public (if enabled) or 401 → login redirect for pages
+- [x] CSRF middleware (Origin / `Sec-Fetch-Site`), login throttling (per IP, per username), security headers (CSP etc.)
+- [x] CLI: `admin reset-password [--user]` (revokes that user's sessions), `admin create`, `user list`. Safe while the server runs
+- [x] Janitor: purge expired sessions, GC throttle entries
+- [x] Audit entries: setup, login ok/fail, logout, password reset
 
 Tests: setup without/with a wrong/valid token; setup is impossible once an admin exists; login/logout; disabled user blocked; Secure flag on HTTPS and absent on HTTP; CSRF rejection on a cross-origin POST; throttle kicks in; CLI reset works while the server runs and kills old sessions.
 Exit criteria: fresh install → setup → admin logged in, on both `http://LAN-IP` and through an HTTPS proxy.
+
+---
+
+Notes (2026-12-07)
+- Verified locally: `fmt`, `clippy -D warnings`, 105 tests (70 unit + 35 integration, including `tests/auth.rs` and `tests/cli.rs`, which runs the real binary against a live instance), and `cargo deny check` pass.
+- Release binary, with curl:
+  - The banner prints the setup link. `/` → 303 `setup`.
+  - Setup with a wrong token → 403. With the right token → 201 and a session cookie. A second setup → 409.
+  - Login (case-insensitive username), `/me` and logout work. A cross-site logout → 403.
+  - Pages carry the hashed-script CSP and the security headers.
+  - `admin reset-password` while the server runs logged out both sessions; `/me` → 401 afterwards.
+- **Open:**
+  - A real browser check of the login and setup pages (no browser on the dev host).
+  - Setup through an HTTPS reverse proxy. The Secure-cookie logic is covered by tests, but not by a real proxy.
+  - Argon2 parameters: OWASP defaults (m = 19 MiB, t = 2, p = 1), with at most 2 hashes at a time. Benchmark on the Pi during M9 and tune if a login takes over about 0.5 s.
+- **Design decisions:**
+  - Session tokens are 32 random bytes; only their SHA-256 is stored. Idle timeout 7 days, absolute lifetime 30 days. `last_seen_at` is written at most once a minute.
+  - Logging in revokes the session the browser already had (rotation).
+  - Setup token: 16 random bytes, stored hashed in `settings`. A new token is issued on every start while no admin exists. It is consumed in the same transaction that creates the admin, and `admin create` consumes it too.
+  - Errors don't reveal accounts. A wrong password and an unknown user get the same 401, and unknown users still pay for one Argon2 verify. A disabled account answers 403 only when the password is right.
+  - Throttle: token buckets per IP (burst 10, one attempt per 30 s) and per username (burst 5, one per 60 s). A successful login refunds its attempt. Answers 429 with `Retry-After`.
+  - CSRF applies to unsafe methods. `Sec-Fetch-Site` must be `same-origin` or `none`; otherwise `Origin`, if present, must match `Host` (or `X-Forwarded-Host` from a trusted proxy). Requests with neither header (curl, old browsers) pass, and `SameSite=Lax` still protects them.
+  - Page CSP: `script-src 'self'` plus the hash of each inline script, computed at render time. API responses get `default-src 'none'`.
+  - Public access (`public_enabled` + `public_permissions` settings) makes anonymous visitors a `Public` principal. The admin UI to change it comes in M7.
+  - For M7: the last admin must never be deleted, demoted or disabled, or the server would be locked out. (Recovery is possible only through `admin create` on the host.)
 
 ---
 
@@ -256,7 +281,7 @@ Tasks
 - [ ] `packaging/Dockerfile` (`scratch`, non-root, `VOLUME /data`, `NANOCLOUD_INSTALL=docker`, `HEALTHCHECK`), multi-arch push to GHCR
 - [ ] `docker-compose.yml`, `nanocloud.service`, `install.sh` (download + verify + systemd), `Caddyfile.example`
 - [ ] Smoke test of every artifact in CI (run `--version`, start, `/healthz`)
-- [ ] Pi 4 (and Pi Zero 2 / armv6 if available) validation: binary size, idle RSS, RSS under 3 concurrent uploads + 2 streams, upload/download throughput, Argon2 login latency. Record the numbers here
+- [ ] Pi 4 (and Pi Zero 2 / armv6 if available) validation: binary size, idle RSS, RSS under 3 concurrent uploads + 2 streams, upload/download throughput, Argon2 login latency (tune `auth/password.rs` parameters if a login exceeds ~0.5 s). Record the numbers here
 
 Exit criteria: `git tag v4.0.0-rc1` → all artifacts published. Targets from `stack.md` §4 met or deviations documented.
 
@@ -293,3 +318,4 @@ Tasks
 - 2026-12-07 — M0 implemented.
 - 2026-12-07 — M1 implemented: one migration per milestone; pending migrations applied in a single transaction.
 - 2026-12-07 — M2 implemented: content-hash build ID; Live mode for debug builds.
+- 2026-12-07 — M3 implemented: hashed session and setup tokens, rotation on login, hashed-script page CSP; Argon2 tuning on the Pi moved to M9.

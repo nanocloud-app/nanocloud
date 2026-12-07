@@ -1,0 +1,237 @@
+//! Login throttling: limits failed login attempts per client IP and per
+//! username, so passwords cannot be guessed at speed.
+//!
+//! Each IP and each username has a *token bucket*: a login attempt takes a
+//! token, and tokens trickle back at a fixed rate. A successful login gives
+//! its token back, so only failures count. When a bucket is empty the
+//! attempt is refused (HTTP 429) before the password is even checked.
+//!
+//! | Bucket   | Burst | Refill        |
+//! |----------|-------|---------------|
+//! | IP       | 10    | 1 per 30 s    |
+//! | username | 5     | 1 per 60 s    |
+//!
+//! A per-username limit means an attacker can slow down logins for a known
+//! account; the owner can still log in about once a minute, and admins can
+//! always recover via the command line.
+//!
+//! State is in memory: a restart resets it, which is fine for a home server.
+
+use std::{
+    collections::HashMap,
+    net::IpAddr,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+/// Burst size and refill interval of one kind of bucket.
+#[derive(Debug, Clone, Copy)]
+struct Limit {
+    burst: f64,
+    refill_every: Duration,
+}
+
+const PER_IP: Limit = Limit {
+    burst: 10.0,
+    refill_every: Duration::from_secs(30),
+};
+
+const PER_USERNAME: Limit = Limit {
+    burst: 5.0,
+    refill_every: Duration::from_secs(60),
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Key {
+    Ip(IpAddr),
+    /// Lowercased, matching the case-insensitive usernames.
+    Username(String),
+}
+
+impl Key {
+    fn limit(&self) -> Limit {
+        match self {
+            Key::Ip(_) => PER_IP,
+            Key::Username(_) => PER_USERNAME,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Bucket {
+    tokens: f64,
+    updated: Instant,
+}
+
+impl Bucket {
+    /// The bucket's token count at `now`, after refilling.
+    fn refilled(self, limit: Limit, now: Instant) -> f64 {
+        let elapsed = now.saturating_duration_since(self.updated).as_secs_f64();
+        (self.tokens + elapsed / limit.refill_every.as_secs_f64()).min(limit.burst)
+    }
+}
+
+/// Throttle state shared by all requests.
+#[derive(Debug, Default)]
+pub struct LoginThrottle {
+    buckets: Mutex<HashMap<Key, Bucket>>,
+}
+
+/// A reserved login attempt. Pass it to [`LoginThrottle::succeeded`] if the
+/// login worked; otherwise just drop it (the attempt stays counted).
+#[derive(Debug)]
+#[must_use]
+pub struct Attempt {
+    keys: Vec<Key>,
+}
+
+impl LoginThrottle {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Reserves one attempt for this IP and username, or returns how long to
+    /// wait if either is out of attempts.
+    pub fn try_begin(&self, ip: Option<IpAddr>, username: &str) -> Result<Attempt, Duration> {
+        self.try_begin_at(ip, username, Instant::now())
+    }
+
+    fn try_begin_at(
+        &self,
+        ip: Option<IpAddr>,
+        username: &str,
+        now: Instant,
+    ) -> Result<Attempt, Duration> {
+        let mut keys = vec![Key::Username(username.to_lowercase())];
+        keys.extend(ip.map(Key::Ip));
+
+        let mut buckets = self.lock();
+        // Check every bucket first, so a refused attempt consumes nothing.
+        let mut wait = Duration::ZERO;
+        for key in &keys {
+            let limit = key.limit();
+            let tokens = buckets
+                .get(key)
+                .map_or(limit.burst, |bucket| bucket.refilled(limit, now));
+            if tokens < 1.0 {
+                let missing = limit.refill_every.mul_f64(1.0 - tokens);
+                wait = wait.max(missing);
+            }
+        }
+        if !wait.is_zero() {
+            return Err(wait);
+        }
+
+        for key in &keys {
+            let limit = key.limit();
+            let tokens = buckets
+                .get(key)
+                .map_or(limit.burst, |bucket| bucket.refilled(limit, now));
+            buckets.insert(
+                key.clone(),
+                Bucket {
+                    tokens: tokens - 1.0,
+                    updated: now,
+                },
+            );
+        }
+        Ok(Attempt { keys })
+    }
+
+    /// The login succeeded: give the attempt back.
+    pub fn succeeded(&self, attempt: Attempt) {
+        self.succeeded_at(attempt, Instant::now());
+    }
+
+    fn succeeded_at(&self, attempt: Attempt, now: Instant) {
+        let mut buckets = self.lock();
+        for key in attempt.keys {
+            let limit = key.limit();
+            if let Some(bucket) = buckets.get_mut(&key) {
+                bucket.tokens = (bucket.refilled(limit, now) + 1.0).min(limit.burst);
+                bucket.updated = now;
+            }
+        }
+    }
+
+    /// Forgets buckets that have refilled completely (they behave exactly
+    /// like a missing bucket). Run periodically by the janitor.
+    pub fn collect_garbage(&self) -> usize {
+        self.collect_garbage_at(Instant::now())
+    }
+
+    fn collect_garbage_at(&self, now: Instant) -> usize {
+        let mut buckets = self.lock();
+        let before = buckets.len();
+        buckets.retain(|key, bucket| bucket.refilled(key.limit(), now) < key.limit().burst);
+        before - buckets.len()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Key, Bucket>> {
+        // The map is always left consistent, so a panic elsewhere while the
+        // lock was held does not make the data unusable.
+        self.buckets.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const IP: Option<IpAddr> = Some(IpAddr::V4(std::net::Ipv4Addr::new(10, 0, 0, 1)));
+
+    #[test]
+    fn username_bucket_runs_out_and_refills() {
+        let throttle = LoginThrottle::new();
+        let t0 = Instant::now();
+        for _ in 0..5 {
+            drop(throttle.try_begin_at(IP, "alice", t0).unwrap());
+        }
+        // Sixth failure in a row: refused, with a sensible wait.
+        let wait = throttle.try_begin_at(IP, "ALICE", t0).unwrap_err();
+        assert!(
+            wait > Duration::from_secs(50) && wait <= Duration::from_secs(60),
+            "{wait:?}"
+        );
+
+        // Another username from the same IP still works (IP burst is 10)...
+        assert!(throttle.try_begin_at(IP, "bob", t0).is_ok());
+        // ...and alice gets one attempt back after a minute.
+        let later = t0 + Duration::from_secs(60);
+        assert!(throttle.try_begin_at(IP, "alice", later).is_ok());
+        assert!(throttle.try_begin_at(IP, "alice", later).is_err());
+    }
+
+    #[test]
+    fn ip_bucket_limits_spraying_many_usernames() {
+        let throttle = LoginThrottle::new();
+        let t0 = Instant::now();
+        for i in 0..10 {
+            drop(throttle.try_begin_at(IP, &format!("user{i}"), t0).unwrap());
+        }
+        assert!(throttle.try_begin_at(IP, "someone-else", t0).is_err());
+        // A different IP is unaffected.
+        let other = Some("10.0.0.2".parse().unwrap());
+        assert!(throttle.try_begin_at(other, "someone-else", t0).is_ok());
+    }
+
+    #[test]
+    fn successful_logins_do_not_count() {
+        let throttle = LoginThrottle::new();
+        let t0 = Instant::now();
+        for _ in 0..20 {
+            let attempt = throttle.try_begin_at(IP, "alice", t0).unwrap();
+            throttle.succeeded_at(attempt, t0);
+        }
+    }
+
+    #[test]
+    fn full_buckets_are_garbage_collected() {
+        let throttle = LoginThrottle::new();
+        let t0 = Instant::now();
+        drop(throttle.try_begin_at(IP, "alice", t0).unwrap());
+        assert_eq!(throttle.collect_garbage_at(t0), 0);
+        // After a full refill period both buckets are full again.
+        assert_eq!(throttle.collect_garbage_at(t0 + Duration::from_secs(60)), 2);
+    }
+}

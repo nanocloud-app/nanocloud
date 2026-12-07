@@ -4,9 +4,11 @@
 //! function. This module only defines the argument structure (via `clap`)
 //! and dispatches to the right command.
 
+mod admin;
 mod backup;
 mod migrate;
 mod serve;
+mod user;
 
 use std::path::{Path, PathBuf};
 
@@ -14,7 +16,7 @@ use anyhow::Context;
 use clap::{Parser, Subcommand};
 use rusqlite::Connection;
 
-use crate::{config, db, version};
+use crate::{config, db, db::migrate as schema, version};
 
 /// Top-level command-line arguments.
 #[derive(Debug, Parser)]
@@ -42,6 +44,10 @@ pub enum Command {
     Migrate(migrate::MigrateArgs),
     /// Write a consistent copy of the database to a file (safe while running).
     Backup(backup::BackupArgs),
+    /// Administrator recovery: reset a password, create an admin, setup link.
+    Admin(admin::AdminArgs),
+    /// Inspect user accounts.
+    User(user::UserArgs),
 }
 
 /// Executes the parsed command line.
@@ -55,6 +61,8 @@ pub fn run(cli: Cli) -> anyhow::Result<()> {
         Command::Serve(args) => serve::run(&data_dir, args),
         Command::Migrate(args) => migrate::run(&data_dir, &args),
         Command::Backup(args) => backup::run(&data_dir, &args),
+        Command::Admin(args) => admin::run(&data_dir, &args),
+        Command::User(args) => user::run(&data_dir, &args),
     }
 }
 
@@ -73,4 +81,19 @@ fn open_existing_db(data_dir: &Path) -> anyhow::Result<Connection> {
     }
     db::open_writer(&path, db::OpenMode::Existing)
         .with_context(|| format!("cannot open the database {}", path.display()))
+}
+
+/// Like [`open_existing_db`], but also requires the schema to be current.
+///
+/// Commands that read or write accounts must not run against an older (or
+/// newer) schema than this binary was built for.
+fn open_current_db(data_dir: &Path) -> anyhow::Result<Connection> {
+    let conn = open_existing_db(data_dir)?;
+    if !schema::pending(&conn)?.is_empty() {
+        anyhow::bail!(
+            "the database schema is out of date. Start the server once, or run \
+             `nanocloud migrate`, then try again."
+        );
+    }
+    Ok(conn)
 }

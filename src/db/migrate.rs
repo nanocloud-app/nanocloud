@@ -182,6 +182,18 @@ pub fn run(conn: &mut Connection, policy: &BackupPolicy) -> Result<Outcome, Migr
     run_with(conn, MIGRATIONS, policy)
 }
 
+/// Brings a fresh in-memory database to the latest schema, for unit tests
+/// of the other `db` modules.
+#[cfg(test)]
+pub(crate) fn run_in_memory(conn: &mut Connection) {
+    conn.pragma_update(None, "foreign_keys", true).unwrap();
+    let policy = BackupPolicy {
+        dir: PathBuf::new(), // unused: an empty database is never backed up
+        keep: 1,
+    };
+    run(conn, &policy).expect("migrations apply to an empty database");
+}
+
 /// [`run`] with an explicit migration list (so tests can use their own).
 fn run_with(
     conn: &mut Connection,
