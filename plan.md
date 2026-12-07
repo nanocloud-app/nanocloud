@@ -26,7 +26,7 @@ Inputs: `requirements.md` (IDs like `UP-3`), `stack.md`, `project_structure.md`
 | M7 | Admin console, preferences & audit | AD-1…6, PR-1…4, AU-10, SP-7/11 | 🟨 |
 | M8 | Update check & guided CLI updater | AD-7, OP-8/9 | 🟨 |
 | M9 | Packaging, cross-platform release & Pi validation | NF-1/2/4/9, NF-4 targets | 🟨 |
-| M10 | Documentation, hardening & v4.0.0 release | MG-7, all | ⬜ |
+| M10 | Documentation, hardening & v4.0.0 release | MG-7, all | 🟨 (regression run, merge and tag open) |
 | — | Post-4.0 backlog | SH-2/3, FM-8/9/10, ST-7/8, NF-11, OP-5 | ⏸ |
 
 ---
@@ -508,16 +508,40 @@ Notes (2026-12-07)
 
 ---
 
-## M10 — Documentation, hardening & v4.0.0 release ⬜
+## M10 — Documentation, hardening & v4.0.0 release 🟨
 **Goal:** ship.
 
 Tasks
-- [ ] Docs: README (v4), QUICK_START (binary, Docker, systemd), CONFIGURATION, API, ARCHITECTURE, SECURITY, HTTPS (Caddy/nginx), UPGRADING_FROM_V3 (point `storage_dir` at the old `storage/`, config mapping), TROUBLESHOOTING, CHANGELOG
-- [ ] Optional `nanocloud import-v3-config <local.php>` (MG-7)
-- [ ] Security review pass (auth, path resolver, upload, headers); `cargo audit`/`deny` clean
-- [ ] Slow-client protection: header-read and idle-connection timeouts (deferred from M1; a global request timeout would break long transfers)
+- [x] Docs: README (v4), QUICK_START (binary, Docker, systemd), CONFIGURATION, API, ARCHITECTURE, SECURITY, HTTPS (Caddy/nginx), UPGRADING_FROM_V3 (point `storage_dir` at the old `storage/`, config mapping), TROUBLESHOOTING, CHANGELOG
+- [x] Optional `nanocloud import-v3-config <local.php>` (MG-7)
+- [x] Security review pass (auth, path resolver, upload, headers); `cargo audit`/`deny` clean
+- [x] Slow-client protection: header-read and idle-connection timeouts (deferred from M1; a global request timeout would break long transfers)
 - [ ] Full regression run on Pi + desktop browsers + mobile (iOS Safari, Android Chrome)
 - [ ] Merge `v4_development` → `main`, tag **v4.0.0**, release
+
+Notes (2026-12-07)
+- **Verified locally:**
+  - `fmt`, `clippy --all-targets -D warnings`, 308 tests (197 unit + 111 integration; one is debug-only, so 307 under `--release`), `cargo deny check` and the JS checks (33 modules) pass. All relative links and anchors in README, CHANGELOG and `docs/` resolve.
+  - **Slow clients** (release binary): partial headers closed after 29.8 s; an idle keep-alive connection closed after 29.8 s; headers sent slowly over 2.7 s still served (200); a 200 MB download byte-identical at about 1 GB/s, Range → 206; on SIGTERM the idle connection closed at once and a 1 MB/s download was cut at the 8 s drain (exit after 8.01 s).
+  - **import-v3-config** (release binary, against a running server): `--dry-run` without a database; the real import stores the settings (visible in `GET /admin/settings`) with a `settings.change` audit entry by `(command line)`; a file without `$STORAGE_ROOT` prints the `storage_dir = "<v3>/storage"` line to add. The config file keeps its mode (unit test, 0640).
+  - **v3 links:** `/download.php?path=…&file=…` and `/public/download.php?…` redirect (303, relative) to `api/v1/files/content?path=…` with the path percent-encoded; the file arrives (integration test and live run).
+  - **Security review** of auth (sessions, setup token, throttle, CSRF), the path resolver, uploads, headers, download types and the frontend's HTML sinks (all escaped or constant). One finding, fixed (below). Everything else is in docs/SECURITY.md.
+- **Bugs found:**
+  - **The private folder under another name.** `Storage::entry` compared the last segment lexically, so on Windows (trailing dots or spaces) and on FAT disks (8.3 short names such as `NANOCL~1`) `.nanocloud` could be renamed or deleted through an alias. An existing, non-symlink entry is now resolved to its real name and refused if it is the private folder. Windows test added; FAT is not live-tested (below).
+  - **`import-v3-config` under sudo** replaced `config.toml` with a root-owned file with root's umask, which the service user might not read. The new file now gets the old one's mode and owner.
+  - **Docker docs:** `--user` together with the *named* volume cannot work (the volume belongs to 10001). QUICK_START and the compose file now use host directories for both `/data` and the storage in that case.
+  - (Earlier in M10, in 82a36ac: the updater retries running a just-written binary on `ETXTBSY`, which a concurrently forked process can briefly cause.)
+- **Open:**
+  - Full regression run on the Pi, desktop browsers and phones (iOS Safari, Android Chrome), together with the M9 Pi numbers.
+  - The FAT/8.3 alias check on a real vfat mount (needs root here); a sub-path deployment behind a real Caddy/nginx.
+  - At release: replace "Unreleased" in CHANGELOG's `## [4.0.0]` heading with the date, bump `Cargo.toml` from `4.0.0-dev`, then merge, tag and release (after the Linux-host testing; nothing is pushed until then).
+- **Deviations:**
+  - The old root `CHANGELOG.md` (v3 code-review notes) moved to `legacy/docs/CODE_REVIEW_CHANGELOG.md`; the new CHANGELOG starts at 4.0.0 in the format `release.yml` extracts.
+  - Old `download.php` links get a redirect, which the plan did not list: v3 handed such links out, and they would otherwise be 404.
+- **Design decisions:**
+  - **Hyper's header timer also closes quiet keep-alive connections** after 30 s; there is no separate keep-alive setting. The 120 s idle limit applies while a request is in progress, and only when no byte moves, so long transfers are never cut.
+  - **`import-v3-config` never guesses `storage_dir`.** Without `$STORAGE_ROOT` it prints the likely line instead of writing it: the file may have been copied away from its v3 folder.
+  - **Docs are task-oriented** (what to type, what goes wrong), and every error text they quote is the program's exact text.
 
 ---
 
@@ -547,3 +571,4 @@ Tasks
 - 2026-12-07 — M7 implemented: no-self-lockout rules plus last-admin guard, 403 for a wrong current password, server-synced preferences with a localStorage mirror that seeds new accounts, gated /admin and /account pages; the one-time reset link is deferred, and browser checks stay open for the Linux-host test.
 - 2026-12-07 — M8 implemented: update check cached server-side and asked only from the Info dialog; CLI updater verifies, test-runs and backs up before an atomic swap with `nanocloud.old` kept; restore instructions instead of a restore command; asset naming fixed for M9; the Pi exit criterion waits for M9's releases.
 - 2026-12-07 — M9 implemented: tag-driven release workflow with per-artifact smoke tests and a health-gated multi-arch image; scratch-only Dockerfile, hardened systemd unit, POSIX install.sh; `nanocloud health`; glibc allocator fix for Argon2's memory; host numbers recorded, Pi validation and the first real release run stay open.
+- 2026-12-07 — M10 implemented up to the release: hyper accept loop with header and idle timeouts, `import-v3-config`, v3 download-link redirects, security review (private-folder alias fixed), all v4 docs, README and CHANGELOG; the device regression run, merge and tag stay open.

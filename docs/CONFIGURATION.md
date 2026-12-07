@@ -1,0 +1,228 @@
+# Configuration
+
+NanoCloud works without any configuration. This page covers what you
+can change and where to change it.
+
+There are two kinds of settings:
+
+- **Server settings** (address, port, storage folder, ...) are read once
+  at start. They live in `config.toml`, environment variables and
+  command-line flags. Restart NanoCloud after changing them.
+- **Runtime settings** (public access, read-only mode, rate limits, ...)
+  are changed in the admin console and apply immediately, with no restart.
+  They are kept in the database.
+
+## The data directory
+
+Everything NanoCloud keeps is in one directory:
+
+```text
+data/
+├── config.toml        server settings (written with commented defaults on first start)
+├── nanocloud.db       accounts, sessions, runtime settings, audit log (SQLite)
+├── backups/           database copies taken before each schema upgrade
+└── storage/           your files (the default; it can live elsewhere)
+    └── .nanocloud/    in-progress uploads (never listed or served)
+```
+
+Where it is:
+
+| How NanoCloud was installed | Data directory |
+|---|---|
+| Installer script (systemd service) | `/var/lib/nanocloud` |
+| Docker | `/data` in the container (the `nanocloud-data` volume) |
+| Plain binary | `./data`, relative to the directory you start it in |
+
+Choose another with `--data <dir>` or the `NANOCLOUD_DATA` environment
+variable. **Every command takes it**, not just `serve`: maintenance
+commands such as `nanocloud admin reset-password` need to find the same
+database.
+
+To back the whole installation up, copy the data directory. Use
+`nanocloud backup <file>` for a consistent copy of the database while the
+server runs.
+
+## Server settings
+
+Each setting can come from four places. The first one that sets it wins:
+
+1. command-line flags, e.g. `nanocloud serve --port 9000`
+2. environment variables, e.g. `NANOCLOUD_PORT=9000`
+3. `config.toml` in the data directory
+4. the built-in default
+
+### config.toml
+
+On the first start NanoCloud writes a `config.toml` in which every
+setting is commented out and shows its default. Remove the `#` to change
+a setting. Unknown keys are an error, so a typo stops the start instead of
+being ignored.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `bind` | `"0.0.0.0"` | IP address to listen on. `"0.0.0.0"` is the whole network; `"127.0.0.1"` is this machine only (behind a reverse proxy). Use `"::"` for IPv6. |
+| `port` | `8080` | TCP port. |
+| `storage_dir` | `"storage"` | The folder that holds the files. A relative path is relative to the data directory. |
+| `backups_to_keep` | `3` | How many automatic database backups to keep (at least 1). |
+| `cookie_secure` | `"auto"` | When the login cookie gets the `Secure` flag: `"auto"` (when the browser connected over HTTPS), `"always"` or `"never"`. See [HTTPS.md](HTTPS.md). |
+| `trusted_proxies` | `["127.0.0.1", "::1"]` | Reverse proxies (addresses or CIDR ranges) whose `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` headers are believed. See [HTTPS.md](HTTPS.md). |
+
+An example:
+
+```toml
+bind = "127.0.0.1"
+port = 9000
+storage_dir = "/mnt/usb/media"
+trusted_proxies = ["127.0.0.1", "::1", "172.16.0.0/12"]
+```
+
+### Flags and environment variables
+
+| Flag | Environment variable | Same as |
+|---|---|---|
+| `--data <dir>` | `NANOCLOUD_DATA` | (where the data directory is) |
+| `serve --bind <ip>` | `NANOCLOUD_BIND` | `bind` |
+| `serve --port <n>`, `-p` | `NANOCLOUD_PORT` | `port` |
+| `serve --storage-dir <dir>` | `NANOCLOUD_STORAGE_DIR` | `storage_dir` |
+
+A relative `--storage-dir` is relative to the directory you run the command
+in, as you would expect on a command line. In `config.toml` it is relative
+to the data directory, so the data directory can be moved as a whole.
+
+Further environment variables:
+
+| Variable | Meaning |
+|---|---|
+| `RUST_LOG` | Log detail, e.g. `RUST_LOG=debug`. The default is `nanocloud=info,tower_http=info`. |
+| `NANOCLOUD_INSTALL` | `docker` in the container image: `nanocloud update` then explains how to update the image instead of replacing the binary. |
+| `NANOCLOUD_RELEASES_URL` | Where `nanocloud update` looks for releases instead of GitHub (for testing, or a mirror). |
+
+## Runtime settings
+
+Change these in the admin console (☰ → Admin → Access & settings). Changes apply
+from the next request and are recorded in the audit log.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| Read-only | off | Nobody but administrators can change anything in the storage. A safety switch, for example while a disk is being moved. |
+| Public access | off | Visitors without an account can browse and download. |
+| Public permissions | none | What visitors may do besides browsing: upload, rename, move, delete. |
+| Default permissions for new accounts | upload | Preselected when you create an account. You can choose others for each account. |
+| Largest upload | no limit | Larger files are refused before any data is sent. Without a limit, the free disk space is the limit. |
+| Unfinished uploads kept for | 24 hours | Uploads that received nothing for this long are cancelled and their partial files deleted (1 to 720 hours). An interrupted upload can be resumed until then. |
+| Download speed limit (total) | no limit | All downloads together, in bytes per second. |
+| Download speed limit (each) | no limit | Each download on its own. |
+| Keep the audit log for | 90 days | 0 keeps it forever (at most 3650). |
+| Check for updates | on | Whether the Info dialog may ask GitHub for a newer release. It only asks when you open the dialog. NanoCloud makes no other outgoing request. |
+
+### Accounts and permissions
+
+There are two kinds of accounts:
+
+- **Administrators** can do everything, also while the storage is
+  read-only. Only they see hidden items: names starting with a dot, such
+  as `.git`.
+- **Users** can always browse and download. Each one also has their own
+  set of permissions: **upload** (which includes creating folders),
+  **rename**, **move** and **delete**.
+
+Public visitors, when public access is on, get the public permissions.
+
+## Keeping the files on another disk
+
+Point `storage_dir` at the folder, for example on a USB disk mounted at
+`/mnt/usb`:
+
+```toml
+storage_dir = "/mnt/usb/media"
+```
+
+The folder must be writable by the user NanoCloud runs as. NanoCloud
+creates it if it does not exist. The data directory must not be inside the
+storage folder; otherwise the database would be listed as a file, so
+NanoCloud refuses to start that way.
+
+Files you add to the folder by other means (SMB, rsync, scp, a file
+manager) appear in NanoCloud right away; there is no index to rebuild.
+Copy them in as the NanoCloud user, or make sure that user can write
+them, so they can also be renamed and deleted through NanoCloud.
+
+### With the systemd service
+
+The service is hardened: it may write only to its own data directory. To
+let it write to the storage folder as well, add an override:
+
+```sh
+sudo systemctl edit nanocloud
+```
+
+```ini
+[Service]
+ReadWritePaths=/mnt/usb/media
+# Only for a folder under /home:
+# ProtectHome=no
+
+[Unit]
+# Wait for the disk at boot (if it is in /etc/fstab):
+RequiresMountsFor=/mnt/usb
+```
+
+Give the service user the folder, then restart:
+
+```sh
+sudo mkdir -p /mnt/usb/media
+sudo chown -R nanocloud:nanocloud /mnt/usb/media
+sudo systemctl restart nanocloud
+```
+
+(Alternatively, add `nanocloud` to the folder's group and make the folder
+group-writable.) `systemctl edit` keeps the override in
+`/etc/systemd/system/nanocloud.service.d/`, so reinstalling or updating
+NanoCloud does not undo it.
+
+### With Docker
+
+Mount the folder as `/data/storage`, and keep the data in a host folder
+too, both owned by the user given with `--user`. See
+[QUICK_START.md](QUICK_START.md#docker).
+
+## A port below 1024
+
+To listen on port 80 directly (rather than behind a reverse proxy), the
+systemd service needs one capability. In `sudo systemctl edit nanocloud`:
+
+```ini
+[Service]
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+```
+
+Then set `port = 80` in `config.toml`. With Docker, publish the port
+instead: `-p 80:8080`.
+
+## Maintenance commands
+
+| Command | What it does |
+|---|---|
+| `nanocloud admin reset-password [--user <name>]` | New password for an administrator (printed, or read with `--password-stdin`); logs out all their sessions. |
+| `nanocloud admin create --user <name>` | Creates another administrator. |
+| `nanocloud admin setup-token` | A new first-run setup link, while no administrator exists. |
+| `nanocloud user list` | Lists the accounts. |
+| `nanocloud backup <file>` | A consistent copy of the database; safe while the server runs. |
+| `nanocloud migrate --status` | The schema version and its history. NanoCloud upgrades the schema by itself on start, after taking a backup. |
+| `nanocloud health` | Exit code 0 if the server on this machine answers (used by Docker's health check). |
+| `nanocloud update` | Updates the binary to the newest release. See `nanocloud update --help`. |
+| `nanocloud import-v3-config <local.php>` | Carries the settings of NanoCloud v3 over. See [UPGRADING_FROM_V3.md](UPGRADING_FROM_V3.md). |
+
+On a systemd install, give each command the data directory and run it
+with `sudo`:
+
+```sh
+sudo nanocloud --data /var/lib/nanocloud admin reset-password
+```
+
+With Docker, run it inside the container:
+
+```sh
+docker exec -it nanocloud /nanocloud admin reset-password
+```

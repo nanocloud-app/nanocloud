@@ -226,10 +226,25 @@ impl Storage {
         };
         let parent_dir = self.existing_dir(&parent)?;
         let entry = parent_dir.join(name);
-        if self.is_internal(&entry) {
+        if self.is_internal(&entry) || self.is_internal_alias(&entry) {
             return Err(FsError::NotFound);
         }
         Ok(entry)
+    }
+
+    /// Whether `entry` is the private folder under another spelling.
+    ///
+    /// Some filesystems know a folder by more than one name: Windows (and
+    /// FAT disks on any system) by its 8.3 short name, such as `NANOCL~1`,
+    /// and Windows also ignores trailing dots and spaces. Only the
+    /// filesystem can tell, so an existing entry is resolved to its real
+    /// name. A symlink is left alone: acting on it never touches its
+    /// target (see [`Self::entry`]).
+    fn is_internal_alias(&self, entry: &Path) -> bool {
+        let is_real_entry =
+            std::fs::symlink_metadata(entry).is_ok_and(|meta| !meta.file_type().is_symlink());
+        is_real_entry
+            && dunce_canonicalize(entry).is_ok_and(|canonical| self.is_internal(&canonical))
     }
 
     /// Joins without resolving anything. Private: callers must go through
@@ -397,5 +412,21 @@ mod tests {
         // Links that stay inside are followed.
         let through = storage.existing(&rel("docs-link/a.txt")).unwrap();
         assert_eq!(through, root.join("docs/a.txt"));
+    }
+
+    /// Windows ignores trailing dots and spaces, so these name the private
+    /// folder too. (8.3 short names are the same case, but whether a
+    /// volume creates them is a system setting.)
+    #[cfg(windows)]
+    #[test]
+    fn other_spellings_of_the_private_folder_are_refused() {
+        let (_dir, storage) = storage();
+        for alias in [".nanocloud.", ".nanocloud ", ".NANOCLOUD.."] {
+            assert!(
+                matches!(storage.entry(&rel(alias)), Err(FsError::NotFound)),
+                "{alias:?}"
+            );
+        }
+        assert!(storage.entry(&rel("docs")).is_ok());
     }
 }
