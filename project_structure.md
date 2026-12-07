@@ -41,7 +41,11 @@ nanocloud/
 │   ├── net.rs                    # Client { ip, https }: peer address + trusted-proxy headers
 │   ├── error.rs                  # AppError (thiserror) + IntoResponse → JSON {error:{code,message}}
 │   ├── state.rs                  # AppState { cfg, db, disk_cache, throttle, assets, build_id }
-│   ├── server.rs                 # tower layers, janitor, graceful shutdown (drain timeout, WAL checkpoint)
+│   ├── v3_config.rs              # reads a v3 config/local.php without running it (import-v3-config)
+│   ├── server/
+│   │   ├── mod.rs                # tower layers, janitor, graceful shutdown (drain timeout, WAL checkpoint)
+│   │   └── conn.rs               # hyper accept loop: 30 s header timeout (also ends idle keep-alive),
+│   │                             #   120 s idle timeout while a request is in progress
 │   ├── jobs.rs                   # janitor: expired sessions, stale uploads, throttle GC, disk cache
 │   │
 │   ├── cli/
@@ -52,6 +56,8 @@ nanocloud/
 │   │   ├── migrate.rs            # migrate --status | --dry-run
 │   │   ├── backup.rs             # backup <file>
 │   │   ├── health.rs             # `nanocloud health`: GET /healthz on loopback (Docker HEALTHCHECK)
+│   │   ├── import_v3.rs          # `nanocloud import-v3-config <local.php>` [--dry-run]: settings into
+│   │   │                         #   the DB, $STORAGE_ROOT into config.toml (mode and owner kept)
 │   │   └── update.rs             # `nanocloud update`: guided flow, --check/--yes/--version/--rollback, exit codes
 │   │
 │   ├── db/
@@ -120,7 +126,6 @@ nanocloud/
 │   │
 │   └── api/                      # HTTP layer — thin handlers, request/response DTOs (serde)
 │       ├── mod.rs                # router(): mounts everything under /api/v1 + pages
-│       ├── dto.rs                # shared JSON types (Entry, Breadcrumb, StorageInfo, …)
 │       ├── extract.rs            # Json<T> with JSON-shaped rejections, header helpers
 │       ├── security.rs           # security headers on every response (nosniff, CSP, …)
 │       ├── health.rs             # GET /healthz
@@ -200,8 +205,8 @@ nanocloud/
 │   ├── smoke-test.sh             # CI check of a release binary: --version, serve, health, setup link
 │   └── Caddyfile.example         # HTTPS reverse proxy in 3 lines
 │
-├── docs/                         # v4 docs (rewritten): QUICK_START, CONFIGURATION, API,
-│                                 #   ARCHITECTURE, SECURITY, UPGRADING_FROM_V3, HTTPS, CHANGELOG
+├── docs/                         # v4 docs: QUICK_START, CONFIGURATION, HTTPS, UPGRADING_FROM_V3,
+│                                 #   TROUBLESHOOTING, SECURITY, API, ARCHITECTURE
 │   └── images/                   # README screenshots (not embedded in the binary)
 ├── .github/workflows/
 │   ├── ci.yml                    # fmt, clippy, test (linux/mac/windows), cargo-deny, packaging lint
@@ -209,7 +214,7 @@ nanocloud/
 │
 ├── legacy/                       # v3.4.0 PHP snapshot — reference only (§5)
 ├── requirements.md · stack.md · project_structure.md · plan.md
-└── README.md · LICENSE · CHANGELOG.md
+└── README.md · LICENSE · CHANGELOG.md   # CHANGELOG starts at 4.0.0; release.yml extracts its section
 ```
 
 ---
@@ -273,7 +278,7 @@ Conventions: JSON in and out; errors are `{ "error": { "code": "permission_denie
 - All v3 files are moved with **`git mv` into `legacy/`**, keeping their v3 layout (`legacy/public/`, `legacy/src/`, `legacy/config/`, `legacy/docs/`, `legacy/index.php`, `.htaccess`, `lighttpd.conf`, `version.json`, …). Git history follows the moves.
 - `legacy/` is a **read-only reference snapshot**: not built, not embedded, not served, and excluded from v4 CI. A `legacy/README.md` explains that it is v3.4.0 and how to run it.
 - The v4 frontend starts as a **copy** of `legacy/public/assets/` → `web/assets/` (one commit that only copies, so later diffs show exactly what v4 changed). `public/index.php` becomes `web/index.html` (template).
-- Root files kept and updated for v4: `README.md`, `LICENSE`, `CHANGELOG.md`, `.gitignore`, `.github/workflows/release.yml` (rewritten). The v3 `docs/` move to `legacy/docs/`, and new v4 docs are written in `docs/`.
+- Root files kept and updated for v4: `README.md`, `LICENSE`, `.gitignore`, `.github/workflows/release.yml` (rewritten). The v3 `docs/` move to `legacy/docs/`, and new v4 docs are written in `docs/`. The v3 root `CHANGELOG.md` (code-review notes) moved to `legacy/docs/CODE_REVIEW_CHANGELOG.md`; a new `CHANGELOG.md` starts at 4.0.0.
 
 Resulting top level:
 ```

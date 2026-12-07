@@ -1,0 +1,172 @@
+# Troubleshooting
+
+## Where the log is
+
+| Installation | Log |
+|---|---|
+| systemd service | `journalctl -u nanocloud` (add `-f` to follow it) |
+| Docker | `docker logs nanocloud` |
+| Plain binary | the terminal it runs in |
+
+For more detail, start NanoCloud with `RUST_LOG=debug`. For the service,
+add `Environment=RUST_LOG=debug` in `sudo systemctl edit nanocloud`.
+
+A failed start always ends with a line starting `Error:` that says what
+is wrong. Most of them are listed below.
+
+## NanoCloud does not start
+
+**`failed to listen on 0.0.0.0:8080 (is the port already in use?)`**
+Another program uses the port, often a second NanoCloud or v3's web
+server. Find it with `sudo ss -ltnp | grep 8080`, or choose another port
+(`--port 8081`, or `port = 8081` in `config.toml`).
+
+**`directory … is not writable: Permission denied`**
+NanoCloud runs as a user that may not write there. Check the owner with
+`ls -ld <directory>`:
+
+- systemd service: the user is `nanocloud`. For a storage folder outside
+  `/var/lib/nanocloud`, also allow it with `ReadWritePaths=` (see
+  [CONFIGURATION.md](CONFIGURATION.md#with-the-systemd-service)).
+  Otherwise the folder is read-only for the service even when the owner
+  is right.
+- Docker: the user is `10001`, or the one given with `--user`. A host
+  folder must be writable by that user.
+
+**`cannot create directory …`**
+Usually the disk is not mounted yet, so its parent folder does not exist
+or is read-only. For a disk mounted at boot, add `RequiresMountsFor=` to
+the service (see [CONFIGURATION.md](CONFIGURATION.md#with-the-systemd-service)).
+
+**`invalid configuration in …/config.toml: …`**
+The message names the line. Common causes are a typo in a key name
+(unknown keys are refused), a missing quote around a path or address, or
+a key placed after a `[section]` line.
+
+**`the data directory (…) must not be inside the storage directory (…)`**
+`storage_dir` points at a folder that contains the data directory, for
+example `/`. Choose the folder that holds only the files.
+
+**`the database uses schema version N, but this NanoCloud build only supports up to version M`**
+A newer NanoCloud has upgraded the database, and an older one was started
+afterwards (after `nanocloud update --rollback`, say). Either run the
+newer version again, or restore a backup that the older version can read:
+the message lists the matching backup in `backups/` and the commands to
+restore it.
+
+**The service keeps restarting**
+Look at `journalctl -u nanocloud -n 50` for the `Error:` line.
+
+## The setup link
+
+**Lost, or it has already been used.** While no administrator exists,
+get a new one (the old link stops working):
+
+```sh
+sudo nanocloud --data /var/lib/nanocloud admin setup-token
+docker exec nanocloud /nanocloud admin setup-token     # Docker
+```
+
+**The link says `localhost`, but you are on another device.** Replace
+`localhost` with the server's address. With Docker, use the host's
+address and the published port.
+
+## Logging in
+
+**Forgotten administrator password:**
+
+```sh
+sudo nanocloud --data /var/lib/nanocloud admin reset-password
+```
+
+This prints a new random password and logs that account out everywhere.
+If there is more than one administrator, add `--user <name>`. Users who
+forgot theirs: an administrator sets a new one in Admin → Users.
+
+**"Too many attempts. Try again in N seconds."**
+After repeated wrong passwords, NanoCloud slows down further attempts
+from the same address and for the same username. Wait, then try again.
+Behind a reverse proxy, see "Every visitor shows up as 127.0.0.1" below.
+
+**The login succeeds, but the next page asks for it again.**
+The browser did not keep the login cookie. This happens when
+`cookie_secure = "always"` is set while you use `http://`. Use the
+`https://` address, or set `cookie_secure = "auto"`.
+
+## Behind a reverse proxy
+
+**Every change fails with "403: Cross-site requests are not allowed"**
+The proxy does not pass the address the browser asked for. nginx needs
+`proxy_set_header Host $host;`. A proxy on another machine must also be
+listed in `trusted_proxies`. See [HTTPS.md](HTTPS.md#nginx).
+
+**Uploads fail with 413 "Request Entity Too Large"**
+The message comes from the proxy, not from NanoCloud. nginx needs
+`client_max_body_size 0;` (its default is 1 MB).
+
+**Every visitor shows up as 127.0.0.1 (or as the proxy's address)**
+The proxy does not send `X-Forwarded-For`, or NanoCloud does not trust
+it. Add the proxy's address to `trusted_proxies` in `config.toml`.
+
+**Downloads or uploads stall or start only after a long wait**
+The proxy buffers them. For nginx, set `proxy_buffering off;` and
+`proxy_request_buffering off;`.
+
+## Files
+
+**Files copied into the storage folder do not show up.**
+They show up at once in the right place. Check that you copied them
+into the folder NanoCloud serves: the log prints it at start
+(`Storage: …`). Names starting with a dot are hidden from everyone
+except administrators. Administrators also have to switch hidden items on
+in the view settings.
+
+**"The server's file permissions do not allow this" when renaming, moving or deleting files copied in by hand.**
+The NanoCloud user cannot write them. Give them to it
+(`sudo chown -R nanocloud:nanocloud <folder>`), or copy files in as that
+user.
+
+**A move fails with "Moving between different disks is not supported yet."**
+The two folders are on different disks: one of them is a separate mount
+point. NanoCloud 4.0 moves by
+renaming, which works only within one disk. Download and upload the
+file instead.
+
+**An upload fails with "There is not enough free space on the disk."** The disk is full.
+NanoCloud reserves the whole file's size at the start of an upload, so
+the upload fails at once instead of near the end.
+
+**An interrupted upload starts from the beginning.**
+To resume, upload the same file into the same folder again, logged in as
+the same account. NanoCloud then continues where it stopped, also from
+another device. Unfinished uploads are removed after the time set in
+Admin → Access & settings (24 hours by default).
+
+## Updates
+
+**`nanocloud update` says the binary cannot be replaced.**
+The folder of the binary is not writable for you. Run the command it
+suggests, with `sudo`.
+
+**Docker:** `nanocloud update` does nothing inside a container. Pull the
+new image instead:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+**After an update, the browser shows the old page.** Reload it once. Pages
+are always revalidated, so a plain reload is enough; there is no need to
+clear the cache.
+
+**Going back to the previous version:**
+
+```sh
+sudo nanocloud update --rollback
+```
+
+## Still stuck?
+
+Open an issue at https://github.com/souvikranju/nanocloud/issues with the
+output of `nanocloud --version`, how you installed it, and the log lines
+around the problem. Remove the setup link from the log before you share it.

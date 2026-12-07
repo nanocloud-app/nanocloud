@@ -16,11 +16,14 @@ services:
       - "8080:8080"
     volumes:
       - nanocloud-data:/data
-      # To keep the files in a directory of this machine instead (for
-      # example a USB disk), mount it as the storage directory:
-      # - /mnt/usb/media:/data/storage
-    # The server runs as user 10001. A host directory mounted above must be
-    # writable by it, or run as its owner instead (see `id -u` and `id -g`):
+    # To keep the files in a directory of this machine instead (for example
+    # a USB disk), mount host directories for both the data and the storage,
+    # and run the server as their owner (see `id -u` and `id -g`). The named
+    # volume above belongs to the image's user 10001, so it cannot be
+    # combined with another user.
+    # volumes:
+    #   - ./data:/data
+    #   - /mnt/usb/media:/data/storage
     # user: "1000:1000"
 
 volumes:

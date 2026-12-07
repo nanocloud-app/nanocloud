@@ -258,6 +258,51 @@ pub fn routes() -> Router<AppState> {
         .route("/public", get(|| async { Redirect::to("./") }))
         .route("/public/", get(|| async { Redirect::to("../") }))
         .route("/public/index.php", get(|| async { Redirect::to("../") }))
+        // v3's download and share links.
+        .route("/download.php", get(|query| v3_download(query, "")))
+        .route(
+            "/public/download.php",
+            get(|query| v3_download(query, "../")),
+        )
+}
+
+/// The query of a v3 download link: `download.php?path=<folder>&file=<name>`.
+#[derive(Debug, Deserialize)]
+struct V3DownloadQuery {
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    file: String,
+}
+
+/// Sends a v3 download link (`up` leads from it to the app's root) to the
+/// same file in v4. The usual checks apply there: whether the visitor may
+/// see it, and whether the path is valid at all.
+async fn v3_download(Query(query): Query<V3DownloadQuery>, up: &str) -> Redirect {
+    let folder = query.path.trim_matches('/');
+    let path = if folder.is_empty() {
+        query.file
+    } else {
+        format!("{folder}/{}", query.file)
+    };
+    Redirect::to(&format!(
+        "{up}api/v1/files/content?path={}",
+        percent_encode(&path)
+    ))
+}
+
+/// `text` for a URL query: every byte but letters, digits, `-._~` and `/`
+/// as `%XX`.
+fn percent_encode(text: &str) -> String {
+    let mut encoded = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~/".contains(&byte) {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    encoded
 }
 
 /// `GET /`: the file manager.

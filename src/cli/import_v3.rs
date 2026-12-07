@@ -47,6 +47,9 @@ pub fn run(data_dir: &Path, args: &ImportArgs) -> anyhow::Result<()> {
     let import = v3_config::plan(&v3_config::parse(&source, folder));
 
     print_report(&file, &import);
+    if import.storage_dir.is_none() {
+        print_default_storage_hint(folder);
+    }
     if !import.changes_anything() {
         println!("Nothing to import.");
         return Ok(());
@@ -89,6 +92,23 @@ fn print_report(file: &Path, import: &Import) {
         };
         println!("  line {}: {}", line.line, line.v3);
         println!("    {mark} {text}");
+    }
+    println!();
+}
+
+/// Without `$STORAGE_ROOT`, v3 used `storage/` in its own folder (one up
+/// from `config/`). Nothing is changed for that: the file may be a copy
+/// away from its v3 folder, so the path is only a likely guess.
+fn print_default_storage_hint(config_folder: &Path) {
+    let Some(v3_folder) = config_folder.parent() else {
+        return;
+    };
+    let storage = v3_folder.join("storage");
+    println!("The file does not set $STORAGE_ROOT, so v3 kept the files in its own");
+    println!("storage folder: {}", storage.display());
+    if let Some(path) = storage.to_str() {
+        println!("To serve them, add to config.toml (and restart):");
+        println!("  storage_dir = {}", v3_config::toml_string(path));
     }
     println!();
 }
@@ -207,10 +227,24 @@ fn with_storage_dir(text: &str, storage: &str) -> String {
 }
 
 /// Replaces `path` with `content` atomically (write a sibling, rename).
+///
+/// The new file keeps the old one's permissions and, where possible, its
+/// owner: the command is often run with `sudo`, and a config file that
+/// suddenly belongs to root (with root's umask) might no longer be
+/// readable by the service user.
 fn replace_file(path: &Path, content: &str) -> std::io::Result<()> {
+    let old = fs::metadata(path)?;
     let temp = path.with_extension("toml.new");
     let mut file = fs::File::create(&temp)?;
     file.write_all(content.as_bytes())?;
+    file.set_permissions(old.permissions())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // Only root may give a file away; for anyone else the owner is
+        // already right (they own the file they just created).
+        let _ = std::os::unix::fs::fchown(&file, Some(old.uid()), Some(old.gid()));
+    }
     file.sync_all()?;
     fs::rename(&temp, path)
 }
@@ -257,6 +291,21 @@ mod tests {
             text.contains("# storage_dir = \"storage\""),
             "comments kept"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_config_file_keeps_its_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(CONFIG_FILE_NAME);
+        fs::write(&path, "port = 9000\n").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
+
+        set_storage_dir(dir.path(), Path::new("/srv/files")).unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
     }
 
     #[test]

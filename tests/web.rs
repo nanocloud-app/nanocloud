@@ -223,6 +223,41 @@ async fn v3_bookmarks_redirect_to_the_app() {
 }
 
 #[tokio::test]
+async fn v3_download_links_lead_to_the_same_file() {
+    let app = TestApp::new().with_admin().await;
+    let storage = app.data_dir().join("storage");
+    std::fs::create_dir_all(storage.join("Photos/2024")).unwrap();
+    std::fs::write(storage.join("Photos/2024/a b&c.jpg"), b"jpeg").unwrap();
+
+    for (uri, target) in [
+        (
+            "/download.php?path=Photos%2F2024&file=a%20b%26c.jpg",
+            "api/v1/files/content?path=Photos/2024/a%20b%26c.jpg",
+        ),
+        (
+            "/public/download.php?path=Photos/2024/&file=a+b%26c.jpg",
+            "../api/v1/files/content?path=Photos/2024/a%20b%26c.jpg",
+        ),
+        // v3 linked files in the top folder without `path`.
+        (
+            "/download.php?file=top.txt",
+            "api/v1/files/content?path=top.txt",
+        ),
+    ] {
+        let response = app.get(uri).await;
+        assert!(response.status.is_redirection(), "{uri}");
+        assert_eq!(response.header("location"), Some(target), "{uri}");
+    }
+
+    // Following the link gives the file.
+    let response = app
+        .get("/api/v1/files/content?path=Photos/2024/a%20b%26c.jpg")
+        .await;
+    assert_eq!(response.status, StatusCode::OK);
+    assert_eq!(response.body, &b"jpeg"[..]);
+}
+
+#[tokio::test]
 async fn info_reports_version_and_build() {
     let app = TestApp::new();
     let response = app.get("/api/v1/info").await;
