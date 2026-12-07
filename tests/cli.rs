@@ -206,3 +206,70 @@ fn health_reports_whether_the_server_answers() {
         format!("ok (http://127.0.0.1:{port})")
     );
 }
+
+#[tokio::test]
+async fn import_v3_config_carries_the_settings_over() {
+    let app = TestApp::new().with_admin().await;
+    let v3 = app.root().join("v3");
+    std::fs::create_dir_all(v3.join("config")).unwrap();
+    let local_php = v3.join("config/local.php");
+    std::fs::write(
+        &local_php,
+        "<?php\ndeclare(strict_types=1);\n\
+         $STORAGE_ROOT = dirname(__DIR__) . '/storage';\n\
+         $DOWNLOAD_RATE_LIMIT_MB = 10;\n\
+         $READ_ONLY = true;\n\
+         $DELETE_ENABLED = false;\n\
+         $FILE_OWNER = 'www-data';\n\
+         $ROOT = getenv('X');\n",
+    )
+    .unwrap();
+    let file = local_php.to_str().unwrap();
+    let settings = || async { app.get("/api/v1/admin/settings").await.json() };
+
+    let dry_run = nanocloud(
+        &app.data_dir(),
+        &["import-v3-config", "--dry-run", file],
+        None,
+    );
+    assert!(dry_run.status.success(), "{dry_run:?}");
+    let report = stdout(&dry_run);
+    assert!(
+        report.contains("line 3: $STORAGE_ROOT = dirname(__DIR__) . '/storage';"),
+        "{report}"
+    );
+    assert!(report.contains("! not understood"), "{report}");
+    assert!(report.contains("Dry run: nothing was changed."), "{report}");
+    assert_eq!(settings().await["readOnly"], false);
+
+    let output = nanocloud(&app.data_dir(), &["import-v3-config", file], None);
+    assert!(output.status.success(), "{output:?}");
+    assert!(stdout(&output).contains("Restart NanoCloud"));
+
+    // The runtime settings apply at once.
+    let settings = settings().await;
+    assert_eq!(settings["readOnly"], true);
+    assert_eq!(settings["downloadRateLimitPerDownload"], 10 * 1024 * 1024);
+    assert_eq!(settings["defaultUserPermissions"]["delete"], false);
+    assert_eq!(settings["publicPermissions"]["delete"], false);
+
+    // The storage folder after a restart.
+    let app = app.restart();
+    assert_eq!(app.state.config.storage_dir, v3.join("storage"));
+    assert!(v3.join("storage").is_dir());
+}
+
+#[test]
+fn import_v3_config_needs_an_existing_installation() {
+    let dir = tempfile::tempdir().unwrap();
+    let local_php = dir.path().join("local.php");
+    std::fs::write(&local_php, "<?php $READ_ONLY = true;").unwrap();
+    let output = nanocloud(
+        &dir.path().join("data"),
+        &["import-v3-config", local_php.to_str().unwrap()],
+        None,
+    );
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("no database found"));
+    assert!(!dir.path().join("data").exists(), "nothing was created");
+}

@@ -7,6 +7,7 @@
 mod admin;
 mod backup;
 mod health;
+mod import_v3;
 mod migrate;
 mod serve;
 mod update;
@@ -62,6 +63,9 @@ pub enum Command {
     Update(update::UpdateArgs),
     /// Check that the server on this machine answers (exit code 0 if so).
     Health(health::HealthArgs),
+    /// Carry the settings of a NanoCloud v3 installation over (its config/local.php).
+    #[command(name = "import-v3-config")]
+    ImportV3Config(import_v3::ImportArgs),
 }
 
 /// Executes the parsed command line and returns the process exit code.
@@ -81,6 +85,7 @@ pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Admin(args) => admin::run(&data_dir, &args),
         Command::User(args) => user::run(&data_dir, &args),
         Command::Health(args) => health::run(&data_dir, &args),
+        Command::ImportV3Config(args) => import_v3::run(&data_dir, &args),
         Command::Update(args) => return update::run(&data_dir, &args),
     };
     done.map(|()| ExitCode::SUCCESS)

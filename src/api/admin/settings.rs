@@ -92,20 +92,18 @@ pub struct Patch {
     update_check: Option<bool>,
 }
 
-/// Unfinished uploads are kept between 1 hour and 30 days.
-const STALE_HOURS: std::ops::RangeInclusive<u64> = 1..=720;
 /// The audit log is kept up to 10 years (or forever, with 0).
 const RETENTION_DAYS: std::ops::RangeInclusive<u64> = 0..=3650;
 
 impl Patch {
     fn validate(&self) -> AppResult<()> {
         if let Some(hours) = self.upload_stale_hours
-            && !STALE_HOURS.contains(&hours)
+            && !settings::UPLOAD_STALE_HOURS_RANGE.contains(&hours)
         {
             return Err(AppError::BadRequest(format!(
                 "Unfinished uploads can be kept for {} to {} hours.",
-                STALE_HOURS.start(),
-                STALE_HOURS.end()
+                settings::UPLOAD_STALE_HOURS_RANGE.start(),
+                settings::UPLOAD_STALE_HOURS_RANGE.end()
             )));
         }
         if let Some(days) = self.audit_retention_days
