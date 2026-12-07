@@ -47,6 +47,9 @@ pub const DOWNLOAD_RATE_LIMIT_PER_DOWNLOAD: Setting<u64> =
 /// janitor and their temporary files deleted.
 pub const UPLOAD_STALE_HOURS: Setting<u64> = Setting::new("upload_stale_hours", || 24);
 
+/// Allowed values of [`UPLOAD_STALE_HOURS`]: 1 hour to 30 days.
+pub const UPLOAD_STALE_HOURS_RANGE: std::ops::RangeInclusive<u64> = 1..=720;
+
 /// Permissions given to accounts created in the admin console unless the
 /// admin chooses others (SP-7): uploading only.
 pub const DEFAULT_USER_PERMISSIONS: Setting<Permissions> =
