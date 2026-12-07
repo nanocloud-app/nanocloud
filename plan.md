@@ -16,7 +16,7 @@ Inputs: `requirements.md` (IDs like `UP-3`), `stack.md`, `project_structure.md`
 | # | Milestone | Covers | Status |
 |---|---|---|---|
 | P | Planning: requirements, stack, structure, plan | — | ✅ |
-| M0 | Repository restructure & Rust scaffolding | NF-3 | ⬜ |
+| M0 | Repository restructure & Rust scaffolding | NF-3 | 🟨 awaiting review (CI runs on first push) |
 | M1 | Core server, config, database & migrator | NF-7/8/10, OP-1/3/4/6/7, MG-1…6 | ⬜ |
 | M2 | Embedded frontend & cache busting | NF-3, UI-5/6 | ⬜ |
 | M3 | Authentication, setup & sessions | AU-1…9/11, SP-2/6, OP-2 | ⬜ |
@@ -41,18 +41,26 @@ Inputs: `requirements.md` (IDs like `UP-3`), `stack.md`, `project_structure.md`
 
 ---
 
-## M0 — Repository restructure & Rust scaffolding ⬜
+## M0 — Repository restructure & Rust scaffolding 🟨
 **Goal:** v3 safely parked in `legacy/`, an empty-but-building Rust project, and CI running.
 
 Tasks
-- [ ] `git mv` all v3 files into `legacy/` (keep layout), plus `legacy/README.md` ("v3.4.0 reference snapshot")
-- [ ] Copy `legacy/public/assets/` → `web/assets/` in a **copy-only commit**
-- [ ] `Cargo.toml` (`nanocloud` 4.0.0-dev, release profile, features `thumbnails`, `tls` declared but empty), `rust-toolchain.toml`, `deny.toml`, `.gitignore` (target/, data/)
-- [ ] Module skeleton from `project_structure.md` (empty modules compile)
-- [ ] `nanocloud --version`, `nanocloud serve` stub that binds and answers `GET /healthz`
-- [ ] `.github/workflows/ci.yml`: fmt, clippy, test on Linux/macOS/Windows, cargo-deny. Legacy is excluded. The v3 `release.yml` is disabled until M9
+- [x] `git mv` all v3 files into `legacy/` (keep layout), plus `legacy/README.md` ("v3.4.0 reference snapshot")
+- [x] Copy `legacy/public/assets/` → `web/assets/` in a **copy-only commit**
+- [x] `Cargo.toml` (`nanocloud` 4.0.0-dev, release profile, features `thumbnails`, `tls` declared but empty), `rust-toolchain.toml`, `deny.toml`, `.gitignore` (target/, data/)
+- [x] Module skeleton from `project_structure.md` (empty modules compile)
+- [x] `nanocloud --version`, `nanocloud serve` stub that binds and answers `GET /healthz`
+- [x] `.github/workflows/ci.yml`: fmt, clippy, test on Linux/macOS/Windows, cargo-deny. Legacy is excluded. The v3 `release.yml` is disabled until M9
 
 Exit criteria: `cargo build` on all three OSes in CI · `curl /healthz` → `200 ok` · `legacy/` intact (`git log --follow` works on a moved file).
+
+Notes (2026-12-07)
+- Verified locally (Linux x86_64, Rust 1.97.1): `fmt`, `clippy -D warnings`, `cargo test` (2 tests), `cargo deny check` all pass.
+- `nanocloud serve` binds, prints the banner, answers `/healthz` → `200 ok`, and exits cleanly on SIGTERM.
+- `git log --follow legacy/src/Services/UploadService.php` shows the full v3 history.
+- **Open:** macOS and Windows builds are checked by CI on the first push of `v4_development`.
+- Dependencies are kept minimal and added per milestone (M0: axum, tokio, tower-http, clap, anyhow, thiserror, tracing).
+- Placeholder modules hold only doc comments naming their milestone, so the module map is visible from day one.
 
 ---
 
@@ -237,3 +245,4 @@ Tasks
 
 ## Change log of this plan
 - 2026-12-07 — Initial plan created after review of requirements/stack/structure.
+- 2026-12-07 — M0 implemented.
