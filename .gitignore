@@ -1,23 +1,26 @@
-# Local configuration
-config/local.php
+# ── Rust build output ────────────────────────────────────────────
+/target/
 
-# Storage directory (user files)
-storage/*
-!storage/.gitkeep
+# ── Local runtime data (database, storage, backups) ──────────────
+# `nanocloud serve` defaults to ./data when run from the repo root.
+/data/
 
-# Temporary files
-.temp/
+# ── v3 legacy snapshot: local-only files ─────────────────────────
+legacy/config/local.php
+legacy/storage/*
+!legacy/storage/.gitkeep
+legacy/.temp/
 
-# IDE files
+# ── IDE / editor files ───────────────────────────────────────────
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
 
-# OS files
+# ── OS files ─────────────────────────────────────────────────────
 .DS_Store
 Thumbs.db
 
-# Logs
+# ── Logs ─────────────────────────────────────────────────────────
 *.log
