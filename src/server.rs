@@ -1,55 +1,69 @@
-//! HTTP server lifecycle: bind, serve, and shut down gracefully.
+//! HTTP server lifecycle: serve, run background jobs, shut down gracefully.
 
-use std::net::SocketAddr;
+use std::{future::IntoFuture, time::Duration};
 
 use anyhow::Context;
-use axum::Router;
 use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
 use tower_http::trace::TraceLayer;
 
-use crate::version;
+use crate::{jobs, state::AppState};
 
-/// Binds to `addr` and serves `app` until Ctrl-C / SIGTERM is received.
+/// After a stop signal, in-flight requests get this long to finish. Long
+/// transfers (a video being watched, a big download) are cut off after it,
+/// so `docker stop` / `systemctl stop` never hang.
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(8);
+
+/// Serves requests on `listener` until Ctrl-C / SIGTERM is received.
 ///
-/// On shutdown the server stops accepting new connections and waits for
-/// in-flight requests to finish before returning.
-pub async fn run(addr: SocketAddr, app: Router) -> anyhow::Result<()> {
-    let listener = TcpListener::bind(addr)
-        .await
-        .with_context(|| format!("failed to listen on {addr}"))?;
+/// Shutdown order: stop accepting connections → let in-flight requests
+/// finish (up to [`DRAIN_TIMEOUT`]) → stop background jobs → checkpoint the
+/// database so it is left as a single, self-contained file.
+pub async fn run(listener: TcpListener, state: AppState) -> anyhow::Result<()> {
+    let shutdown = CancellationToken::new();
 
-    print_banner(listener.local_addr()?);
+    let janitor = tokio::spawn(jobs::run_janitor(state.db.clone(), shutdown.clone()));
+    tokio::spawn({
+        let shutdown = shutdown.clone();
+        async move {
+            shutdown_signal().await;
+            tracing::info!("shutdown requested, finishing in-flight requests...");
+            shutdown.cancel();
+        }
+    });
 
-    let app = app.layer(TraceLayer::new_for_http());
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .context("server error")?;
+    let app = crate::build_app(state.clone()).layer(TraceLayer::new_for_http());
+    let server = axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown.clone().cancelled_owned())
+        .into_future();
 
-    tracing::info!("NanoCloud stopped");
-    Ok(())
-}
-
-/// Prints the human-friendly startup message shown on the console.
-fn print_banner(addr: SocketAddr) {
-    // When listening on all interfaces, "localhost" is the URL that always
-    // works. Otherwise show the exact address (`SocketAddr` adds the
-    // brackets IPv6 addresses need in URLs).
-    let url = if addr.ip().is_unspecified() {
-        format!("http://localhost:{}", addr.port())
-    } else {
-        format!("http://{addr}")
+    let drain_deadline = async {
+        shutdown.cancelled().await;
+        tokio::time::sleep(DRAIN_TIMEOUT).await;
     };
 
-    println!(
-        "Starting NanoCloud {} ({})...",
-        version::VERSION,
-        version::platform()
-    );
-    println!();
-    println!("Open:");
-    println!("  {url}");
-    println!();
+    let served = tokio::select! {
+        result = server => result.context("server error"),
+        () = drain_deadline => {
+            tracing::warn!(
+                "some requests did not finish within {}s and were closed",
+                DRAIN_TIMEOUT.as_secs()
+            );
+            Ok(())
+        }
+    };
+
+    // Also reached if the server failed on its own: stop the janitor either way.
+    shutdown.cancel();
+    if let Err(err) = janitor.await {
+        tracing::warn!("janitor task ended abnormally: {err}");
+    }
+    if let Err(err) = state.db.checkpoint().await {
+        tracing::warn!("final database checkpoint failed: {err}");
+    }
+
+    tracing::info!("NanoCloud stopped");
+    served
 }
 
 /// Resolves when the process is asked to stop (Ctrl-C, or SIGTERM on Unix,
@@ -83,6 +97,4 @@ async fn shutdown_signal() {
         () = ctrl_c => {},
         () = terminate => {},
     }
-
-    tracing::info!("shutdown requested, finishing in-flight requests...");
 }

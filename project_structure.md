@@ -23,21 +23,27 @@ nanocloud/
 ├── .cargo/config.toml            # target-specific flags (static musl, linker settings)
 │
 ├── migrations/                   # embedded via include_str!, IMMUTABLE once released
-│   └── 0001_init.sql
+│   ├── 0001_init.sql             # M1: users, sessions, user_prefs, settings, audit_log
+│   └── 0002_uploads.sql          # M6 (one migration per milestone that changes the schema)
 │
 ├── src/
 │   ├── main.rs                   # parse CLI → dispatch to cli::*
 │   ├── lib.rs                    # module tree, pub fn build_app(state) -> Router (used by tests)
 │   ├── version.rs                # VERSION, GIT_SHA, TARGET, install type detection
 │   ├── config.rs                 # Config struct; defaults < config.toml < env NANOCLOUD_* < CLI
+│   ├── config_template.toml      # commented config.toml written on first run
+│   ├── data_dir.rs               # create/check data, storage, uploads, backups dirs
+│   ├── bootstrap.rs              # startup sequence shared by `serve` and tests:
+│   │                             #   data dir → config → storage → DB open + migrate → AppState
+│   ├── clock.rs                  # unix-seconds timestamps and their formatting
 │   ├── error.rs                  # AppError (thiserror) + IntoResponse → JSON {error:{code,message}}
 │   ├── state.rs                  # AppState { cfg, db, disk_cache, throttle, assets, build_id }
-│   ├── server.rs                 # bind, tower layers, graceful shutdown, startup banner
+│   ├── server.rs                 # tower layers, janitor, graceful shutdown (drain timeout, WAL checkpoint)
 │   ├── jobs.rs                   # janitor: expired sessions, stale uploads, throttle GC, disk cache
 │   │
 │   ├── cli/
 │   │   ├── mod.rs                # clap definitions (Cli, Command enum, `--update` alias)
-│   │   ├── serve.rs              # init data dir → migrate → setup token → server::run
+│   │   ├── serve.rs              # bootstrap → setup token → bind → startup banner → server::run
 │   │   ├── admin.rs              # admin reset-password | create | setup-token
 │   │   ├── user.rs               # user list
 │   │   ├── migrate.rs            # migrate --status | --dry-run
@@ -48,6 +54,7 @@ nanocloud/
 │   │   ├── mod.rs                # Db { writer: Mutex<Connection>, readers: pool }, pragmas,
 │   │   │                         #   async helpers: db.read(|c| ...), db.write(|tx| ...)
 │   │   ├── migrate.rs            # MIGRATIONS table, runner, checksum verify, pre-backup, downgrade guard
+│   │   ├── backup.rs             # VACUUM INTO snapshots, pre-migration backups + pruning
 │   │   ├── users.rs              # CRUD, permission flags, password hash
 │   │   ├── sessions.rs           # create/touch/revoke by token hash
 │   │   ├── settings.rs           # typed get/set of runtime settings (public access, flags, limits…)
@@ -144,6 +151,8 @@ nanocloud/
 │
 ├── tests/                        # integration tests (in-process via tower::ServiceExt + tempdir)
 │   ├── common/mod.rs             # TestApp: temp data dir, seeded admin/user, http helpers
+│   ├── routing.rs                # healthz, 404s, JSON error shape
+│   ├── startup.rs                # first start, restart, downgrade guard, config errors
 │   ├── setup_auth.rs
 │   ├── permissions.rs
 │   ├── fs_ops.rs
@@ -186,7 +195,9 @@ data/                             # --data DIR | NANOCLOUD_DATA | default ./data
 
 ---
 
-## 3. Data model (`migrations/0001_init.sql`, sketch)
+## 3. Data model (sketch)
+
+Each milestone that needs new tables adds its own migration (`0001_init` in M1, `uploads` in M6, `shares` with the sharing milestone), so the upgrade path is exercised during development rather than only after release. `schema_migrations` is created by the migrator itself.
 
 | Table | Key columns | Notes |
 |---|---|---|

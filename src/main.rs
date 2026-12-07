@@ -30,6 +30,7 @@ fn main() -> ExitCode {
 /// The level can be overridden with the standard `RUST_LOG` variable, e.g.
 /// `RUST_LOG=debug nanocloud serve` or `RUST_LOG=nanocloud=trace`.
 fn init_logging() {
+    use std::io::IsTerminal;
     use tracing_subscriber::EnvFilter;
 
     let filter = EnvFilter::try_from_default_env()
@@ -38,6 +39,9 @@ fn init_logging() {
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_target(false)
+        // Colours only on a terminal: journald, Docker logs and files get
+        // plain text.
+        .with_ansi(std::io::stdout().is_terminal())
         .compact()
         .init();
 }

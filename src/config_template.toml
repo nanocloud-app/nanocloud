@@ -1,0 +1,25 @@
+# NanoCloud configuration
+#
+# Every setting below is optional. The commented-out value is the built-in
+# default. Remove the leading "#" to change a setting, then restart NanoCloud.
+#
+# Precedence (highest wins):
+#   command-line flags  >  NANOCLOUD_* environment variables  >  this file  >  defaults
+#
+# Settings that can be changed while NanoCloud is running (public access,
+# read-only mode, user permissions, ...) live in the admin console instead.
+
+# IP address to listen on. "0.0.0.0" accepts connections from the whole
+# network; "127.0.0.1" accepts local connections only (e.g. behind a proxy).
+# bind = "0.0.0.0"
+
+# TCP port to listen on.
+# port = 8080
+
+# The shared storage space: every file NanoCloud manages lives here.
+# A relative path is resolved against the data directory.
+# storage_dir = "storage"
+
+# Number of automatic database backups to keep (taken before every schema
+# upgrade). Older backups are deleted.
+# backups_to_keep = 3

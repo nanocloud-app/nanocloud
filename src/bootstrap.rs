@@ -1,0 +1,57 @@
+//! Startup sequence shared by `nanocloud serve` and the integration tests:
+//!
+//! 1. create / check the data directory (and write `config.toml` on first run),
+//! 2. load the configuration,
+//! 3. create the storage directories,
+//! 4. open the database and bring its schema up to date.
+//!
+//! Everything here is synchronous and runs before the server accepts any
+//! connection, so a problem stops startup with a clear message instead of
+//! surfacing later as failing requests.
+
+use std::{path::Path, sync::Arc};
+
+use anyhow::Context;
+
+use crate::{
+    config::{Config, Overrides},
+    data_dir,
+    db::{self, Db, OpenMode, migrate},
+    state::AppState,
+};
+
+/// What startup did, for the console banner.
+#[derive(Debug, Clone)]
+pub struct StartupReport {
+    pub storage_created: bool,
+    pub migration: migrate::Outcome,
+}
+
+/// Prepares everything the server needs and returns the shared state.
+pub fn bootstrap(
+    data_dir: &Path,
+    overrides: Overrides,
+) -> anyhow::Result<(AppState, StartupReport)> {
+    data_dir::init(data_dir)?;
+    let config = Config::load(data_dir, overrides)?;
+    let prepared = data_dir::prepare(&config)?;
+
+    let db_path = config.db_file();
+    let mut conn = db::open_writer(&db_path, OpenMode::Create)
+        .with_context(|| format!("cannot open the database {}", db_path.display()))?;
+    let policy = migrate::BackupPolicy {
+        dir: config.backups_dir(),
+        keep: config.backups_to_keep,
+    };
+    let migration = migrate::run(&mut conn, &policy).context("database upgrade failed")?;
+
+    let state = AppState {
+        db: Db::new(conn, &db_path),
+        config: Arc::new(config),
+    };
+    let report = StartupReport {
+        storage_created: prepared.storage_created,
+        migration,
+    };
+    Ok((state, report))
+}

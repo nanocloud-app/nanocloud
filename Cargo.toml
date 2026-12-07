@@ -22,6 +22,19 @@ axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "io-util", "time", "sync"] }
 tower = "0.5"
 tower-http = { version = "0.7", features = ["trace"] }
+tokio-util = "0.7"
+
+# Database (SQLite is compiled into the binary: no system library needed)
+rusqlite = { version = "0.43", features = ["bundled"] }
+
+# Configuration and JSON
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+
+# Small utilities
+sha2 = "0.11"
+time = { version = "0.3", features = ["formatting", "macros"] }
 
 # CLI, errors, logging
 clap = { version = "4", features = ["derive", "env"] }
@@ -33,6 +46,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
+tempfile = "3"
 
 [profile.release]
 # Small, fast, self-contained binaries for Raspberry Pi and friends.

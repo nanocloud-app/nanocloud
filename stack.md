@@ -148,7 +148,7 @@ DELETE /api/v1/uploads/{id}            → cancel, unlink temp file
 
 ### 3.7 Migrations (DB and data)
 - `migrations/0001_init.sql`, `0002_….sql`, … are embedded with `include_str!` and registered in an ordered `MIGRATIONS: &[Migration]` table. A migration is `Sql(&str)` or `Rust(fn(&Transaction) -> Result<()>)` for back-fills and config/layout changes.
-- Startup sequence: open DB → read `user_version` → if it's **greater than** the latest known version, refuse to start (downgrade protection) → if pending migrations exist, run `VACUUM INTO data/backups/…` first, then apply each migration in its own transaction, recording `(version, name, sha256, applied_at)` in `schema_migrations`.
+- Startup sequence: open DB → read `user_version` → if it's **greater than** the latest known version, refuse to start (downgrade protection) → if pending migrations exist on a non-empty DB, run `VACUUM INTO data/backups/…` first, then apply **all pending migrations in one transaction** (the DB is either fully upgraded or unchanged), recording `(version, name, sha256, applied_at)` in `schema_migrations` and finishing with `PRAGMA foreign_key_check`.
 - Checksums of already-applied migrations are verified at startup, so editing a shipped migration is caught in development.
 - Rule: **shipped migrations are immutable**. Every schema change is a new file. Tests run all migrations from empty and from a fixture of every released schema.
 

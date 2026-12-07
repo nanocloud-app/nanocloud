@@ -206,8 +206,8 @@ NanoCloud manages **one shared storage space** (a directory chosen by the admin,
 | ID | Requirement | Pri |
 |---|---|---|
 | MG-1 | **Schema migrator** built in: ordered, forward-only SQL migrations embedded in the binary, tracked by `PRAGMA user_version` plus a `schema_migrations` table (version, name, checksum, applied_at) | M |
-| MG-2 | Runs automatically at `serve` startup, each migration in its own transaction. Failure → rollback and refuse to start with a clear message | M |
-| MG-3 | **Automatic pre-migration backup** (`data/backups/nanocloud-<old-schema>-<timestamp>.db` via `VACUUM INTO`), keeping the last N (default 3) | M |
+| MG-2 | Runs automatically at `serve` startup. All pending migrations are applied in **one transaction**, so the DB is either fully upgraded or unchanged. Failure → rollback and refuse to start with a clear message | M |
+| MG-3 | **Automatic pre-migration backup** (`data/backups/pre-migration-<UTC timestamp>-schema<old>.db` via `VACUUM INTO`), keeping the last N (default 3) | M |
 | MG-4 | **Downgrade protection**: if the DB schema is newer than the binary knows, refuse to start and explain (protects against running an old binary after `update --rollback` without restoring the backup) | M |
 | MG-5 | Migrations can include Rust code steps (data back-fills, config or layout changes), not only SQL | M |
 | MG-6 | `nanocloud migrate --status` / `--dry-run` CLI | S |
