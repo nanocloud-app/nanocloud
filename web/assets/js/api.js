@@ -188,8 +188,9 @@ export function deleteItems(paths) {
 // ------------------------------------------------------------ files
 
 /**
- * The URL of a file's content: opens in the browser (media plays, with
- * seeking) or, with `download`, saves it. Served from M5 on.
+ * The URL of a file's content. Images, playable media, PDFs and text open
+ * in the browser (videos can be seeked); anything else, or everything with
+ * `download`, is saved.
  */
 export function contentUrl(path, { download = false } = {}) {
   return apiUrl('files/content', { path, download });

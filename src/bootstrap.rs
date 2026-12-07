@@ -26,6 +26,7 @@ use crate::{
     db::{self, Db, OpenMode, migrate},
     fs::Storage,
     state::AppState,
+    stream::DownloadThrottle,
     web::{self, Frontend},
 };
 
@@ -76,6 +77,7 @@ pub fn bootstrap(
         storage: Arc::new(storage),
         web: Arc::new(frontend),
         throttle: Arc::new(LoginThrottle::new()),
+        downloads: Arc::new(DownloadThrottle::default()),
         setup: Arc::new(SetupStatus::new(setup_token.is_none())),
     };
     let report = StartupReport {

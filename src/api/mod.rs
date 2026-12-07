@@ -5,6 +5,7 @@
 
 mod auth;
 mod extract;
+mod files;
 mod fs;
 mod health;
 mod info;
@@ -55,6 +56,8 @@ fn api_v1() -> Router<AppState> {
         .route("/fs/rename", post(fs::rename))
         .route("/fs/move", post(fs::move_items))
         .route("/fs/delete", post(fs::delete))
+        // `get` also answers HEAD (headers only).
+        .route("/files/content", get(files::content))
         // Unknown API paths get a JSON error (not an HTML page), so API
         // clients can always parse the response.
         .fallback(|| async { AppError::NotFound("No such API endpoint".into()) })

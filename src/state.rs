@@ -7,6 +7,7 @@ use crate::{
     config::Config,
     db::Db,
     fs::Storage,
+    stream::DownloadThrottle,
     web::Frontend,
 };
 
@@ -21,6 +22,8 @@ pub struct AppState {
     pub web: Arc<Frontend>,
     /// Failed-login counters (in memory).
     pub throttle: Arc<LoginThrottle>,
+    /// The bandwidth shared by all downloads, when it is limited.
+    pub downloads: Arc<DownloadThrottle>,
     /// Whether the first admin has been created.
     pub setup: Arc<SetupStatus>,
 }

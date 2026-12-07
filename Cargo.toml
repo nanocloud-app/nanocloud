@@ -22,7 +22,7 @@ axum = "0.8"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "fs", "io-util", "time", "sync"] }
 tower = "0.5"
 tower-http = { version = "0.7", features = ["trace"] }
-tokio-util = "0.7"
+tokio-util = { version = "0.7", features = ["io"] }
 # Streaming response bodies (search results)
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
@@ -37,6 +37,8 @@ toml = "1"
 # Embedded frontend (in debug builds rust-embed reads web/ from disk instead)
 rust-embed = "8"
 mime_guess = "2"
+# HTTP dates (Last-Modified, If-Modified-Since, If-Range)
+httpdate = "1"
 
 # Small utilities
 sha2 = "0.11"
@@ -64,6 +66,8 @@ rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+# Paused (simulated) time for the rate-limit tests.
+tokio = { version = "1", features = ["test-util"] }
 http-body-util = "0.1"
 tempfile = "3"
 

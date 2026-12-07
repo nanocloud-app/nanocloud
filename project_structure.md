@@ -95,11 +95,11 @@ nanocloud/
 │   │   └── writer.rs             # stream body → positioned write, length / CRC32C validation
 │   │
 │   ├── stream/
-│   │   ├── mod.rs                # serve_file(path, req headers, policy) -> Response
+│   │   ├── mod.rs                # respond(Outgoing{file, name, download, …}, req headers) -> Response
 │   │   ├── range.rs              # RFC 9110 single-range parser
 │   │   ├── conditional.rs        # ETag, Last-Modified, If-None-Match/-Modified-Since/-Range
-│   │   ├── mime.rs               # mime_guess + media overrides; inline/attachment policy
-│   │   └── ratelimit.rs          # optional throttled body stream
+│   │   ├── mime.rs               # overrides + mime_guess + sniffing; inline/attachment policy, RFC 8187 names
+│   │   └── ratelimit.rs          # token buckets (all downloads / each download), throttled body stream
 │   │
 │   ├── update/
 │   │   ├── mod.rs                # GitHub latest-release lookup (ureq), semver compare, 1 h cache
@@ -165,7 +165,7 @@ nanocloud/
 │   ├── cli.rs                    # admin/user commands run as a process against a live server
 │   ├── fs.rs                     # list, hidden items, bad paths, symlinks, ops, audit, permission matrix, search
 │   ├── uploads.rs
-│   ├── streaming.rs
+│   ├── streaming.rs              # ranges, 304/If-Range, types and disposition, access, rate limit
 │   ├── migrations.rs             # empty → latest, and every released schema fixture → latest
 │   └── fixtures/                 # schema snapshots per released version (added from v4.0.0 on)
 │

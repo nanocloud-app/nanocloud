@@ -388,13 +388,14 @@ export function buildContextMenuItems(contextItem = null) {
     });
   }
 
-  // Action: Download (Single File)
+  // Action: Download (Single File). A plain click shows media and documents
+  // in the browser; this always saves the file.
   if (isSingleSelection && !isFolder) {
     items.push({
       label: 'Download',
       icon: '⬇️',
       action: () => {
-        handleItemClick(firstItem);
+        downloadFile(firstItem.fullPath || joinPath(getCurrentPath(), firstItem.name));
         deselectAll();
       }
     });
@@ -1116,6 +1117,21 @@ function renderListView(items) {
   items.forEach(entry => {
     fileListEl.appendChild(renderItem(entry, 'list'));
   });
+}
+
+/**
+ * Saves a file. The server sends it as an attachment, so the browser
+ * downloads it and the page stays where it is.
+ * @param {string} path - Storage path of the file
+ */
+function downloadFile(path) {
+  const link = document.createElement('a');
+  link.href = contentUrl(path, { download: true });
+  link.download = '';
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 }
 
 /**
