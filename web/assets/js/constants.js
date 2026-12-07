@@ -7,7 +7,10 @@
 // API CONFIGURATION
 // =====================================
 
-/** API endpoint for all backend operations */
+/** Base URL of the v4 JSON API (relative, so sub-path proxies work) */
+export const API_BASE = 'api/v1';
+
+/** API endpoint for all backend operations (v3; replaced in M4) */
 export const API_URL = 'api.php';
 
 /** Download endpoint for file streaming */

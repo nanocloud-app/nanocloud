@@ -8,15 +8,23 @@
 // Each test binary uses a different subset of these helpers.
 #![allow(dead_code)]
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 use axum::{
     Router,
     body::{Body, Bytes},
-    http::{Request, StatusCode},
+    http::{HeaderMap, Request, StatusCode},
 };
 use http_body_util::BodyExt;
-use nanocloud::{bootstrap, config::Overrides, state::AppState};
+use nanocloud::{
+    bootstrap,
+    config::Overrides,
+    state::AppState,
+    web::{Frontend, Mode},
+};
 use tower::ServiceExt;
 
 pub struct TestApp {
@@ -30,6 +38,7 @@ pub struct TestApp {
 pub struct TestResponse {
     pub status: StatusCode,
     pub content_type: Option<String>,
+    pub headers: HeaderMap,
     pub body: Bytes,
 }
 
@@ -47,6 +56,14 @@ impl TestApp {
             bootstrap::bootstrap(&data_dir, Overrides::default()).expect("bootstrap");
         let router = nanocloud::build_app(state.clone());
         Self { state, router, tmp }
+    }
+
+    /// Serves the frontend the way a release build does (pages rendered
+    /// once, `immutable` assets). Debug builds default to `Mode::Live`.
+    pub fn with_cached_frontend(mut self) -> Self {
+        self.state.web = Arc::new(Frontend::new(Mode::Cached).expect("frontend renders"));
+        self.router = nanocloud::build_app(self.state.clone());
+        self
     }
 
     pub fn data_dir(&self) -> PathBuf {
@@ -67,8 +84,8 @@ impl TestApp {
     pub async fn send(&self, request: Request<Body>) -> TestResponse {
         let response = self.router.clone().oneshot(request).await.unwrap();
         let status = response.status();
-        let content_type = response
-            .headers()
+        let headers = response.headers().clone();
+        let content_type = headers
             .get("content-type")
             .and_then(|v| v.to_str().ok())
             .map(str::to_owned);
@@ -76,6 +93,7 @@ impl TestApp {
         TestResponse {
             status,
             content_type,
+            headers,
             body,
         }
     }
@@ -85,5 +103,15 @@ impl TestResponse {
     /// Parses the body as JSON.
     pub fn json(&self) -> serde_json::Value {
         serde_json::from_slice(&self.body).expect("response body is JSON")
+    }
+
+    /// The body as text.
+    pub fn text(&self) -> &str {
+        std::str::from_utf8(&self.body).expect("response body is UTF-8")
+    }
+
+    /// A response header as a string.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.get(name).and_then(|v| v.to_str().ok())
     }
 }

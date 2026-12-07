@@ -3,7 +3,8 @@
 //! 1. create / check the data directory (and write `config.toml` on first run),
 //! 2. load the configuration,
 //! 3. create the storage directories,
-//! 4. open the database and bring its schema up to date.
+//! 4. open the database and bring its schema up to date,
+//! 5. render the frontend's page templates.
 //!
 //! Everything here is synchronous and runs before the server accepts any
 //! connection, so a problem stops startup with a clear message instead of
@@ -18,6 +19,7 @@ use crate::{
     data_dir,
     db::{self, Db, OpenMode, migrate},
     state::AppState,
+    web::{self, Frontend},
 };
 
 /// What startup did, for the console banner.
@@ -45,9 +47,13 @@ pub fn bootstrap(
     };
     let migration = migrate::run(&mut conn, &policy).context("database upgrade failed")?;
 
+    let frontend =
+        Frontend::new(web::Mode::for_this_build()).context("the embedded frontend is broken")?;
+
     let state = AppState {
         db: Db::new(conn, &db_path),
         config: Arc::new(config),
+        web: Arc::new(frontend),
     };
     let report = StartupReport {
         storage_created: prepared.storage_created,

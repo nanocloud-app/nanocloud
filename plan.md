@@ -18,7 +18,7 @@ Inputs: `requirements.md` (IDs like `UP-3`), `stack.md`, `project_structure.md`
 | P | Planning: requirements, stack, structure, plan | — | ✅ |
 | M0 | Repository restructure & Rust scaffolding | NF-3 | 🟨 awaiting review (macOS/Windows CI deferred, see notes) |
 | M1 | Core server, config, database & migrator | NF-7/8/10, OP-1/3/4/6/7, MG-1…6 | 🟨 awaiting review |
-| M2 | Embedded frontend & cache busting | NF-3, UI-5/6 | ⬜ |
+| M2 | Embedded frontend & cache busting | NF-3, UI-5/6 | 🟨 |
 | M3 | Authentication, setup & sessions | AU-1…9/11, SP-2/6, OP-2 | ⬜ |
 | M4 | Filesystem API, permissions & search | SP-1…10, FM-1…7, UI-1…4, SH-1 | ⬜ |
 | M5 | Streaming / download engine | ST-1…6 | ⬜ |
@@ -112,19 +112,36 @@ Notes (2026-12-07)
   - On shutdown, in-flight requests get an 8 s drain window, so `docker stop` never hangs.
   - Slow-client (header read / idle connection) timeouts are moved to M10 hardening.
 
-## M2 — Embedded frontend & cache busting ⬜
+## M2 — Embedded frontend & cache busting 🟨
 **Goal:** the existing UI is served from the binary with v3-equivalent (improved) cache busting.
 
 Tasks
-- [ ] `web/mod.rs`: rust-embed of `web/`, asset handler with MIME, `ETag`, and cache rules (`immutable` when `?v=BUILD` matches, otherwise `no-cache`)
-- [ ] `web/render.rs`: build ID = hash of the embedded asset hashes. Render HTML templates once at startup: `{{BUILD}}` and a generated `{{IMPORTMAP}}` covering every `.js` module
-- [ ] `web/index.html` from `legacy/public/index.php` (anti-FOUC theme script kept)
-- [ ] `GET /api/v1/info` → `{version, build, installType, capabilities}`
-- [ ] `banners.js`: stale-build "NanoCloud was updated — reload" banner (polls `/info` when the tab becomes visible)
-- [ ] Dev mode: debug build reads `web/` from disk, so editing JS/CSS needs no rebuild
+- [x] `web/mod.rs`: rust-embed of `web/`, asset handler with MIME, `ETag`, and cache rules (`immutable` when `?v=BUILD` matches, otherwise `no-cache`)
+- [x] `web/render.rs`: build ID = hash of the embedded asset hashes. Render HTML templates once at startup: `{{BUILD}}` and a generated `{{IMPORTMAP}}` covering every `.js` module
+- [x] `web/index.html` from `legacy/public/index.php` (anti-FOUC theme script kept)
+- [x] `GET /api/v1/info` → `{version, build, installType, capabilities}`
+- [x] `banners.js`: stale-build "NanoCloud was updated — reload" banner (polls `/info` when the tab becomes visible)
+- [x] Dev mode: debug build reads `web/` from disk, so editing JS/CSS needs no rebuild
 
 Tests: rendered HTML contains versioned URLs and an import map that covers all JS files; cache headers per case; build ID changes when an asset changes.
 Exit criteria: the UI shell loads in the browser from the single binary. Changing a JS file + rebuild → the browser fetches the new file with no hard refresh.
+
+Notes (2026-12-07)
+- Verified locally: `fmt`, `clippy -D warnings`, 54 tests, `cargo deny check` pass. Release binary 5.1 MB (frontend embedded), idle RSS 4.4 MB.
+- Release binary, with curl:
+  - `/` → `text/html; charset=utf-8`, `no-cache`, ETag. All CSS/JS/image URLs and the import map carry `?v=<build>`.
+  - `/assets/...?v=<current build>` → `public, max-age=31536000, immutable`. No stamp or an old stamp → `no-cache`. `If-None-Match` → `304`.
+  - `/assets/../x` → 404. v3 bookmarks (`/index.php`, `/public/…`) redirect to the app.
+  - `/api/v1/info` → `{version, build, installType, platform, capabilities}` with `no-store`.
+- Every relative `import` in `web/assets/js` resolves to an embedded module (static check; 19 modules).
+- **Open:** loading the shell in a real browser (no browser on the dev host). The v3 UI still calls `api.php`, so the file list stays empty until M4 ports the client to `/api/v1`. Check this during the full Linux-host test.
+- **Design decisions:**
+  - The build ID is a content hash: the first 12 hex chars of SHA-256 over the sorted (path, file SHA-256) pairs of every embedded file. Any asset change produces a new ID, even without a version bump. The version is available as `{{VERSION}}`.
+  - Page templates are the top-level `web/*.html` files. An unknown or unterminated placeholder fails startup (and a unit test), so a typo cannot ship.
+  - Debug builds run in *Live* mode: `web/` is read from disk and pages are re-rendered per request, and assets are never `immutable`. Release builds render once at startup.
+  - All URLs stay relative (`assets/…`, `api/v1/…`), so NanoCloud works behind a reverse proxy under a sub-path.
+  - README screenshots moved from `web/assets/images/` to `docs/images/`, so they are not embedded in the binary.
+  - The stale-tab banner checks `/api/v1/info` when the tab becomes visible (at most once a minute) and every 30 min while visible.
 
 ---
 
@@ -275,3 +292,4 @@ Tasks
 - 2026-12-07 — Initial plan created after review of requirements/stack/structure.
 - 2026-12-07 — M0 implemented.
 - 2026-12-07 — M1 implemented: one migration per milestone; pending migrations applied in a single transaction.
+- 2026-12-07 — M2 implemented: content-hash build ID; Live mode for debug builds.

@@ -23,6 +23,7 @@ import { isSearchActive } from './ui/filterSort.js';
 import { setHideSearchModalCallback, setToastCallbacks } from './ui/filterSort.js';
 import { initInputHandlers } from './ui/inputHandlers.js';
 import { initTheme } from './ui/theme.js';
+import { initStaleBuildBanner } from './banners.js';
 
 // Capture the initial URL hash at module load time, BEFORE any
 // history.replaceState() call can strip it.  setupGlobalEventHandlers()
@@ -499,6 +500,9 @@ async function handleCreateFolder() {
 // APPLICATION BOOTSTRAP
 // =====================================
 async function initializeApp() {
+  // First, so an outdated tab is detected even if the rest fails to start.
+  initStaleBuildBanner();
+
   try {
     // Initialize all UI modules
     initializeModules();
