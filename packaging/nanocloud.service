@@ -1,0 +1,68 @@
+# systemd unit for NanoCloud, installed by install.sh as
+# /etc/systemd/system/nanocloud.service.
+#
+#   sudo systemctl enable --now nanocloud
+#   journalctl -u nanocloud          # first start: the setup link
+#   sudo nanocloud update            # update (offers to restart the service)
+#
+# Settings go in /var/lib/nanocloud/config.toml. To change this unit, use
+# `sudo systemctl edit nanocloud` (kept across reinstalls) rather than
+# editing this file.
+
+[Unit]
+Description=NanoCloud file manager
+Documentation=https://github.com/souvikranju/nanocloud
+Wants=network-online.target
+After=network-online.target
+# Files on a disk that is mounted at boot? Wait for it (in `systemctl edit`):
+#   RequiresMountsFor=/mnt/usb
+
+[Service]
+Type=simple
+User=nanocloud
+Group=nanocloud
+# The data directory: database, config.toml, backups and (by default) the
+# files in storage/. systemd creates it, owned by the service user.
+Environment=NANOCLOUD_DATA=/var/lib/nanocloud
+StateDirectory=nanocloud
+StateDirectoryMode=0750
+ExecStart=/usr/local/bin/nanocloud serve
+Restart=on-failure
+RestartSec=5s
+# SIGTERM finishes requests in flight; give long transfers a moment.
+TimeoutStopSec=30s
+
+# Hardening: the server can write only to its data directory.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+UMask=0027
+
+# Storage somewhere else (storage_dir in config.toml)? Allow writing there,
+# in `sudo systemctl edit nanocloud`:
+#   [Service]
+#   ReadWritePaths=/mnt/usb/media
+# (for a directory under /home, also: ProtectHome=no)
+#
+# A port below 1024 (e.g. 80):
+#   [Service]
+#   AmbientCapabilities=CAP_NET_BIND_SERVICE
+#   CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

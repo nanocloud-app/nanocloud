@@ -1,0 +1,272 @@
+# Release pipeline: pushing a tag `vX.Y.Z` (or `vX.Y.Z-rc.N`) builds every
+# platform, smoke-tests each binary, pushes the multi-arch container image
+# and publishes the GitHub release with SHA256SUMS.
+#
+# The asset names are a contract with `nanocloud update` and install.sh:
+#   nanocloud-<version>-<platform>.tar.gz   (.zip for Windows)
+#   SHA256SUMS                              (`sha256sum` format)
+# with the platform names of `version::platform()` in src/version.rs.
+#
+# Nothing is published unless every build and smoke test passed.
+
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: Check version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      # The updater checks that a new binary reports the version of its
+      # release, so the tag and Cargo.toml must agree.
+      - id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          crate=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          if [ "$version" != "$crate" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match version $crate in Cargo.toml"
+            exit 1
+          fi
+          case "$version" in *-*) prerelease=true ;; *) prerelease=false ;; esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.platform }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Linux: static musl binaries, cross-compiled with cargo-zigbuild.
+          - { platform: linux-x86_64, target: x86_64-unknown-linux-musl, os: ubuntu-latest, zig: true }
+          - { platform: linux-arm64, target: aarch64-unknown-linux-musl, os: ubuntu-latest, zig: true }
+          - { platform: linux-armv7, target: armv7-unknown-linux-musleabihf, os: ubuntu-latest, zig: true }
+          - { platform: linux-armv6, target: arm-unknown-linux-musleabihf, os: ubuntu-latest, zig: true }
+          - { platform: macos-arm64, target: aarch64-apple-darwin, os: macos-latest }
+          - { platform: macos-x86_64, target: x86_64-apple-darwin, os: macos-latest }
+          - { platform: windows-x86_64, target: x86_64-pc-windows-msvc, os: windows-latest }
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - if: matrix.zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.1
+      - if: matrix.zig
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+
+      - name: Build
+        run: |
+          if [ "${{ matrix.zig }}" = true ]; then
+            cargo zigbuild --release --locked --target ${{ matrix.target }}
+          else
+            cargo build --release --locked --target ${{ matrix.target }}
+          fi
+
+      - name: Package
+        id: package
+        run: |
+          name="nanocloud-$VERSION-${{ matrix.platform }}"
+          exe=nanocloud
+          [ "${{ runner.os }}" = Windows ] && exe=nanocloud.exe
+          mkdir -p "dist/$name"
+          cp "target/${{ matrix.target }}/release/$exe" LICENSE README.md "dist/$name/"
+          # install.sh sets the service up from the unit in the archive.
+          case "${{ matrix.platform }}" in linux-*) cp packaging/nanocloud.service "dist/$name/" ;; esac
+          cd dist
+          if [ "${{ runner.os }}" = Windows ]; then
+            7z a -tzip "$name.zip" "$name" > /dev/null
+          else
+            tar -czf "$name.tar.gz" "$name"
+          fi
+          echo "binary=dist/$name/$exe" >> "$GITHUB_OUTPUT"
+          ls -l "$name/$exe" "$name".*
+
+      # ARM Linux binaries run through QEMU on the x86_64 runner.
+      - if: startsWith(matrix.platform, 'linux-arm')
+        uses: docker/setup-qemu-action@v3
+      - name: Smoke test
+        run: |
+          binary="${{ steps.package.outputs.binary }}"
+          case "${{ matrix.platform }}" in
+            macos-x86_64)
+              # Runs on Apple silicon through Rosetta, when the runner has it.
+              if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+                echo "::warning::Rosetta is not available; skipping the x86_64 macOS smoke test"
+                exit 0
+              fi ;;
+          esac
+          packaging/smoke-test.sh "$binary" "$VERSION"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-${{ matrix.platform }}
+          # Only the archive: the staging directory's name has dots, too.
+          path: |
+            dist/nanocloud-*.tar.gz
+            dist/nanocloud-*.zip
+          if-no-files-found: error
+
+  docker:
+    name: Container image
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: archive-linux-*
+          path: dist
+          merge-multiple: true
+
+      # The Dockerfile expects <arch>/nanocloud for each image platform.
+      - name: Lay out the binaries
+        run: |
+          for pair in amd64:x86_64 arm64:arm64 armv7:armv7; do
+            arch=${pair%%:*}
+            platform=linux-${pair#*:}
+            mkdir -p "dist/docker/$arch"
+            tar -xzf "dist/nanocloud-$VERSION-$platform.tar.gz" -C "dist/docker/$arch" \
+              --strip-components=1 "nanocloud-$VERSION-$platform/nanocloud"
+          done
+          ls -lR dist/docker
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Image name
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      # The image must start and report healthy before anything is pushed.
+      - name: Smoke test (amd64)
+        uses: docker/build-push-action@v6
+        with:
+          context: dist/docker
+          file: packaging/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: nanocloud:smoke
+      - run: |
+          docker run -d --name smoke -p 18080:8080 nanocloud:smoke
+          for _ in $(seq 30); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' smoke)
+            [ "$status" = healthy ] && break
+            sleep 2
+          done
+          docker logs smoke
+          [ "$status" = healthy ] || { echo "::error::the container is $status"; exit 1; }
+          docker logs smoke 2>&1 | grep -q '/setup?token='
+          # Inside the image the updater must refuse (exit 5) and point at
+          # `docker compose pull` instead.
+          code=0
+          output=$(docker exec smoke /nanocloud update) || code=$?
+          [ "$code" -eq 5 ] && grep -q 'docker compose pull' <<<"$output"
+          docker rm -f smoke
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ steps.image.outputs.name }}
+          tags: |
+            type=raw,value=${{ env.VERSION }}
+            type=raw,value=latest,enable=${{ needs.version.outputs.prerelease == 'false' }}
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: dist/docker
+          file: packaging/Dockerfile
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  release:
+    name: Publish release
+    needs: [version, build, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: archive-*
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum nanocloud-* > SHA256SUMS
+          cat SHA256SUMS
+
+      # The notes are this version's section of CHANGELOG.md (`## [X.Y.Z]`
+      # or `## X.Y.Z`), or else the commits since the previous tag.
+      - name: Release notes
+        run: |
+          awk -v v="$VERSION" '
+            /^## / { if (found) exit; found = ($0 ~ "^## \\[?" v "\\]?([ ]|$)"); next }
+            found' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then
+            previous=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
+            range=${previous:+$previous..}$GITHUB_REF_NAME
+            git log "$range" --pretty='- %s (%h)' --no-merges > notes.md
+          fi
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION"
+          {
+            echo
+            echo "**Install:** \`curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/packaging/install.sh | sudo sh\`"
+            echo "**Update:** \`sudo nanocloud update\` · **Docker:** \`$image\`"
+          } >> notes.md
+          cat notes.md
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: NanoCloud ${{ env.VERSION }}
+          body_path: notes.md
+          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
+          make_latest: ${{ needs.version.outputs.prerelease == 'false' }}
+          files: |
+            dist/nanocloud-*
+            dist/SHA256SUMS

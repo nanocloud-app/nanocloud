@@ -254,17 +254,19 @@ fn download(releases: &Releases, url: &str, dest: &Path, name: &str) -> anyhow::
     Ok(())
 }
 
-/// Takes the pre-update backup of the database in `data_dir`, if there is one.
+/// Takes the pre-update backup of the database in `data_dir` or, when there
+/// is none, in the data directory of the systemd service (so that `sudo
+/// nanocloud update` finds it without `--data`).
 fn backup_database(data_dir: &Path, to: &Version) -> anyhow::Result<()> {
-    let db_file = config::db_file(data_dir);
-    if !db_file.is_file() {
+    let Some(data_dir) = database_dir(data_dir) else {
         println!(
             "No database at {}, so none was backed up. (Pass --data if it lives elsewhere; \
              NanoCloud also backs it up itself before upgrading it.)",
-            db_file.display()
+            config::db_file(data_dir).display()
         );
         return Ok(());
-    }
+    };
+    let data_dir = data_dir.as_path();
     let config = Config::load(data_dir, Overrides::default())?;
     let conn = open_existing_db(data_dir)?;
     let schema = migrate::current_version(&conn)?;
@@ -283,6 +285,43 @@ fn backup_database(data_dir: &Path, to: &Version) -> anyhow::Result<()> {
         path.file_name().unwrap_or_default().to_string_lossy()
     );
     Ok(())
+}
+
+/// The data directory holding the database: `data_dir`, or the systemd
+/// service's.
+fn database_dir(data_dir: &Path) -> Option<PathBuf> {
+    if config::db_file(data_dir).is_file() {
+        return Some(data_dir.to_owned());
+    }
+    let service_dir = service_data_dir()?;
+    config::db_file(&service_dir).is_file().then(|| {
+        println!(
+            "Data directory of the '{SERVICE}' service: {}",
+            service_dir.display()
+        );
+        service_dir
+    })
+}
+
+/// `NANOCLOUD_DATA` of the systemd service, when it is installed and sets one.
+fn service_data_dir() -> Option<PathBuf> {
+    if !Path::new("/run/systemd/system").exists() {
+        return None;
+    }
+    let output = Command::new("systemctl")
+        .args(["show", "--property=Environment", "--value", SERVICE])
+        .output()
+        .ok()?;
+    data_dir_from_environment(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// Finds `NANOCLOUD_DATA` in systemd's `KEY=value KEY=value` list.
+fn data_dir_from_environment(environment: &str) -> Option<PathBuf> {
+    environment
+        .split_whitespace()
+        .find_map(|pair| pair.strip_prefix("NANOCLOUD_DATA="))
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
 }
 
 // ------------------------------------------------------------ rollback
@@ -453,5 +492,20 @@ impl WorkDir {
 impl Drop for WorkDir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn data_dir_is_read_from_the_service_environment() {
+        assert_eq!(
+            data_dir_from_environment("NANOCLOUD_BIND=0.0.0.0 NANOCLOUD_DATA=/var/lib/nanocloud\n"),
+            Some(PathBuf::from("/var/lib/nanocloud"))
+        );
+        assert_eq!(data_dir_from_environment(""), None);
+        assert_eq!(data_dir_from_environment("NANOCLOUD_DATA="), None);
     }
 }

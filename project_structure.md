@@ -51,6 +51,7 @@ nanocloud/
 │   │   ├── user.rs               # user list
 │   │   ├── migrate.rs            # migrate --status | --dry-run
 │   │   ├── backup.rs             # backup <file>
+│   │   ├── health.rs             # `nanocloud health`: GET /healthz on loopback (Docker HEALTHCHECK)
 │   │   └── update.rs             # `nanocloud update`: guided flow, --check/--yes/--version/--rollback, exit codes
 │   │
 │   ├── db/
@@ -184,7 +185,7 @@ nanocloud/
 │   ├── admin.rs                  # admin-only routes, last-admin guard, accounts, settings, sessions, audit
 │   ├── me.rs                     # preferences (incl. restart), password change, own sessions
 │   ├── update.rs                 # /info/update states and cache; `nanocloud update` end to end on a binary copy
-│   ├── cli.rs                    # admin/user commands run as a process against a live server
+│   ├── cli.rs                    # admin/user/health commands run as a process against a live server
 │   ├── fs.rs                     # list, hidden items, bad paths, symlinks, ops, audit, permission matrix, search
 │   ├── uploads.rs
 │   ├── streaming.rs              # ranges, 304/If-Range, types and disposition, access, rate limit
@@ -192,18 +193,19 @@ nanocloud/
 │   └── fixtures/                 # schema snapshots per released version (added from v4.0.0 on)
 │
 ├── packaging/
-│   ├── Dockerfile                # FROM scratch, ENV NANOCLOUD_INSTALL=docker, VOLUME /data
-│   ├── docker-compose.yml
-│   ├── nanocloud.service         # systemd unit
-│   ├── install.sh                # bare-metal installer (download, verify, systemd setup)
+│   ├── Dockerfile                # FROM scratch + musl binary, user 10001, VOLUME /data, HEALTHCHECK
+│   ├── docker-compose.yml        # named volume, optional host storage mount
+│   ├── nanocloud.service         # hardened systemd unit (StateDirectory=/var/lib/nanocloud)
+│   ├── install.sh                # POSIX installer: download, SHA256SUMS, version check, systemd setup
+│   ├── smoke-test.sh             # CI check of a release binary: --version, serve, health, setup link
 │   └── Caddyfile.example         # HTTPS reverse proxy in 3 lines
 │
 ├── docs/                         # v4 docs (rewritten): QUICK_START, CONFIGURATION, API,
 │                                 #   ARCHITECTURE, SECURITY, UPGRADING_FROM_V3, HTTPS, CHANGELOG
 │   └── images/                   # README screenshots (not embedded in the binary)
 ├── .github/workflows/
-│   ├── ci.yml                    # fmt, clippy, test (linux/mac/windows), cargo-deny
-│   └── release.yml               # build matrix, SHA256SUMS, GitHub release, multi-arch image
+│   ├── ci.yml                    # fmt, clippy, test (linux/mac/windows), cargo-deny, packaging lint
+│   └── release.yml               # on tag v*: version check, 7-target build + smoke test, image, release
 │
 ├── legacy/                       # v3.4.0 PHP snapshot — reference only (§5)
 ├── requirements.md · stack.md · project_structure.md · plan.md

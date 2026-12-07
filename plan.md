@@ -25,7 +25,7 @@ Inputs: `requirements.md` (IDs like `UP-3`), `stack.md`, `project_structure.md`
 | M6 | Upload engine (chunked, resumable) | UP-1…12, NF-4/5/6 | 🟨 |
 | M7 | Admin console, preferences & audit | AD-1…6, PR-1…4, AU-10, SP-7/11 | 🟨 |
 | M8 | Update check & guided CLI updater | AD-7, OP-8/9 | 🟨 |
-| M9 | Packaging, cross-platform release & Pi validation | NF-1/2/4/9, NF-4 targets | ⬜ |
+| M9 | Packaging, cross-platform release & Pi validation | NF-1/2/4/9, NF-4 targets | 🟨 |
 | M10 | Documentation, hardening & v4.0.0 release | MG-7, all | ⬜ |
 | — | Post-4.0 backlog | SH-2/3, FM-8/9/10, ST-7/8, NF-11, OP-5 | ⏸ |
 
@@ -451,17 +451,60 @@ Notes (2026-12-07)
 
 ---
 
-## M9 — Packaging, cross-platform release & Pi validation ⬜
+## M9 — Packaging, cross-platform release & Pi validation 🟨
 **Goal:** one tag push produces every artifact. Performance targets are verified on real hardware.
 
 Tasks
-- [ ] `release.yml`: matrix (Linux arm64/x86_64/armv7/armv6 musl via cargo-zigbuild; macOS arm64/x86_64; Windows x86_64), archives, `SHA256SUMS`, GitHub release with changelog
-- [ ] `packaging/Dockerfile` (`scratch`, non-root, `VOLUME /data`, `NANOCLOUD_INSTALL=docker`, `HEALTHCHECK`), multi-arch push to GHCR
-- [ ] `docker-compose.yml`, `nanocloud.service`, `install.sh` (download + verify + systemd), `Caddyfile.example`
-- [ ] Smoke test of every artifact in CI (run `--version`, start, `/healthz`)
-- [ ] Pi 4 (and Pi Zero 2 / armv6 if available) validation: binary size, idle RSS, RSS under 3 concurrent uploads + 2 streams, upload/download throughput, Argon2 login latency (tune `auth/password.rs` parameters if a login exceeds ~0.5 s). Record the numbers here
+- [x] `release.yml`: matrix (Linux arm64/x86_64/armv7/armv6 musl via cargo-zigbuild; macOS arm64/x86_64; Windows x86_64), archives, `SHA256SUMS`, GitHub release with changelog
+- [x] `packaging/Dockerfile` (`scratch`, non-root, `VOLUME /data`, `NANOCLOUD_INSTALL=docker`, `HEALTHCHECK`), multi-arch push to GHCR
+- [x] `docker-compose.yml`, `nanocloud.service`, `install.sh` (download + verify + systemd), `Caddyfile.example`
+- [x] Smoke test of every artifact in CI (run `--version`, start, `/healthz`)
+- [ ] Pi 4 (and Pi Zero 2 / armv6 if available) validation: binary size, idle RSS, RSS under 3 concurrent uploads + 2 streams, upload/download throughput, Argon2 login latency (tune `auth/password.rs` parameters if a login exceeds ~0.5 s). Record the numbers here — measured on the x86_64 Linux host so far (see notes); the Pi is still open
 
 Exit criteria: `git tag v4.0.0-rc1` → all artifacts published. Targets from `stack.md` §4 met or deviations documented.
+
+Notes (2026-12-07)
+- **Verified locally:**
+  - `fmt`, `clippy --all-targets -D warnings`, 281 tests (173 unit + 108 integration; one more is debug-only), `cargo test --release` and `cargo deny check` pass. The JS static checks pass for all 33 modules.
+  - New `nanocloud health` command (for Docker's `HEALTHCHECK`; the image has no curl): finds the port the way `serve` does (`--port`, `NANOCLOUD_PORT`, `config.toml`), asks `GET /healthz` on loopback, exit 0 or 1. Integration test against a real `serve` process (fails before the start, then `ok (http://127.0.0.1:<port>)`).
+  - `packaging/smoke-test.sh` (the CI smoke test) on the glibc and the static musl release binaries: version, start on an empty data directory, `health`, setup link. A wrong expected version fails.
+  - `install.sh --no-service --prefix <tmp>` against a fake release server (`NANOCLOUD_RELEASES_URL`) with a real archive: newest release, `--version v…`, missing tag, unknown option (exit 2), unwritable prefix, service without root, wrong checksum (nothing changed), a binary reporting the wrong version (refused), piped `| sh -s --`. Under `dash`, with only `wget`, and with a BusyBox userland (`sh`, `wget`, `tar`, `awk`, `sha256sum`).
+  - `systemd-analyze verify` accepts the unit (with the path pointed at a real binary, as `--prefix` does).
+  - Docker (amd64, the musl binary built here): image 9.05 MB, user 10001, healthy within seconds; `/healthz` 200; `nanocloud update` inside exits 5 with the compose commands; `docker stop` exits 0 in 0.4 s; restart on the same volume works; a host directory owned by someone else fails with the clear "not writable … Docker" hint, and `--user` fixes it. `docker-compose.yml` (with a local-image override) comes up healthy.
+  - Both workflow files parse (PyYAML). The release workflow itself only runs on GitHub (on the tag push).
+- **Measured on this x86_64 Linux host** (release builds; data on tmpfs, so throughput is not disk speed):
+
+  | | musl (release artifact) | glibc (`cargo build`) |
+  |---|---|---|
+  | Binary | 9.05 MB | 8.9 MB |
+  | Idle RSS | 6.5 MB | 8.1 MB |
+  | Login (Argon2, m = 19 MiB, t = 2) | 28–31 ms; 4 at once: 32/32/62/62 ms | 25–30 ms |
+  | RSS after 9 logins | 7.0 MB | 8.6 MB (160 MB before the fix below) |
+  | 3 × 256 MiB uploads + 2 × 512 MiB streams | peak 12.1 MB (+5.0 MB), 575 MB/s per upload, 415 MB/s per stream | peak 16.2 MB (+7.6 MB) |
+  | 3 × 1 GiB uploads + 2 streams | — | peak 19.2 MB (+6.2 MB), ~970 MB/s per upload |
+
+  stack.md §4 targets (binary ≤ 15 MB, idle RSS ≤ 20 MB, growth < 10 MB for 1 GB) are met here. The Pi numbers (and whether Argon2 needs tuning there) are still open.
+- **Bugs found:**
+  - **glibc kept Argon2's memory.** After the first freed 19 MiB block, glibc raises its mmap threshold, so later hashes come from per-thread malloc arenas and are never returned: nine logins took the server from 8 MB to 160 MB. `main.rs` now sets `M_MMAP_THRESHOLD` (1 MiB) on glibc Linux, which turns the raising off (the crate's only `unsafe`, one `mallopt` call before any thread exists). musl (all Linux release builds) never had the problem.
+  - **The I/O error was printed twice** ("not writable: Permission denied …  hint: …: Permission denied …"): the `source` field of `DataDirError` was both in the message and in anyhow's chain. Renamed to `cause`.
+  - **Setup link in a container** pointed at the container's own IP. In Docker the banner now shows `localhost` and says to use the host's address and published port.
+- **Open:**
+  - The release workflow has not run (no push until the Linux-host testing is done). First run: `v4.0.0-rc.1`. Things only CI can show: cargo-zigbuild for the four musl targets (ring and SQLite through zig cc), QEMU smoke tests for ARM, Rosetta on the macOS runner, Git Bash on Windows, the buildx multi-arch push.
+  - Pi validation (table above on a Pi 4 / Zero; disk throughput; Argon2 latency on a Cortex-A53/A72).
+  - `install.sh` with the service (needs root and systemd): user creation, unit install, start, setup link from the journal. `nanocloud update`'s systemd restart offer and its new fallback to the service's data directory.
+  - The `ci.yml` packaging job (shellcheck is not installed here).
+- **Deviations:**
+  - **No busybox helper stage in the Dockerfile.** `WORKDIR /data` after `USER` creates the data directory owned by the server's user, so the image is only `scratch` plus the binary, and building it pulls nothing. SQLite's temporary files go to the working directory (`/data`), as the image has no `/tmp`.
+  - **The local musl build used the host's gcc** (`CC_…=gcc` with `-U_FORTIFY_SOURCE -DSQLITE_DISABLE_LFS`), because zig and musl-gcc are not installed and Docker Hub is blocked here. CI uses cargo-zigbuild, whose zig ships musl headers.
+  - **No `TZ` option in the compose file:** `scratch` has no time zone data, and logs are in UTC.
+- **Design decisions:**
+  - **Tag = version.** The workflow fails unless the tag minus `v` equals `Cargo.toml`'s version (the updater requires the new binary to report its release's version). A tag with `-` is a pre-release: no `latest` image tag, not marked latest on GitHub.
+  - **Nothing is published unless everything passed:** the release job needs every build (each smoke-tested) and the image, which must report healthy before the multi-arch push.
+  - **Archives** contain `nanocloud-<ver>-<platform>/` with the binary, LICENSE, README.md and, on Linux, `nanocloud.service`; install.sh installs the unit from the archive, so the unit always matches the binary.
+  - **Image tags:** `ghcr.io/<owner>/nanocloud:<version>` and `:latest` (stable releases only); platforms linux/amd64, linux/arm64, linux/arm/v7 from the same musl binaries as the archives.
+  - **Release notes:** the version's `## [X.Y.Z]` section of CHANGELOG.md, else the commits since the previous tag; install, update and image lines appended.
+  - **systemd unit:** user `nanocloud`, `StateDirectory=nanocloud` (`/var/lib/nanocloud`), strict sandboxing (`ProtectSystem=strict`, empty capability set, `MemoryDenyWriteExecute`, …); other storage needs `ReadWritePaths=` via `systemctl edit` (explained in the file).
+  - **`install.sh`** is POSIX sh (BusyBox works), needs curl or wget and sha256sum or shasum, verifies before installing, and swaps the binary by rename. Re-running it updates. `nanocloud update` backs up the service's database even when run without `--data`: it reads `NANOCLOUD_DATA` from the `nanocloud` unit.
 
 ---
 
@@ -503,3 +546,4 @@ Tasks
 - 2026-12-07 — M6 implemented: in-place writes into a preallocated part file, fsync before a chunk counts, no-owner public sessions resumable by ID only; browser checks and the Pi exit criterion stay open for the Linux-host test.
 - 2026-12-07 — M7 implemented: no-self-lockout rules plus last-admin guard, 403 for a wrong current password, server-synced preferences with a localStorage mirror that seeds new accounts, gated /admin and /account pages; the one-time reset link is deferred, and browser checks stay open for the Linux-host test.
 - 2026-12-07 — M8 implemented: update check cached server-side and asked only from the Info dialog; CLI updater verifies, test-runs and backs up before an atomic swap with `nanocloud.old` kept; restore instructions instead of a restore command; asset naming fixed for M9; the Pi exit criterion waits for M9's releases.
+- 2026-12-07 — M9 implemented: tag-driven release workflow with per-artifact smoke tests and a health-gated multi-arch image; scratch-only Dockerfile, hardened systemd unit, POSIX install.sh; `nanocloud health`; glibc allocator fix for Argon2's memory; host numbers recorded, Pi validation and the first real release run stay open.

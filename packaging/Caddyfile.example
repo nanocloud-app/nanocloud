@@ -1,0 +1,15 @@
+# HTTPS for NanoCloud with Caddy (https://caddyserver.com), which gets and
+# renews the certificate by itself. Replace the name with your own domain,
+# point it at this machine, and open ports 80 and 443:
+#
+#   sudo cp Caddyfile.example /etc/caddy/Caddyfile && sudo systemctl reload caddy
+#
+# NanoCloud trusts X-Forwarded-For/-Proto from a proxy on the same machine
+# by default, so client addresses and secure cookies work without further
+# settings. A proxy on another machine must be listed in `trusted_proxies`
+# in config.toml. Caddy has no upload size limit and streams request bodies,
+# so large uploads and video seeking work as they do without it.
+
+files.example.com {
+	reverse_proxy 127.0.0.1:8080
+}
