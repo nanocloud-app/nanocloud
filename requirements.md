@@ -2,7 +2,7 @@
 
 Status: **REVIEWED v3** — permission model, setup token, platforms, update policy, migrations, preferences decided
 Target release: **v4.0.0** (current PHP release: v3.4.0)
-Source: review of the PHP implementation (v3.4.0, commit `a6eff7f`) and `task.txt`.
+Source: review of the PHP implementation (v3.4.0, commit `a6eff7f`) and the original rewrite brief.
 
 Priority legend: **M** = Must (v1.0), **S** = Should (v1.x), **C** = Could (later / optional).
 
@@ -44,7 +44,7 @@ Priority legend: **M** = Must (v1.0), **S** = Should (v1.x), **C** = Could (late
 
 ---
 
-## 2. Non-functional requirements (from `task.txt`)
+## 2. Non-functional requirements (from the rewrite brief)
 
 | ID | Requirement | Pri |
 |---|---|---|

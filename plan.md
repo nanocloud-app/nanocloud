@@ -16,7 +16,7 @@ Inputs: `requirements.md` (IDs like `UP-3`), `stack.md`, `project_structure.md`
 | # | Milestone | Covers | Status |
 |---|---|---|---|
 | P | Planning: requirements, stack, structure, plan | — | ✅ |
-| M0 | Repository restructure & Rust scaffolding | NF-3 | 🟨 awaiting review (CI runs on first push) |
+| M0 | Repository restructure & Rust scaffolding | NF-3 | 🟨 awaiting review (macOS/Windows CI deferred, see notes) |
 | M1 | Core server, config, database & migrator | NF-7/8/10, OP-1/3/4/6/7, MG-1…6 | 🟨 awaiting review |
 | M2 | Embedded frontend & cache busting | NF-3, UI-5/6 | ⬜ |
 | M3 | Authentication, setup & sessions | AU-1…9/11, SP-2/6, OP-2 | ⬜ |
@@ -58,7 +58,7 @@ Notes (2026-12-07)
 - Verified locally (Linux x86_64, Rust 1.97.1): `fmt`, `clippy -D warnings`, `cargo test` (2 tests), `cargo deny check` all pass.
 - `nanocloud serve` binds, prints the banner, answers `/healthz` → `200 ok`, and exits cleanly on SIGTERM.
 - `git log --follow legacy/src/Services/UploadService.php` shows the full v3 history.
-- **Open:** macOS and Windows builds are checked by CI on the first push of `v4_development`.
+- **Open:** macOS and Windows builds are checked by CI on the first push. **Nothing is pushed until the functionality has been fully tested on the Linux dev host** (user decision, 2026-12-07).
 - Dependencies are kept minimal and added per milestone (M0: axum, tokio, tower-http, clap, anyhow, thiserror, tracing).
 - Placeholder modules hold only doc comments naming their milestone, so the module map is visible from day one.
 
@@ -76,7 +76,7 @@ Tasks
 - [x] `db/settings.rs` typed settings with defaults
 - [x] `error.rs` (`AppError` → JSON error), `tracing` setup, request trace layer, body-limit default. Timeouts: see notes
 - [x] Graceful shutdown (SIGINT/SIGTERM/Ctrl-C): drain, WAL checkpoint
-- [x] Startup banner (as in `task.txt`), `GET /healthz`
+- [x] Startup banner (as in the original rewrite brief), `GET /healthz`
 - [x] CLI: `migrate --status | --dry-run`, `backup <file>`
 - [x] `jobs.rs` janitor skeleton (periodic tick; first job: `PRAGMA optimize` every 6 h)
 
