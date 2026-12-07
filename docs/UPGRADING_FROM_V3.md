@@ -14,9 +14,8 @@ it do everything. v4 asks for a login, unless you allow public access (see
 - **Your files:** v3 kept them in its `storage/` folder, or in the folder
   set as `$STORAGE_ROOT` in `config/local.php`. v4 is pointed at that same
   folder.
-- **Your settings:** `nanocloud import-v3-config` carries them over from
-  `config/local.php`. Or you set them by hand, using the
-  [table below](#the-v3-settings-in-v4).
+- **Your settings** are copied by hand. There are only a few, and the
+  [table below](#the-v3-settings-in-v4) says where each one goes.
 - **Unfinished uploads** from v3 cannot be resumed in v4. Let them finish
   first, or start them again afterwards.
 - **v3 is not touched.** The upgrade only reads from the v3 folder, so you
@@ -40,46 +39,34 @@ the administrator account.
 
 ## 2. Carry the settings over
 
-Look first; this changes nothing:
+Open v3's settings file, `config/local.php` in the v3 folder (for
+example `/var/www/nanocloud/config/local.php`). Every line that sets a
+`$NAME` there overrides a v3 default. If the file does not exist, v3 ran
+with its defaults, and only the storage folder (below) needs setting.
 
-```sh
-sudo nanocloud --data /var/lib/nanocloud import-v3-config \
-    /var/www/nanocloud/config/local.php --dry-run
+**The storage folder** goes into v4's `config.toml`
+(`/var/lib/nanocloud/config.toml` with the installer). If `local.php`
+sets `$STORAGE_ROOT`, use that folder:
+
+```php
+$STORAGE_ROOT = '/mnt/usb/nanocloud';
 ```
 
-(Use the path of your v3 folder.) The command reads the file; it does not
-run it. It shows what becomes of each line:
-
-```
-/var/www/nanocloud/config/local.php:
-  line 18: $STORAGE_ROOT = '/mnt/usb/nanocloud';
-    → config.toml: storage_dir = "/mnt/usb/nanocloud"
-  line 23: $DOWNLOAD_RATE_LIMIT_MB = 10;
-    → each download at most 10 MB/s
-  line 35: $FILE_PERMISSIONS = 0664;
-    – v4 creates files and folders with the default permissions of the user it runs as (its umask)
+```toml
+storage_dir = "/mnt/usb/nanocloud"
 ```
 
-`→` is imported, `–` is not needed in v4, and `!` could not be read (a
-line that computes its value, for example). Carry a `!` line over by
-hand.
-
-If it looks right, run it again without `--dry-run`:
-
-```sh
-sudo nanocloud --data /var/lib/nanocloud import-v3-config \
-    /var/www/nanocloud/config/local.php
-```
-
-If `local.php` does not set `$STORAGE_ROOT`, the files are in v3's own
-`storage/` folder. The command then prints the line to add to
-`config.toml`:
+Without `$STORAGE_ROOT`, the files are in v3's own `storage/` folder:
 
 ```toml
 storage_dir = "/var/www/nanocloud/storage"
 ```
 
-No `local.php` at all? Then v3 ran with its defaults: add just that line.
+**Everything else** is set in the browser: log in as the administrator
+and open ☰ → Admin → **Access & settings**. Use the
+[table below](#the-v3-settings-in-v4) for each line of `local.php`. Most
+lines need nothing at all in v4. For example, `$DOWNLOAD_RATE_LIMIT_MB = 10;`
+becomes 10 in "Each download (MB/s)".
 
 ## 3. Let v4 write to the files
 
@@ -135,10 +122,8 @@ move and delete. In v4 you choose:
   visitors may". To keep v3's behaviour on a trusted home network, turn
   public access on and tick everything.
 
-`import-v3-config` turns read-only mode on if v3 had `$READ_ONLY = true`.
-For each operation v3 had switched off (`$UPLOAD_ENABLED = false`, ...),
-it removes the permission from the public permissions and from the
-default for new accounts.
+If v3 had an operation switched off (`$UPLOAD_ENABLED = false`, ...),
+leave it unticked under "Public visitors may" and "New users may".
 
 ## 6. Retire v3
 
@@ -161,13 +146,15 @@ Once v4 works:
 
 ## The v3 settings in v4
 
+The names in quotes are fields under ☰ → Admin → Access & settings.
+
 | v3 (`config/local.php`) | v4 |
 |---|---|
-| `$STORAGE_ROOT` | `storage_dir` in `config.toml` |
-| `$DOWNLOAD_RATE_LIMIT_MB` | Admin → Access & settings → "Each download" (v3 limited each download separately). v4 can also limit all downloads together. |
-| `$CHUNK_STALE_HOURS` | Admin → Access & settings → "Remove unfinished uploads after" (1 to 720 hours; v4's default is 24, v3's was 2) |
-| `$READ_ONLY` | Admin → Access & settings → read-only. Administrators can still make changes. |
-| `$UPLOAD_ENABLED`, `$DELETE_ENABLED`, `$RENAME_ENABLED`, `$MOVE_ENABLED` | Permissions per account, and for public visitors. |
+| `$STORAGE_ROOT` | `storage_dir` in `config.toml` (see [step 2](#2-carry-the-settings-over)). |
+| `$DOWNLOAD_RATE_LIMIT_MB` | "Each download (MB/s)": the same number (v3 limited each download separately). v4 can also limit all downloads together. |
+| `$CHUNK_STALE_HOURS` | "Remove unfinished uploads after (hours)": 1 to 720. v4's default is 24, v3's was 2. |
+| `$READ_ONLY = true` | Tick "Read-only". Administrators can still make changes. |
+| `$UPLOAD_ENABLED`, `$DELETE_ENABLED`, `$RENAME_ENABLED`, `$MOVE_ENABLED` | Permissions per account, and for public visitors (see [step 5](#5-decide-who-may-do-what)). |
 | `$DIR_PERMISSIONS`, `$FILE_PERMISSIONS` | Not needed: new files get the default permissions of the user NanoCloud runs as. Set `UMask=` in the systemd unit to change them (the service uses `0027`). |
 | `$FILE_OWNER`, `$FILE_GROUP` | Not needed: files belong to the user NanoCloud runs as. |
 | `$CHUNK_TEMP_DIR` | Not needed: unfinished uploads are kept in `.nanocloud/` inside the storage folder, on the same disk, so finishing an upload never copies the file. |

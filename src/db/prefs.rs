@@ -1,6 +1,6 @@
 //! Per-user display preferences (theme, view mode, sort order, hidden
 //! items), so the interface looks the same on every device a user logs in
-//! from (PR-1).
+//! from.
 //!
 //! Stored as one JSON object per user in `user_prefs`. Only preferences the
 //! user has chosen are stored; the rest take the frontend's defaults.

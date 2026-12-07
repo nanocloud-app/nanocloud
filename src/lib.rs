@@ -37,7 +37,6 @@ pub mod perms;
 pub mod stream;
 pub mod update;
 pub mod upload;
-pub mod v3_config;
 
 /// Builds the complete HTTP application.
 ///

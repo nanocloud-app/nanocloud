@@ -456,7 +456,7 @@ Notes (2026-12-07)
 
 Tasks
 - [x] `release.yml`: matrix (Linux arm64/x86_64/armv7/armv6 musl via cargo-zigbuild; macOS arm64/x86_64; Windows x86_64), archives, `SHA256SUMS`, GitHub release with changelog
-- [x] `packaging/Dockerfile` (`scratch`, non-root, `VOLUME /data`, `NANOCLOUD_INSTALL=docker`, `HEALTHCHECK`), multi-arch push to GHCR
+- [x] `packaging/Dockerfile` (`scratch`, non-root, `VOLUME /data`, `NANOCLOUD_INSTALL=docker`, `HEALTHCHECK`), multi-arch push to GHCR — **changed:** the image goes to Docker Hub (`souvikranju/nanocloud`), built and pushed by hand; the release workflow does nothing for Docker
 - [x] `docker-compose.yml`, `nanocloud.service`, `install.sh` (download + verify + systemd), `Caddyfile.example`
 - [x] Smoke test of every artifact in CI (run `--version`, start, `/healthz`)
 - [ ] Pi 4 (and Pi Zero 2 / armv6 if available) validation: binary size, idle RSS, RSS under 3 concurrent uploads + 2 streams, upload/download throughput, Argon2 login latency (tune `auth/password.rs` parameters if a login exceeds ~0.5 s). Record the numbers here — measured on the x86_64 Linux host so far (see notes); the Pi is still open
@@ -513,7 +513,7 @@ Notes (2026-12-07)
 
 Tasks
 - [x] Docs: README (v4), QUICK_START (binary, Docker, systemd), CONFIGURATION, API, ARCHITECTURE, SECURITY, HTTPS (Caddy/nginx), UPGRADING_FROM_V3 (point `storage_dir` at the old `storage/`, config mapping), TROUBLESHOOTING, CHANGELOG
-- [x] Optional `nanocloud import-v3-config <local.php>` (MG-7)
+- [x] ~~Optional `nanocloud import-v3-config <local.php>` (MG-7)~~ — **removed** (owner's decision): moving from v3 is manual, described in `docs/UPGRADING_FROM_V3.md`. The v3 bookmark redirects stay.
 - [x] Security review pass (auth, path resolver, upload, headers); `cargo audit`/`deny` clean
 - [x] Slow-client protection: header-read and idle-connection timeouts (deferred from M1; a global request timeout would break long transfers)
 - [ ] Full regression run on Pi + desktop browsers + mobile (iOS Safari, Android Chrome)
@@ -574,3 +574,4 @@ Notes (2026-12-07)
 - 2026-12-07 — M8 implemented: update check cached server-side and asked only from the Info dialog; CLI updater verifies, test-runs and backs up before an atomic swap with `nanocloud.old` kept; restore instructions instead of a restore command; asset naming fixed for M9; the Pi exit criterion waits for M9's releases.
 - 2026-12-07 — M9 implemented: tag-driven release workflow with per-artifact smoke tests and a health-gated multi-arch image; scratch-only Dockerfile, hardened systemd unit, POSIX install.sh; `nanocloud health`; glibc allocator fix for Argon2's memory; host numbers recorded, Pi validation and the first real release run stay open.
 - 2026-12-07 — M10 implemented up to the release: hyper accept loop with header and idle timeouts, `import-v3-config`, v3 download-link redirects, security review (private-folder alias fixed), all v4 docs, README and CHANGELOG; the device regression run, merge and tag stay open.
+- 2026-12-07 — Cleanup: requirements.md and stack.md removed, no file refers to plan.md any more; `import-v3-config` dropped for a manual upgrade guide; the release workflow's Docker job removed (Docker Hub, manual build).

@@ -51,7 +51,7 @@ With Docker:
 
 ```sh
 docker run -d --name nanocloud -p 8080:8080 -v nanocloud-data:/data \
-    ghcr.io/souvikranju/nanocloud:latest
+    souvikranju/nanocloud:latest
 docker logs nanocloud       # shows the setup link
 ```
 
@@ -85,10 +85,9 @@ and read [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Coming from v3?
 
-Version 4 is a rewrite in Rust. It serves the same folder, and
-`nanocloud import-v3-config` carries the settings over. See
-[docs/UPGRADING_FROM_V3.md](docs/UPGRADING_FROM_V3.md). The v3 code is kept
-in [`legacy/`](legacy/README.md) for reference.
+Version 4 is a rewrite in Rust. It serves the same folder, and the few
+v3 settings are copied by hand. See
+[docs/UPGRADING_FROM_V3.md](docs/UPGRADING_FROM_V3.md).
 
 ## Building from source
 
