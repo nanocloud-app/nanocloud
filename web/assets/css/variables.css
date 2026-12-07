@@ -1,0 +1,349 @@
+/* =====================================================
+   DESIGN SYSTEM — CSS VARIABLES
+   =====================================================
+   Structure
+   ─────────────────────────────────────────────────────
+   SECTION 1 · PALETTE
+     Raw color hex values and theme-agnostic tokens
+     (typography, spacing, radius, shadows, z-index).
+     These rarely need changing.
+
+   SECTION 2 · LIGHT THEME  (:root, [data-theme="light"])
+     Semantic tokens that resolve to palette values.
+     This is the single place to customise the light theme.
+
+   SECTION 3 · DARK THEME   ([data-theme="dark"])
+     Overrides only the semantic tokens that differ in
+     dark mode. This is the single place to customise
+     the dark theme.
+
+   Adding a new theme
+   ─────────────────────────────────────────────────────
+   1. Add a [data-theme="your-theme"] block below.
+   2. Override whichever semantic tokens you need.
+   3. Register the theme name in ui/theme.js (VALID_THEMES).
+   ===================================================== */
+
+
+/* =====================================================
+   SECTION 1 · PALETTE & THEME-AGNOSTIC TOKENS
+   ===================================================== */
+:root {
+
+  /* ── Primary (Blue) ── */
+  --primary-50:  #e3f2fd;
+  --primary-100: #bbdefb;
+  --primary-200: #90caf9;
+  --primary-300: #64b5f6;
+  --primary-400: #42a5f5;
+  --primary-500: #2196f3;
+  --primary-600: #1e88e5;
+  --primary-700: #1976d2;
+  --primary-800: #1565c0;  /* 5.15:1 on white — AA-safe interactive text  */
+  --primary-900: #0d47a1;  /* 7.56:1 on white — AA-safe hover / emphasis   */
+
+  /* ── Secondary (Purple) ── */
+  --secondary-400: #ab47bc;
+  --secondary-500: #9c27b0;
+  --secondary-600: #8e24aa;
+  --secondary-700: #7b1fa2;
+
+  /* ── Success (Green) ── */
+  --success-50:  #e8f5e8;
+  --success-100: #c8e6c9;
+  --success-200: #a5d6a7;
+  --success-400: #66bb6a;
+  --success-500: #4caf50;
+  --success-600: #43a047;
+  --success-700: #388e3c;
+  --success-800: #1b5e20;  /* 6.25:1 on success-50 — AA-safe status text   */
+
+  /* ── Warning (Orange) ── */
+  --warning-50:  #fff3e0;
+  --warning-100: #ffe0b2;
+  --warning-200: #ffcc80;
+  --warning-400: #ffa726;
+  --warning-500: #ff9800;
+  --warning-600: #fb8c00;
+  --warning-700: #f57c00;
+  --warning-800: #92400e;  /* 5.81:1 on warning-50 — dark amber, AA-safe   */
+
+  /* ── Error (Red) ── */
+  --error-50:  #ffebee;
+  --error-100: #ffcdd2;
+  --error-200: #ef9a9a;
+  --error-400: #ef5350;
+  --error-500: #f44336;
+  --error-600: #e53935;
+  --error-700: #d32f2f;
+  --error-800: #b71c1c;  /* 5.43:1 on error-50 — AA-safe status text       */
+
+  /* ── Neutral (Gray) ── */
+  --gray-50:  #fafafa;
+  --gray-100: #f5f5f5;
+  --gray-200: #eeeeee;
+  --gray-300: #e0e0e0;
+  --gray-400: #bdbdbd;
+  --gray-500: #9e9e9e;
+  --gray-600: #757575;
+  --gray-700: #616161;
+  --gray-800: #424242;
+  --gray-900: #212121;
+
+  /* ── Gradients (palette-level, used in icons / header) ── */
+  --gradient-primary:     linear-gradient(135deg, var(--primary-500),   var(--primary-700));
+  --gradient-primary-alt: linear-gradient(135deg, var(--primary-600),   var(--primary-700));
+  --gradient-success:     linear-gradient(135deg, var(--success-400),   var(--success-600));
+  --gradient-warning:     linear-gradient(135deg, var(--warning-400),   var(--warning-600));
+  --gradient-error:       linear-gradient(135deg, var(--error-400),     var(--error-600));
+  --gradient-secondary:   linear-gradient(135deg, var(--secondary-400), var(--secondary-600));
+  --gradient-gray:        linear-gradient(135deg, var(--gray-400),      var(--gray-600));
+
+  /* ── Typography ── */
+  --font-family-primary: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto',
+                          'Helvetica Neue', Arial, sans-serif;
+  --font-family-mono:    'SF Mono', 'Monaco', 'Consolas', 'Liberation Mono',
+                          'Courier New', monospace;
+
+  --font-size-xs:   0.75rem;
+  --font-size-sm:   0.875rem;
+  --font-size-base: 1rem;
+  --font-size-lg:   1.125rem;
+  --font-size-xl:   1.25rem;
+  --font-size-2xl:  1.5rem;
+  --font-size-3xl:  1.875rem;
+
+  --font-weight-normal:   400;
+  --font-weight-medium:   500;
+  --font-weight-semibold: 600;
+  --font-weight-bold:     700;
+
+  --line-height-tight:   1.25;
+  --line-height-normal:  1.5;
+  --line-height-relaxed: 1.75;
+
+  /* ── Spacing ── */
+  --space-1:  0.25rem;
+  --space-2:  0.5rem;
+  --space-3:  0.75rem;
+  --space-4:  1rem;
+  --space-5:  1.25rem;
+  --space-6:  1.5rem;
+  --space-8:  2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-20: 5rem;
+
+  /* ── Border Radius ── */
+  --radius-sm:   0.25rem;
+  --radius-md:   0.375rem;
+  --radius-lg:   0.5rem;
+  --radius-xl:   0.75rem;
+  --radius-2xl:  1rem;
+  --radius-full: 9999px;
+
+  /* ── Transitions ── */
+  --transition-fast:   150ms ease-in-out;
+  --transition-normal: 250ms ease-in-out;
+  --transition-slow:   350ms ease-in-out;
+
+  /* ── Z-index scale ── */
+  --z-dropdown:       1000;
+  --z-sticky:         1020;
+  --z-fixed:          1030;
+  --z-modal-backdrop: 1040;
+  --z-modal:          1050;
+  --z-popover:        1060;
+  --z-tooltip:        1070;
+  --z-toast:          1080;
+}
+
+
+/* =====================================================
+   SECTION 2 · LIGHT THEME  (default)
+   ─────────────────────────────────────────────────────
+   Edit the values here to customise the light theme.
+   All components reference these semantic tokens —
+   never raw palette values — so changes here propagate
+   everywhere automatically.
+   ===================================================== */
+:root,
+[data-theme="light"] {
+
+  /* ── Page & surface backgrounds ──────────────────────
+     Five perceptibly distinct steps so elevation reads
+     clearly: body → secondary (controls bar) → tertiary
+     (hover states) → primary/elevated (cards, modals).
+  ─────────────────────────────────────────────────── */
+  --color-bg-body:      var(--gray-50);    /* #fafafa — page canvas      */
+  --color-bg-primary:   #ffffff;           /* primary surface (cards…)   */
+  --color-bg-secondary: var(--gray-100);   /* #f5f5f5 — controls bar     */
+  --color-bg-tertiary:  var(--gray-200);   /* #eeeeee — hover states     */
+  --color-bg-elevated:  #ffffff;           /* modals, dropdowns, toasts  */
+  --color-bg-overlay:   rgba(0, 0, 0, 0.5); /* modal backdrop            */
+
+  /* ── Text ──────────────────────────────────────────
+     All three active text levels pass WCAG AA on white.
+     Disabled is intentionally below AA (inactive UI).
+  ─────────────────────────────────────────────────── */
+  --color-text-primary:   var(--gray-900); /* #212121 — ~16:1  ✓ AAA    */
+  --color-text-secondary: var(--gray-700); /* #616161 — ~5.4:1 ✓ AA     */
+  --color-text-tertiary:  #6b6b6b;         /* custom  — ~4.7:1 ✓ AA     */
+  --color-text-disabled:  var(--gray-400); /* #bdbdbd — intentionally low */
+  --color-text-inverse:   #ffffff;         /* text on dark/primary bg    */
+
+  /* ── Borders ── */
+  --color-border-primary:   var(--gray-300); /* prominent borders        */
+  --color-border-secondary: var(--gray-200); /* standard dividers        */
+  --color-border-subtle:    var(--gray-100); /* very faint separators    */
+  --color-border-focus:     var(--primary-800); /* #1565c0 — matches interactive */
+
+  /* ── Interactive / brand ──────────────────────────────
+     primary-800 (#1565c0) achieves 5.15:1 on white — AA.
+     Hover darkens to primary-900 (#0d47a1) at 7.56:1.
+  ─────────────────────────────────────────────────── */
+  --color-interactive:          var(--primary-800); /* #1565c0 — 5.15:1 ✓ */
+  --color-interactive-hover:    var(--primary-900); /* #0d47a1 — 7.56:1 ✓ */
+  --color-interactive-disabled: var(--gray-400);
+
+  /* ── Accent backgrounds (hover states, active states, focus rings) ── */
+  --color-accent-subtle:  var(--primary-50);          /* very subtle accent bg   */
+  --color-accent-muted:   var(--primary-100);         /* muted accent bg         */
+  --color-focus-ring:     rgba(21, 101, 192, 0.25);   /* matches primary-800     */
+
+  /* ── Status text colours ──────────────────────────────
+     All pass WCAG AA on their respective status backgrounds.
+  ─────────────────────────────────────────────────── */
+  --color-success-text:   var(--success-800); /* #1b5e20 — 6.25:1 on success-50 ✓ */
+  --color-warning-text:   var(--warning-800); /* #92400e — 5.81:1 on warning-50 ✓ */
+  --color-error-text:     var(--error-800);   /* #b71c1c — 5.43:1 on error-50   ✓ */
+  --color-info-text:      var(--primary-800); /* #1565c0 — 4.56:1 on primary-50 ✓ */
+
+  /* ── Status: success ── */
+  --color-success:        var(--success-500);
+  --color-success-bg:     var(--success-50);
+  --color-success-border: var(--success-200);
+
+  /* ── Status: warning ── */
+  --color-warning:        var(--warning-500);
+  --color-warning-bg:     var(--warning-50);
+  --color-warning-border: var(--warning-200);
+
+  /* ── Status: error ── */
+  --color-error:        var(--error-500);
+  --color-error-bg:     var(--error-50);
+  --color-error-border: var(--error-200);
+
+  /* ── Status: info ── */
+  --color-info:        var(--primary-500);
+  --color-info-bg:     var(--primary-50);
+  --color-info-border: var(--primary-200);
+
+  /* ── Shadows ──────────────────────────────────────────
+     Richer multi-layer shadows give cards and modals
+     genuine depth on the white/near-white surfaces.
+     --shadow-2xl includes a 1px border ring so modals
+     visually separate from white page backgrounds.
+  ─────────────────────────────────────────────────── */
+  --shadow-sm:  0 1px 3px rgba(0, 0, 0, 0.08),
+                0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-md:  0 4px 8px rgba(0, 0, 0, 0.12),
+                0 2px 4px rgba(0, 0, 0, 0.06);
+  --shadow-lg:  0 10px 20px rgba(0, 0, 0, 0.12),
+                0 4px 8px  rgba(0, 0, 0, 0.06);
+  --shadow-xl:  0 20px 30px rgba(0, 0, 0, 0.14),
+                0 8px 16px  rgba(0, 0, 0, 0.06);
+  --shadow-2xl: 0 0 0 1px rgba(0, 0, 0, 0.05),
+                0 25px 50px rgba(0, 0, 0, 0.20);
+}
+
+
+/* =====================================================
+   SECTION 3 · DARK THEME
+   ─────────────────────────────────────────────────────
+   Edit the values here to customise the dark theme.
+   Only semantic tokens that differ from the light theme
+   need to be listed — everything else is inherited.
+   ===================================================== */
+[data-theme="dark"] {
+
+  /* ── Page & surface backgrounds ──────────────────────
+     Blue-tinted dark palette: each step is perceptibly
+     distinct so elevation hierarchy reads clearly on
+     real screens. Inspired by GitHub Dark — the gold
+     standard for open-source tooling.
+  ─────────────────────────────────────────────────── */
+  --color-bg-body:      #0d1117;  /* deepest — page canvas              */
+  --color-bg-primary:   #161b22;  /* primary surface (cards, main)      */
+  --color-bg-secondary: #1c2128;  /* control bars, modal headers/footers*/
+  --color-bg-tertiary:  #21262d;  /* hover states, nested surfaces      */
+  --color-bg-elevated:  #22272e;  /* modals, dropdowns, toasts (float)  */
+  --color-bg-overlay:   rgba(1, 4, 9, 0.75); /* modal backdrop          */
+
+  /* ── Text ── */
+  --color-text-primary:   #e6edf3; /* headings, body copy               */
+  --color-text-secondary: #8b949e; /* supporting text                   */
+  --color-text-tertiary:  #6e7681; /* placeholders, meta                */
+  --color-text-disabled:  #484f58; /* disabled states                   */
+  --color-text-inverse:   #0d1117; /* text on light/inverted bg         */
+
+  /* ── Borders ── */
+  --color-border-primary:   #30363d; /* prominent borders               */
+  --color-border-secondary: #21262d; /* standard dividers               */
+  --color-border-subtle:    #161b22; /* very faint separators           */
+  --color-border-focus:     #388bfd; /* focus rings — bright blue       */
+
+  /* ── Interactive / brand ──────────────────────────────
+     Brighter blue for dark surfaces: interactive elements
+     pop without being neon. Hover goes lighter (not
+     darker) — correct affordance on dark backgrounds.
+  ─────────────────────────────────────────────────── */
+  --color-interactive:          #58a6ff;
+  --color-interactive-hover:    #79c0ff;
+  --color-interactive-disabled: #484f58;
+
+  /* ── Accent backgrounds ── */
+  --color-accent-subtle:  rgba(56, 139, 253, 0.15); /* replaces --primary-50  */
+  --color-accent-muted:   rgba(56, 139, 253, 0.25); /* replaces --primary-100 */
+  --color-focus-ring:     rgba(56, 139, 253, 0.30); /* input focus shadow     */
+
+  /* ── Status text colours ── */
+  --color-success-text:   #3fb950;
+  --color-warning-text:   #d29922;
+  --color-error-text:     #f85149;
+  --color-info-text:      #58a6ff;
+
+  /* ── Status: success ── */
+  --color-success:        #3fb950;
+  --color-success-bg:     rgba(63, 185, 80, 0.15);
+  --color-success-border: rgba(63, 185, 80, 0.40);
+
+  /* ── Status: warning ── */
+  --color-warning:        #d29922;
+  --color-warning-bg:     rgba(210, 153, 34, 0.15);
+  --color-warning-border: rgba(210, 153, 34, 0.40);
+
+  /* ── Status: error ── */
+  --color-error:          #f85149;
+  --color-error-bg:       rgba(248, 81, 73, 0.15);
+  --color-error-border:   rgba(248, 81, 73, 0.40);
+
+  /* ── Status: info ── */
+  --color-info:           #58a6ff;
+  --color-info-bg:        rgba(56, 139, 253, 0.15);
+  --color-info-border:    rgba(56, 139, 253, 0.40);
+
+  /* ── Shadows ──────────────────────────────────────────
+     Blue-black tinted shadows give depth without the
+     flat look of pure-black shadows on dark surfaces.
+  ─────────────────────────────────────────────────── */
+  --shadow-sm:  0 1px 3px rgba(1, 4, 9, 0.50);
+  --shadow-md:  0 4px 8px rgba(1, 4, 9, 0.55),
+                0 2px 4px rgba(1, 4, 9, 0.40);
+  --shadow-lg:  0 8px 24px rgba(1, 4, 9, 0.60),
+                0 4px 8px rgba(1, 4, 9, 0.45);
+  --shadow-xl:  0 16px 32px rgba(1, 4, 9, 0.65),
+                0 8px 16px rgba(1, 4, 9, 0.50);
+  --shadow-2xl: 0 24px 48px rgba(1, 4, 9, 0.75);
+}
