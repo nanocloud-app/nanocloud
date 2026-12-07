@@ -59,6 +59,8 @@ getrandom = "0.4"
 # Filesystem: directory walking (search), disk usage and preallocation
 walkdir = "2"
 fs4 = "1"
+# Optional per-chunk upload checksums (hardware-accelerated CRC32C)
+crc32c = "0.6"
 
 # Atomic no-overwrite rename (renameat2 / renamex_np). See fs::platform.
 [target.'cfg(unix)'.dependencies]

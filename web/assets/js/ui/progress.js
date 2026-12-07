@@ -87,17 +87,33 @@ export function clearAll() {
 }
 
 /**
+ * Show the progress of all uploads together in the panel's title.
+ * @param {number|null} pct - 0 to 100, or null for the plain title
+ */
+export function setOverallProgress(pct) {
+  const title = uploadSection?.querySelector('.upload-title');
+  if (!title) return;
+  title.textContent = pct === null
+    ? 'Uploading Files'
+    : `Uploading Files \u2014 ${Math.floor(Math.max(0, Math.min(100, pct)))}%`;
+}
+
+/**
  * Create and return a modern progress item UI controller
  * @param {string} originalName - Original filename
  * @param {string} sanitizedName - Sanitized filename
- * @returns {{setProgress:(pct:number)=>void, markComplete:()=>void, markError:()=>void, setErrorMessage:(msg:string)=>void, element:HTMLElement}}
+ * @param {{onPause?:()=>void, onResume?:()=>void, onCancel?:()=>void}} [controls]
+ *   When given, the item gets Pause/Resume and Cancel buttons.
+ * @returns {{setProgress:(pct:number)=>void, markComplete:()=>void, markError:()=>void,
+ *   markCancelled:()=>void, setErrorMessage:(msg:string)=>void, element:HTMLElement}}
  */
-export function createItem(originalName, sanitizedName) {
+export function createItem(originalName, sanitizedName, controls) {
   if (!uploadProgressList) {
     return {
       setProgress: () => {},
       markComplete: () => {},
       markError: () => {},
+      markCancelled: () => {},
       setErrorMessage: () => {},
       element: null
     };
@@ -126,6 +142,23 @@ export function createItem(originalName, sanitizedName) {
 
   fileInfoEl.appendChild(nameEl);
   fileInfoEl.appendChild(statusEl);
+
+  // Pause/Resume and Cancel buttons
+  let paused = false;
+  let lastPct = 0;
+  const actionsEl = document.createElement('div');
+  actionsEl.className = 'upload-actions';
+  if (controls) {
+    const pauseBtn = actionButton('Pause', () => {
+      paused = !paused;
+      pauseBtn.textContent = paused ? 'Resume' : 'Pause';
+      statusEl.textContent = paused ? 'Paused' : `${Math.round(lastPct)}%`;
+      (paused ? controls.onPause : controls.onResume)?.();
+    });
+    const cancelBtn = actionButton('Cancel', () => controls.onCancel?.());
+    actionsEl.append(pauseBtn, cancelBtn);
+    fileInfoEl.appendChild(actionsEl);
+  }
 
   // Create progress bar
   const progressWrapEl = document.createElement('div');
@@ -160,15 +193,17 @@ export function createItem(originalName, sanitizedName) {
   return {
     setProgress(pct) {
       const percentage = Math.max(0, Math.min(100, pct || 0));
+      lastPct = percentage;
       progressBarEl.style.width = percentage + '%';
       
       // Update status text
-      if (percentage < 100) {
+      if (percentage < 100 && !paused) {
         statusEl.textContent = `${Math.round(percentage)}%`;
       }
     },
 
     markComplete() {
+      actionsEl.remove();
       progressBarEl.style.width = '100%';
       progressBarEl.classList.add('complete');
       statusEl.className = 'upload-status complete';
@@ -182,7 +217,15 @@ export function createItem(originalName, sanitizedName) {
       }, 1000);
     },
 
+    markCancelled() {
+      actionsEl.remove();
+      statusEl.className = 'upload-status error';
+      statusEl.textContent = 'Cancelled';
+      itemEl.classList.add('error');
+    },
+
     markError() {
+      actionsEl.remove();
       progressBarEl.classList.add('error');
       statusEl.className = 'upload-status error';
       statusEl.textContent = 'Failed';
@@ -208,4 +251,14 @@ export function createItem(originalName, sanitizedName) {
 
     element: itemEl
   };
+}
+
+/** A small text button for an upload item. */
+function actionButton(label, onClick) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'upload-action-btn';
+  button.textContent = label;
+  button.addEventListener('click', onClick);
+  return button;
 }

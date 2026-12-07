@@ -8,7 +8,8 @@
 //! * [`ops`]: list, create, rename, move, delete;
 //! * [`search`]: recursive name search;
 //! * [`disk`]: the storage meter;
-//! * [`platform`]: OS-specific primitives (no-overwrite rename).
+//! * [`platform`]: OS-specific primitives (no-overwrite rename, space
+//!   reservation, folder fsync).
 //!
 //! Everything here is blocking; the API runs it on Tokio's blocking pool.
 
@@ -52,6 +53,9 @@ pub enum FsError {
     #[error("The server's file permissions do not allow this.")]
     PermissionDenied,
 
+    #[error("There is not enough free space on the disk.")]
+    NoSpace,
+
     #[error("I/O error")]
     Io(#[source] io::Error),
 }
@@ -70,6 +74,7 @@ impl FsError {
             io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
                 Self::PermissionDenied
             }
+            io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => Self::NoSpace,
             io::ErrorKind::InvalidFilename => {
                 Self::InvalidPath("The filesystem does not accept this name.".into())
             }
@@ -88,6 +93,7 @@ impl FsError {
             Self::NotFound => "not_found",
             Self::AlreadyExists(_) | Self::CrossDevice => "conflict",
             Self::PermissionDenied => "forbidden",
+            Self::NoSpace => "insufficient_storage",
             Self::Io(_) => "internal",
         }
     }
@@ -103,6 +109,7 @@ impl From<FsError> for AppError {
             FsError::NotFound => AppError::NotFound(err.to_string()),
             FsError::AlreadyExists(_) | FsError::CrossDevice => AppError::Conflict(err.to_string()),
             FsError::PermissionDenied => AppError::Forbidden(err.to_string()),
+            FsError::NoSpace => AppError::InsufficientStorage(err.to_string()),
             FsError::Io(source) => {
                 AppError::Internal(anyhow::Error::new(source).context("file operation failed"))
             }

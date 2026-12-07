@@ -55,11 +55,18 @@ pub enum Step {
 ///
 /// **Released entries are immutable.** Changing one would make databases
 /// that already applied it fail the checksum check.
-pub static MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    name: "init",
-    step: Step::Sql(include_str!("../../migrations/0001_init.sql")),
-}];
+pub static MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "init",
+        step: Step::Sql(include_str!("../../migrations/0001_init.sql")),
+    },
+    Migration {
+        version: 2,
+        name: "uploads",
+        step: Step::Sql(include_str!("../../migrations/0002_uploads.sql")),
+    },
+];
 
 /// Bookkeeping table, created by the migrator itself rather than by a
 /// numbered migration so it exists before the first one runs.

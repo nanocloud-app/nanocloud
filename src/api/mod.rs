@@ -11,18 +11,19 @@ mod health;
 mod info;
 mod security;
 mod setup;
+mod uploads;
 
 use axum::{
     Router,
     extract::DefaultBodyLimit,
     middleware,
-    routing::{get, post},
+    routing::{get, post, put},
 };
 
 use crate::{auth::csrf, error::AppError, state::AppState, web};
 
-/// Largest JSON request body accepted by API endpoints. Uploads use their
-/// own streaming endpoint (M6) and are not affected.
+/// Largest JSON request body accepted by API endpoints. The upload
+/// endpoints that take file data stream it and lift the limit.
 const API_BODY_LIMIT: usize = 1024 * 1024;
 
 /// Assembles every route served by NanoCloud.
@@ -58,6 +59,20 @@ fn api_v1() -> Router<AppState> {
         .route("/fs/delete", post(fs::delete))
         // `get` also answers HEAD (headers only).
         .route("/files/content", get(files::content))
+        .route("/uploads", post(uploads::open))
+        .route(
+            "/uploads/file",
+            post(uploads::whole).layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/uploads/{id}",
+            get(uploads::status).delete(uploads::cancel),
+        )
+        .route(
+            "/uploads/{id}/chunks/{index}",
+            put(uploads::chunk).layer(DefaultBodyLimit::disable()),
+        )
+        .route("/uploads/{id}/complete", post(uploads::complete))
         // Unknown API paths get a JSON error (not an HTML page), so API
         // clients can always parse the response.
         .fallback(|| async { AppError::NotFound("No such API endpoint".into()) })

@@ -18,6 +18,7 @@ pub mod backup;
 pub mod migrate;
 pub mod sessions;
 pub mod settings;
+pub mod uploads;
 pub mod users;
 
 use std::{

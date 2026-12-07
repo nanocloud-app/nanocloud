@@ -22,7 +22,7 @@ Inputs: `requirements.md` (IDs like `UP-3`), `stack.md`, `project_structure.md`
 | M3 | Authentication, setup & sessions | AU-1…9/11, SP-2/6, OP-2 | 🟨 |
 | M4 | Filesystem API, permissions & search | SP-1…10, FM-1…7, UI-1…4, SH-1 | 🟨 |
 | M5 | Streaming / download engine | ST-1…6 | 🟨 |
-| M6 | Upload engine (chunked, resumable) | UP-1…12, NF-4/5/6 | ⬜ |
+| M6 | Upload engine (chunked, resumable) | UP-1…12, NF-4/5/6 | 🟨 |
 | M7 | Admin console, preferences & audit | AD-1…6, PR-1…4, AU-10, SP-7/11 | ⬜ |
 | M8 | Update check & guided CLI updater | AD-7, OP-8/9 | ⬜ |
 | M9 | Packaging, cross-platform release & Pi validation | NF-1/2/4/9, NF-4 targets | ⬜ |
@@ -283,22 +283,65 @@ Notes (2026-12-07)
 
 ---
 
-## M6 — Upload engine (chunked, resumable) ⬜
+## M6 — Upload engine (chunked, resumable) 🟨
 **Goal:** reliable, bounded-memory uploads with cross-device resume (fixing v3 defects #1, #3–#8).
 
 Tasks
-- [ ] `fs/platform.rs`: `rename_noreplace` (Linux `renameat2`, macOS `renamex_np`, Windows `MoveFileExW`, link+unlink fallback), `preallocate`, `fsync` file + dir
-- [ ] `db/uploads.rs` + `upload/bitmap.rs`: session row, received bitmap, resume lookup by (principal, dir, name, fingerprint)
-- [ ] `upload/writer.rs`: stream body → positioned write, exact length check, optional `X-Chunk-CRC32C`
-- [ ] API: `POST /uploads`, `PUT /uploads/{id}/chunks/{n}`, `GET /uploads/{id}`, `POST /uploads/{id}/complete`, `DELETE /uploads/{id}`; single-request upload for small files
-- [ ] Checks: `upload` perm, disk space (+ preallocate), chunk size limits, global concurrency limit on the chunk route
-- [ ] Folder uploads: relative paths, intermediate dirs created safely
-- [ ] Janitor: expire stale sessions (setting, default 24 h), delete orphaned `.part` files
-- [ ] Frontend `upload/chunked.js` + adapted `uploader.js`: parallel chunks (3) and files (3), exponential back-off, resume after reload/another device, cancel, pause/resume (UP-12)
-- [ ] Audit entry: upload completed (records the uploader, SP-11)
+- [x] `fs/platform.rs`: `rename_noreplace` (Linux `renameat2`, macOS `renamex_np`, link+unlink fallback elsewhere, Windows included), `preallocate`, `fsync` file + dir
+- [x] `db/uploads.rs` + `upload/bitmap.rs`: session row, received bitmap, resume lookup by (principal, dir, name, fingerprint)
+- [x] `upload/writer.rs`: stream body → positioned write, exact length check, optional `X-Chunk-CRC32C`
+- [x] API: `POST /uploads`, `PUT /uploads/{id}/chunks/{n}`, `GET /uploads/{id}`, `POST /uploads/{id}/complete`, `DELETE /uploads/{id}`; single-request upload for small files (`POST /uploads/file`)
+- [x] Checks: `upload` perm, disk space (+ preallocate), chunk size limits, global concurrency limit on the chunk route
+- [x] Folder uploads: relative paths, intermediate dirs created safely
+- [x] Janitor: expire stale sessions (setting, default 24 h), delete orphaned `.part` files
+- [x] Frontend `upload/chunked.js` + adapted `uploader.js`: parallel chunks (3) and files (3), exponential back-off, resume after reload/another device, cancel, pause/resume (UP-12)
+- [x] Audit entry: upload completed (records the uploader, SP-11)
+- [ ] Browser test of the upload UI and the 5 GB Wi-Fi exit criterion (Linux-host test, see notes)
 
 Tests: out-of-order and parallel chunks; duplicate chunk is idempotent; wrong length rejected; resume after a server restart; two concurrent uploads of the same name → exactly one wins, no overwrite; cancel frees the disk; public-principal uploads are session-bound; RSS stays flat during a 10 GB upload (Pi, recorded here).
 Exit criteria: a 5 GB file uploaded over Wi-Fi to a Pi survives a forced disconnect and resumes from another browser.
+
+Notes (2026-12-07)
+- Verified locally: `fmt`, `clippy --all-targets -D warnings`, 209 tests (131 unit + 78 integration, including 16 in `tests/uploads.rs`), `cargo test --release` and `cargo deny check` pass.
+- Release binary, with curl:
+  - A 20 MiB file in 3 chunks of 8 MiB, sent out of order. Wrong-length, bad-checksum and out-of-range chunks get 400; an early complete gets 409 "1 chunk(s) are still missing".
+  - After a server restart, the same `POST /uploads` resumes the same session (200, `resumed: true`, received chunks listed). Sending chunk 1 twice gives 204 twice. The completed file is byte-identical to the source.
+  - Whole-file upload into `Docs/sub` with `createFolders` and `mtime` works; the same name again → 409; 9 MB in one request → 413.
+  - Cancel deletes the preallocated `.part` file. Without a session (public access off) → 401. No warnings in the log.
+- **Open:**
+  - The upload UI in real browsers: progress, pause/resume, cancel, folder drops, resume after reload. There is no JS engine on this host, so the frontend only had static checks (imports resolve, brackets balance).
+  - Exit criterion: 5 GB over Wi-Fi to a Pi, forced disconnect, resume from another browser.
+  - RSS during a 10 GB upload on the Pi.
+  - The browser does not send `X-Chunk-CRC32C` yet. CRC32C is not built into browsers, and hashing in JS costs CPU on every chunk while TCP and TLS already protect the data. The server supports the header for other clients.
+  - If a whole-file upload succeeds but its response is lost, the retry gets 409 "already exists" (the file is there). Rare and harmless; chunked uploads do not have this problem.
+- **Deviations:**
+  - Windows uses the hard-link + unlink fallback for `rename_noreplace` instead of `MoveFileExW`. It is atomic for files as well and keeps one code path for every non-Linux/macOS system.
+  - `upload/finish.rs` (placing the finished file) is a separate module from `session.rs`, so the chunked and whole-file paths share it.
+- **Design decisions:**
+  - **Storage:** chunks are written in place into a preallocated `<storage>/.nanocloud/uploads/<id>.part`, so completing needs no copy. A chunk's bit is set only after `sync_data`, so a crash never marks missing data as received.
+  - **Idempotent chunks:** a chunk that is already stored gets 204 without its body being read, so retries are cheap.
+  - **Locking:** each session has a fence. Chunks take it shared, complete and cancel take it exclusively, and the janitor only takes it if it is free, so an upload in progress is never expired.
+  - **Limits:**
+    - Chunks of 64 KiB to 64 MiB, 8 MiB by default.
+    - At most 2^20 chunks.
+    - At most 16 chunk bodies written at once; beyond that → 429 with `Retry-After: 1`.
+    - 60 s idle timeout per body.
+    - At most 100 open uploads per account (counted in the same transaction as the insert).
+    - Whole-file uploads: ≤ 8 MiB, `Content-Length` required.
+  - **Order of checks when opening:** destination name and permissions, then free disk space, then preallocation. The file is created before the row, so a crash leaves only an orphan file, which the janitor removes.
+  - **Ownership:**
+    - Someone else's session is a 404.
+    - Public visitors' sessions have no owner and cannot be found by fingerprint, only by their 128-bit ID (kept in the browser's `localStorage`).
+    - Seeing and cancelling one's own session needs no permission.
+  - **Completing:**
+    - Requires every chunk; otherwise 409, and the session is kept.
+    - If the part file is gone, the row is deleted → 404.
+    - The file is moved with `rename_noreplace`. If the name was taken meanwhile → 409, and the session is kept, so the user can rename or cancel.
+    - The `mtime` is applied, then the file and its folder are fsynced.
+  - **Janitor** (`expire stale uploads`, every 15 min): deletes sessions idle longer than `upload_stale_hours` (default 24), `.part` files with no row after 10 min, and leftover whole-upload `.tmp` files after 1 h.
+  - **Client fingerprint:** `v1:size:lastModified:fnv1a(first + last 64 KiB)`. It is cheap, and it stops a different file with the same name, size and date from being mixed in. `crypto.subtle` is only available over HTTPS.
+  - **Client retries:** network errors, 408, 429 and 5xx are retried up to 8 times with exponential back-off (1 s → 30 s, ±25 % jitter), or after the server's `Retry-After`. Other errors stop the file at once. Pausing aborts the requests in flight; they are sent again on resume.
+  - **Client file names:** `sanitizeFilename`/`sanitizeSegment` now follow the server's rules (Windows-forbidden characters → `_`, trailing dots and spaces stripped, device names prefixed) and keep non-Latin letters, which v3 replaced.
 
 ---
 
@@ -382,3 +425,4 @@ Tasks
 - 2026-12-07 — M3 implemented: hashed session and setup tokens, rotation on login, hashed-script page CSP; Argon2 tuning on the Pi moved to M9.
 - 2026-12-07 — M4 implemented: per-item batch results, streamed search with caps, hidden-items toggle pulled forward from M7; cross-disk moves deferred to the backlog.
 - 2026-12-07 — M5 implemented: inline only for script-free types, sniffing for extensionless names, `private, no-cache`; the real-player seeking check stays open for the Linux-host test.
+- 2026-12-07 — M6 implemented: in-place writes into a preallocated part file, fsync before a chunk counts, no-owner public sessions resumable by ID only; browser checks and the Pi exit criterion stay open for the Linux-host test.

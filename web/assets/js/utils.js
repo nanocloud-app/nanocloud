@@ -40,36 +40,45 @@ export function parentPath(rel) {
   return parts.join('/');
 }
 
+/** Characters the server refuses in new names (they are invalid on Windows). */
+const FORBIDDEN_NAME_CHARS = /[<>:"|?*\\/\u0000-\u001f\u007f]/g;
+/** Names Windows reserves, with or without an extension (`CON`, `nul.txt`). */
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9]) *(\.|$)/i;
+
 /**
- * Sanitize a filename (client-side mirror of server rules).
- * Allows: letters, digits, dot, underscore, space, dash, parentheses, square brackets, plus.
- * Strips any directory components and replaces disallowed chars with underscore.
+ * Makes a name acceptable to the server's rules for new names (see
+ * src/fs/sanitize.rs): forbidden characters become "_", surrounding spaces
+ * and trailing dots go, and Windows device names get a "_" prefix. Letters
+ * of every language are kept.
+ * @param {string} name
+ * @returns {string} the cleaned name, or '' if nothing usable is left
+ */
+function portableName(name) {
+  let clean = String(name).replace(FORBIDDEN_NAME_CHARS, '_').trim().replace(/[. ]+$/, '');
+  if (WINDOWS_RESERVED.test(clean)) clean = '_' + clean;
+  return clean === '' || clean === '.' || clean === '..' ? '' : clean;
+}
+
+/**
+ * Sanitize a file name for upload. Any directory part is dropped; a name
+ * with nothing usable left becomes `file_<timestamp>`.
  * @param {string} name
  * @returns {string}
  */
 export function sanitizeFilename(name) {
   if (!name) return '';
-  // drop any path components
   const parts = String(name).split(/\\|\//);
-  let base = parts[parts.length - 1];
-  base = base.replace(/[^A-Za-z0-9._ \-\(\)\[\]\+]/g, '_').trim();
-  if (base === '' || base === '.' || base === '..') {
-    return 'file_' + Date.now();
-  }
-  return base;
+  return portableName(parts[parts.length - 1]) || 'file_' + Date.now();
 }
 
 /**
- * Sanitize a single path segment (folder or file segment without slashes).
+ * Sanitize one folder name (for uploads and new folders).
  * @param {string} seg
- * @returns {string}
+ * @returns {string} '' if nothing usable is left
  */
 export function sanitizeSegment(seg) {
   if (!seg) return '';
-  let s = String(seg).replace(/[\\\/]/g, '_');
-  s = s.replace(/[^A-Za-z0-9._ \-\(\)\[\]\+]/g, '_').trim();
-  if (s === '' || s === '.' || s === '..') return '';
-  return s;
+  return portableName(String(seg).replace(/[\\/]/g, '_'));
 }
 
 /**
