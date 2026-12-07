@@ -6,6 +6,7 @@
 
 mod admin;
 mod backup;
+mod health;
 mod migrate;
 mod serve;
 mod update;
@@ -59,6 +60,8 @@ pub enum Command {
     User(user::UserArgs),
     /// Update this binary to the latest release (binary installs; not Docker).
     Update(update::UpdateArgs),
+    /// Check that the server on this machine answers (exit code 0 if so).
+    Health(health::HealthArgs),
 }
 
 /// Executes the parsed command line and returns the process exit code.
@@ -77,6 +80,7 @@ pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Backup(args) => backup::run(&data_dir, &args),
         Command::Admin(args) => admin::run(&data_dir, &args),
         Command::User(args) => user::run(&data_dir, &args),
+        Command::Health(args) => health::run(&data_dir, &args),
         Command::Update(args) => return update::run(&data_dir, &args),
     };
     done.map(|()| ExitCode::SUCCESS)

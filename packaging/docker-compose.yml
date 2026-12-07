@@ -1,0 +1,27 @@
+# NanoCloud with Docker Compose.
+#
+#   docker compose up -d                            # start
+#   docker compose logs nanocloud                   # first start: the setup link
+#   docker compose pull && docker compose up -d     # update to the newest release
+#
+# Everything NanoCloud keeps (database, config.toml, backups and, by
+# default, the files) lives in the /data volume, which survives updates.
+
+services:
+  nanocloud:
+    image: ghcr.io/souvikranju/nanocloud:latest
+    container_name: nanocloud
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - nanocloud-data:/data
+      # To keep the files in a directory of this machine instead (for
+      # example a USB disk), mount it as the storage directory:
+      # - /mnt/usb/media:/data/storage
+    # The server runs as user 10001. A host directory mounted above must be
+    # writable by it, or run as its owner instead (see `id -u` and `id -g`):
+    # user: "1000:1000"
+
+volumes:
+  nanocloud-data:

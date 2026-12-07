@@ -46,3 +46,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: EmbarkStudios/cargo-deny-action@v2
+
+  packaging:
+    name: Packaging scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # install.sh is POSIX sh (it runs on BusyBox systems, too).
+      - run: shellcheck --shell=sh packaging/install.sh
+      - run: shellcheck packaging/smoke-test.sh
+      # The unit names a binary that the runner does not have; give it one.
+      - run: |
+          sudo install -m 755 /bin/true /usr/local/bin/nanocloud
+          systemd-analyze verify packaging/nanocloud.service

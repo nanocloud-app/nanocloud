@@ -18,6 +18,7 @@ fn nanocloud(data_dir: &Path, args: &[&str], stdin: Option<&str>) -> Output {
         .arg(data_dir)
         .args(args)
         .env_remove("NANOCLOUD_DATA")
+        .env_remove("NANOCLOUD_PORT")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -145,4 +146,63 @@ async fn setup_token_can_be_reissued() {
     };
     assert_eq!(attempt(old).await.status, StatusCode::FORBIDDEN);
     assert_eq!(attempt(new).await.status, StatusCode::CREATED);
+}
+
+/// A port that was free a moment ago (the listener is closed again).
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+/// `nanocloud health`, as Docker's HEALTHCHECK runs it: against a real
+/// `serve` process, finding the port in config.toml like the server does.
+#[test]
+fn health_reports_whether_the_server_answers() {
+    let data = tempfile::tempdir().unwrap();
+    let port = free_port();
+    std::fs::write(
+        data.path().join("config.toml"),
+        format!("bind = \"127.0.0.1\"\nport = {port}\n"),
+    )
+    .unwrap();
+
+    // Nothing listens yet.
+    let output = nanocloud(data.path(), &["health", "--timeout", "1"], None);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("is not healthy"));
+
+    let mut server = Command::new(env!("CARGO_BIN_EXE_nanocloud"))
+        .arg("--data")
+        .arg(data.path())
+        .arg("serve")
+        .env_remove("NANOCLOUD_DATA")
+        .env_remove("NANOCLOUD_BIND")
+        .env_remove("NANOCLOUD_PORT")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("start the server");
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let healthy = loop {
+        let output = nanocloud(data.path(), &["health", "--timeout", "1"], None);
+        if output.status.success() {
+            break Some(output);
+        }
+        if std::time::Instant::now() > deadline {
+            break None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    server.kill().unwrap();
+    server.wait().unwrap();
+
+    let output = healthy.expect("the server became healthy");
+    assert_eq!(
+        stdout(&output).trim(),
+        format!("ok (http://127.0.0.1:{port})")
+    );
 }

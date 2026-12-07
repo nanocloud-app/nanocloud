@@ -115,7 +115,15 @@ fn print_urls(addr: SocketAddr, setup_token: Option<&str>) {
             String::new()
         }
     };
-    if addr.ip().is_unspecified() {
+    if version::install_type() == version::InstallType::Docker {
+        // The container's own address and port mean nothing outside it;
+        // only the host knows which port it published.
+        println!("  http://localhost:{}{path}", addr.port());
+        println!(
+            "  (from another device: this machine's address and the port published for {})",
+            addr.port()
+        );
+    } else if addr.ip().is_unspecified() {
         // Listening on all interfaces: localhost always works, and the LAN
         // address is what other devices on the network need.
         println!("  http://localhost:{}{path}", addr.port());

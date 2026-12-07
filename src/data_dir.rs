@@ -20,19 +20,22 @@ use crate::config::{self, Config};
 
 /// Problems with the data or storage directory, phrased for the person
 /// running the server.
+///
+/// The I/O error is a `cause` field rather than a `source`, because the
+/// message already includes it: as a source, `{:#}` would print it twice.
 #[derive(Debug, thiserror::Error)]
 pub enum DataDirError {
-    #[error("cannot create directory {path}: {source}{hint}", hint = hint(source))]
-    Create { path: PathBuf, source: io::Error },
+    #[error("cannot create directory {path}: {cause}{hint}", hint = hint(cause))]
+    Create { path: PathBuf, cause: io::Error },
 
-    #[error("directory {path} is not writable: {source}{hint}", hint = hint(source))]
-    NotWritable { path: PathBuf, source: io::Error },
+    #[error("directory {path} is not writable: {cause}{hint}", hint = hint(cause))]
+    NotWritable { path: PathBuf, cause: io::Error },
 
     #[error("{path} exists but is not a directory")]
     NotADirectory { path: PathBuf },
 
-    #[error("cannot write {path}: {source}")]
-    WriteFile { path: PathBuf, source: io::Error },
+    #[error("cannot write {path}: {cause}")]
+    WriteFile { path: PathBuf, cause: io::Error },
 }
 
 /// What [`prepare`] did, so the startup banner can report it.
@@ -47,9 +50,9 @@ pub struct Prepared {
 pub fn init(data_dir: &Path) -> Result<(), DataDirError> {
     ensure_dir(data_dir)?;
     check_writable(data_dir)?;
-    config::write_template_if_missing(data_dir).map_err(|source| DataDirError::WriteFile {
+    config::write_template_if_missing(data_dir).map_err(|cause| DataDirError::WriteFile {
         path: data_dir.join(config::CONFIG_FILE_NAME),
-        source,
+        cause,
     })?;
     Ok(())
 }
@@ -73,13 +76,13 @@ fn ensure_dir(path: &Path) -> Result<bool, DataDirError> {
         }),
         Err(err) if err.kind() == io::ErrorKind::NotFound => std::fs::create_dir_all(path)
             .map(|()| true)
-            .map_err(|source| DataDirError::Create {
+            .map_err(|cause| DataDirError::Create {
                 path: path.to_path_buf(),
-                source,
+                cause,
             }),
-        Err(source) => Err(DataDirError::Create {
+        Err(cause) => Err(DataDirError::Create {
             path: path.to_path_buf(),
-            source,
+            cause,
         }),
     }
 }
@@ -100,9 +103,9 @@ fn check_writable(dir: &Path) -> Result<(), DataDirError> {
             let _ = std::fs::remove_file(&probe);
             Ok(())
         }
-        Err(source) => Err(DataDirError::NotWritable {
+        Err(cause) => Err(DataDirError::NotWritable {
             path: dir.to_path_buf(),
-            source,
+            cause,
         }),
     }
 }
