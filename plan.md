@@ -17,7 +17,7 @@ Inputs: `requirements.md` (IDs like `UP-3`), `stack.md`, `project_structure.md`
 |---|---|---|---|
 | P | Planning: requirements, stack, structure, plan | — | ✅ |
 | M0 | Repository restructure & Rust scaffolding | NF-3 | 🟨 awaiting review (CI runs on first push) |
-| M1 | Core server, config, database & migrator | NF-7/8/10, OP-1/3/4/6/7, MG-1…6 | ⬜ |
+| M1 | Core server, config, database & migrator | NF-7/8/10, OP-1/3/4/6/7, MG-1…6 | 🟨 awaiting review |
 | M2 | Embedded frontend & cache busting | NF-3, UI-5/6 | ⬜ |
 | M3 | Authentication, setup & sessions | AU-1…9/11, SP-2/6, OP-2 | ⬜ |
 | M4 | Filesystem API, permissions & search | SP-1…10, FM-1…7, UI-1…4, SH-1 | ⬜ |
@@ -64,26 +64,53 @@ Notes (2026-12-07)
 
 ---
 
-## M1 — Core server, config, database & migrator ⬜
+## M1 — Core server, config, database & migrator 🟨
 **Goal:** a production-shaped server process with persistent state and safe schema evolution.
 
 Tasks
-- [ ] `config.rs`: defaults < `data/config.toml` < `NANOCLOUD_*` env < CLI flags. Generate a commented `config.toml` on first run
-- [ ] Data dir init: `data/`, `storage/`, `storage/.nanocloud/uploads/`, `backups/`, with permission checks and clear errors
-- [ ] `db/mod.rs`: writer connection + reader pool, WAL pragmas, `db.read()/db.write()` async helpers over `spawn_blocking`
-- [ ] `db/migrate.rs`: ordered `MIGRATIONS` (SQL + Rust steps), `user_version` + `schema_migrations`, checksum verification, pre-migration `VACUUM INTO` backup (keep last N), **downgrade guard**
-- [ ] `migrations/0001_init.sql`: all tables from `project_structure.md` §3
-- [ ] `db/settings.rs` typed settings with defaults
-- [ ] `error.rs` (`AppError` → JSON error), `tracing` setup, request trace layer, timeouts, body-limit default
-- [ ] Graceful shutdown (SIGINT/SIGTERM/Ctrl-C): drain, WAL checkpoint
-- [ ] Startup banner (as in `task.txt`), `GET /healthz`
-- [ ] CLI: `migrate --status | --dry-run`, `backup <file>`
-- [ ] `jobs.rs` janitor skeleton (periodic tick, no jobs yet)
+- [x] `config.rs`: defaults < `data/config.toml` < `NANOCLOUD_*` env < CLI flags. Generate a commented `config.toml` on first run
+- [x] Data dir init: `data/`, `storage/`, `storage/.nanocloud/uploads/`, `backups/`, with permission checks and clear errors
+- [x] `db/mod.rs`: writer connection + reader pool, WAL pragmas, `db.read()/db.write()` async helpers over `spawn_blocking`
+- [x] `db/migrate.rs`: ordered `MIGRATIONS` (SQL + Rust steps), `user_version` + `schema_migrations`, checksum verification, pre-migration `VACUUM INTO` backup (keep last N), **downgrade guard**
+- [x] `migrations/0001_init.sql`: the tables settled so far (see notes)
+- [x] `db/settings.rs` typed settings with defaults
+- [x] `error.rs` (`AppError` → JSON error), `tracing` setup, request trace layer, body-limit default. Timeouts: see notes
+- [x] Graceful shutdown (SIGINT/SIGTERM/Ctrl-C): drain, WAL checkpoint
+- [x] Startup banner (as in `task.txt`), `GET /healthz`
+- [x] CLI: `migrate --status | --dry-run`, `backup <file>`
+- [x] `jobs.rs` janitor skeleton (periodic tick; first job: `PRAGMA optimize` every 6 h)
 
 Tests: migrations from empty; a fake "future" schema triggers the downgrade guard; a failed migration rolls back and leaves the DB untouched; a backup file is created; config precedence.
 Exit criteria: first start creates the data dir and DB and prints the banner. Restart is idempotent. Idle RSS is measured and recorded here.
 
----
+Notes (2026-12-07)
+- Verified locally (Linux x86_64): `fmt`, `clippy -D warnings`, `cargo test` (36 tests: 28 unit, 8 integration), `cargo deny check` all pass. Its only warnings are duplicate transitive crates (`syn`, `windows-sys`).
+- **Idle RSS: 5.8 MB** (release build, x86_64, right after start, `VmRSS`). Release binary: 4.4 MB. To be re-measured on the Pi in M9.
+- End to end with the release binary:
+  - First start prints "Database initialized. / Storage directory created" and the localhost + LAN URLs.
+  - Restart prints "Database ready." and takes no backup.
+  - SIGTERM / Ctrl-C exits 0, and the WAL is checkpointed, so no `-wal`/`-shm` files are left behind.
+  - The error paths stop startup with a clear message and exit code 1:
+    - a DB with a newer schema (downgrade guard);
+    - a typo'd or mistyped key in `config.toml`;
+    - a missing DB for `migrate`/`backup`.
+- **Design decisions (deviations from the original plan, docs updated):**
+  - *One migration per milestone.* `0001_init` holds `users`, `sessions`, `user_prefs`, `settings`, `audit_log`. `uploads` comes in M6 and `shares` with the sharing milestone, so the upgrade path (backup + migrate) is exercised during development.
+  - *All pending migrations run in one transaction.* This is stronger than one transaction per migration: the DB is either fully upgraded or unchanged. It ends with `PRAGMA foreign_key_check`. `requirements.md` MG-2 and `stack.md` §3.7 are updated.
+  - *Backup name:* `backups/pre-migration-<UTC timestamp>-schema<NNNN>.db`. Timestamp-first sorts chronologically, and `NNNN` is the schema the backup contains. MG-3 is updated.
+  - *New modules* (`project_structure.md` updated):
+    - `bootstrap.rs`: the startup sequence, shared by `serve` and the tests.
+    - `data_dir.rs`: directory creation and checks.
+    - `clock.rs`: timestamps.
+    - The console banner lives in `cli/serve.rs`.
+  - `--data` / `NANOCLOUD_DATA` is a global flag, so `migrate`/`backup` find the same DB.
+  - A relative `storage_dir` in `config.toml` is relative to the data dir. On the CLI or env it is relative to the working directory.
+  - The config refuses a data dir inside the storage dir (the DB would be downloadable).
+  - Log colours appear only on a terminal: journald and Docker get plain text.
+- **Timeouts:**
+  - There is no global request timeout, because it would cut off long downloads, streams and uploads.
+  - On shutdown, in-flight requests get an 8 s drain window, so `docker stop` never hangs.
+  - Slow-client (header read / idle connection) timeouts are moved to M10 hardening.
 
 ## M2 — Embedded frontend & cache busting ⬜
 **Goal:** the existing UI is served from the binary with v3-equivalent (improved) cache busting.
@@ -225,6 +252,7 @@ Tasks
 - [ ] Docs: README (v4), QUICK_START (binary, Docker, systemd), CONFIGURATION, API, ARCHITECTURE, SECURITY, HTTPS (Caddy/nginx), UPGRADING_FROM_V3 (point `storage_dir` at the old `storage/`, config mapping), TROUBLESHOOTING, CHANGELOG
 - [ ] Optional `nanocloud import-v3-config <local.php>` (MG-7)
 - [ ] Security review pass (auth, path resolver, upload, headers); `cargo audit`/`deny` clean
+- [ ] Slow-client protection: header-read and idle-connection timeouts (deferred from M1; a global request timeout would break long transfers)
 - [ ] Full regression run on Pi + desktop browsers + mobile (iOS Safari, Android Chrome)
 - [ ] Merge `v4_development` → `main`, tag **v4.0.0**, release
 
@@ -246,3 +274,4 @@ Tasks
 ## Change log of this plan
 - 2026-12-07 — Initial plan created after review of requirements/stack/structure.
 - 2026-12-07 — M0 implemented.
+- 2026-12-07 — M1 implemented: one migration per milestone; pending migrations applied in a single transaction.

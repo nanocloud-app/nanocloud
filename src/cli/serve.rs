@@ -1,27 +1,56 @@
 //! `nanocloud serve` — starts the web server.
 
-use std::net::{IpAddr, SocketAddr};
+use std::{
+    net::{IpAddr, SocketAddr, UdpSocket},
+    path::{Path, PathBuf},
+};
 
 use anyhow::Context;
 use clap::Args;
+use tokio::net::TcpListener;
 
-use crate::server;
+use crate::{
+    bootstrap::{self, StartupReport},
+    config::{Config, Overrides},
+    server, version,
+};
 
-/// Arguments for `nanocloud serve`.
+/// Arguments for `nanocloud serve`. Each one overrides `config.toml`.
 #[derive(Debug, Args)]
 pub struct ServeArgs {
-    /// IP address to listen on. Use 127.0.0.1 to accept local connections only.
-    #[arg(long, env = "NANOCLOUD_BIND", default_value = "0.0.0.0")]
-    pub bind: IpAddr,
+    /// IP address to listen on [default: 0.0.0.0]. Use 127.0.0.1 to accept
+    /// local connections only.
+    #[arg(long, env = "NANOCLOUD_BIND")]
+    pub bind: Option<IpAddr>,
 
-    /// TCP port to listen on.
-    #[arg(long, short, env = "NANOCLOUD_PORT", default_value_t = 8080)]
-    pub port: u16,
+    /// TCP port to listen on [default: 8080].
+    #[arg(long, short, env = "NANOCLOUD_PORT")]
+    pub port: Option<u16>,
+
+    /// The shared storage directory [default: <data>/storage].
+    #[arg(long, env = "NANOCLOUD_STORAGE_DIR")]
+    pub storage_dir: Option<PathBuf>,
 }
 
-/// Builds the async runtime and runs the server until shutdown.
-pub fn run(args: ServeArgs) -> anyhow::Result<()> {
-    let addr = SocketAddr::new(args.bind, args.port);
+/// Prepares the data directory and database, then runs the server until
+/// shutdown.
+pub fn run(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
+    println!(
+        "Starting NanoCloud {} ({})...",
+        version::VERSION,
+        version::platform()
+    );
+    println!();
+
+    let overrides = Overrides {
+        bind: args.bind,
+        port: args.port,
+        storage_dir: args
+            .storage_dir
+            .map(|dir| std::path::absolute(&dir).unwrap_or(dir)),
+    };
+    let (state, report) = bootstrap::bootstrap(data_dir, overrides)?;
+    print_startup_report(&state.config, &report);
 
     // A small, fixed number of worker threads is plenty for a home server
     // and keeps memory usage predictable on a Raspberry Pi.
@@ -31,7 +60,76 @@ pub fn run(args: ServeArgs) -> anyhow::Result<()> {
         .build()
         .context("failed to start the async runtime")?;
 
-    runtime.block_on(server::run(addr, crate::build_app()))
+    runtime.block_on(async {
+        let addr = SocketAddr::new(state.config.bind, state.config.port);
+        let listener = TcpListener::bind(addr)
+            .await
+            .with_context(|| format!("failed to listen on {addr} (is the port already in use?)"))?;
+        print_urls(listener.local_addr()?);
+        server::run(listener, state).await
+    })
+}
+
+/// Reports what startup did: database and storage status.
+fn print_startup_report(config: &Config, report: &StartupReport) {
+    let migration = &report.migration;
+    if migration.from == 0 {
+        println!("Database initialized.");
+    } else if migration.from < migration.to {
+        println!(
+            "Database upgraded (schema {} → {}).",
+            migration.from, migration.to
+        );
+        if let Some(backup) = &migration.backup {
+            println!("  Backup of the previous version: {}", backup.display());
+        }
+    } else {
+        println!("Database ready.");
+    }
+
+    if report.storage_created {
+        println!(
+            "Storage directory created: {}",
+            config.storage_dir.display()
+        );
+    } else {
+        println!("Storage: {}", config.storage_dir.display());
+    }
+    println!();
+}
+
+/// Prints the URLs NanoCloud can be reached at.
+fn print_urls(addr: SocketAddr) {
+    println!("Open:");
+    if addr.ip().is_unspecified() {
+        // Listening on all interfaces: localhost always works, and the LAN
+        // address is what other devices on the network need.
+        println!("  http://localhost:{}", addr.port());
+        if let Some(lan_ip) = lan_ip() {
+            println!("  {}", url(SocketAddr::new(lan_ip, addr.port())));
+        }
+    } else {
+        println!("  {}", url(addr));
+    }
+    println!();
+}
+
+/// Formats a socket address as an `http://` URL (`SocketAddr`'s display
+/// already adds the brackets IPv6 addresses need).
+fn url(addr: SocketAddr) -> String {
+    format!("http://{addr}")
+}
+
+/// Best guess at this machine's LAN address.
+///
+/// "Connecting" a UDP socket sends no packet; it only asks the OS which local
+/// address it would use to reach the destination (a reserved documentation
+/// address). Returns `None` without a network.
+fn lan_ip() -> Option<IpAddr> {
+    let socket = UdpSocket::bind(("0.0.0.0", 0)).ok()?;
+    socket.connect(("192.0.2.1", 80)).ok()?;
+    let ip = socket.local_addr().ok()?.ip();
+    (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
 }
 
 /// Number of Tokio worker threads: one per CPU core, capped at four.
