@@ -9,7 +9,7 @@
 
 services:
   nanocloud:
-    image: ghcr.io/souvikranju/nanocloud:latest
+    image: souvikranju/nanocloud:latest
     container_name: nanocloud
     restart: unless-stopped
     ports:

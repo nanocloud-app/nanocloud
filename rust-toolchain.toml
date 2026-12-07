@@ -1,5 +1,5 @@
 # Pin the toolchain so local builds and CI produce identical results.
-# Cross-compilation targets are added by the release workflow (plan.md M9).
+# Cross-compilation targets are added by the release workflow.
 [toolchain]
 channel = "1.97"
 components = ["rustfmt", "clippy"]

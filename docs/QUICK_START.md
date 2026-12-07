@@ -48,7 +48,7 @@ folder. To keep them on another disk, see
 ```sh
 docker run -d --name nanocloud --restart unless-stopped \
     -p 8080:8080 -v nanocloud-data:/data \
-    ghcr.io/souvikranju/nanocloud:latest
+    souvikranju/nanocloud:latest
 docker logs nanocloud        # the setup link
 ```
 
@@ -73,7 +73,7 @@ mkdir -p ~/nanocloud-data
 docker run -d --name nanocloud -p 8080:8080 \
     -v ~/nanocloud-data:/data -v /mnt/usb/media:/data/storage \
     --user "$(id -u):$(id -g)" \
-    ghcr.io/souvikranju/nanocloud:latest
+    souvikranju/nanocloud:latest
 ```
 
 `--user` makes the server run as you, the owner of both folders, so it

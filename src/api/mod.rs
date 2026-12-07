@@ -45,7 +45,7 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// The JSON API. Endpoints are added milestone by milestone.
+/// The JSON API, mounted under `/api/v1`.
 fn api_v1() -> Router<AppState> {
     Router::new()
         .route("/info", get(info::info))

@@ -3,13 +3,18 @@
 # exactly the binary that was released, and building it needs no other
 # image.
 #
-# The release workflow lays the binaries out as <context>/<arch>/nanocloud
-# (amd64, arm64, armv7) and builds every architecture at once:
+# The image is built by hand and published on Docker Hub
+# (souvikranju/nanocloud). Unpack the Linux release archives (x86_64,
+# arm64, armv7) so that each binary is at dist/docker/<arch>/nanocloud,
+# with <arch> one of amd64, arm64, armv7, then build every architecture at
+# once:
 #
 #   docker buildx build -f packaging/Dockerfile \
-#       --platform linux/amd64,linux/arm64,linux/arm/v7 dist/docker
+#       --platform linux/amd64,linux/arm64,linux/arm/v7 \
+#       -t souvikranju/nanocloud:<version> -t souvikranju/nanocloud:latest \
+#       --push dist/docker
 #
-# Run:  docker run -d -p 8080:8080 -v nanocloud-data:/data ghcr.io/souvikranju/nanocloud
+# Run:  docker run -d -p 8080:8080 -v nanocloud-data:/data souvikranju/nanocloud
 # The setup link of the first start is in `docker logs`.
 
 FROM scratch

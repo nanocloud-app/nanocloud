@@ -125,7 +125,7 @@ impl Client {
 
         let Some(peer_ip) = peer.filter(|ip| is_trusted(*ip)) else {
             // Direct connection (or an untrusted hop): headers are ignored.
-            // Built-in TLS (a later milestone) will set `https` here.
+            // Built-in TLS, once there is any, will set `https` here.
             return Self {
                 ip: peer,
                 https: false,

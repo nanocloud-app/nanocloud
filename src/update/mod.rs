@@ -85,15 +85,10 @@ fn retry_in(minutes: Option<i64>) -> String {
     }
 }
 
-/// Container image of the official releases, e.g.
-/// `ghcr.io/<owner>/nanocloud` (from the crate's repository URL).
-pub fn docker_image() -> String {
-    let repository = env!("CARGO_PKG_REPOSITORY").trim_end_matches('/');
-    let path = repository
-        .strip_prefix("https://github.com/")
-        .unwrap_or("nanocloud/nanocloud");
-    format!("ghcr.io/{}", path.to_lowercase())
-}
+/// Container image of the official releases on Docker Hub. It is set here
+/// rather than derived from the GitHub repository, because the Docker Hub
+/// account need not have the same name.
+pub const DOCKER_IMAGE: &str = "souvikranju/nanocloud";
 
 /// How to update a container install, one command per line.
 pub fn docker_instructions() -> String {
@@ -102,7 +97,7 @@ pub fn docker_instructions() -> String {
          With plain Docker:    docker pull {}:latest\n                        \
          then remove the container and start it again with the same options.\n  \
          Your data lives in the /data volume and is kept.",
-        docker_image()
+        DOCKER_IMAGE
     )
 }
 
@@ -111,10 +106,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn image_name_is_lowercase_ghcr() {
-        let image = docker_image();
-        assert!(image.starts_with("ghcr.io/"), "{image}");
-        assert_eq!(image, image.to_lowercase());
-        assert!(docker_instructions().contains(&image));
+    fn instructions_name_the_docker_hub_image() {
+        // Docker Hub names are `<account>/<repository>`, in lower case.
+        assert_eq!(DOCKER_IMAGE.split('/').count(), 2, "{DOCKER_IMAGE}");
+        assert_eq!(DOCKER_IMAGE, DOCKER_IMAGE.to_lowercase());
+        assert!(docker_instructions().contains(&format!("docker pull {DOCKER_IMAGE}:latest")));
     }
 }

@@ -12,7 +12,7 @@ exclude = ["legacy/", "*.md"]
 
 [features]
 default = []
-# Optional features, implemented in later milestones (see plan.md backlog).
+# Optional features, reserved for later releases (not implemented yet).
 thumbnails = []
 tls = []
 

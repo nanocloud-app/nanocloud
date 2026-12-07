@@ -212,7 +212,6 @@ instead: `-p 80:8080`.
 | `nanocloud migrate --status` | The schema version and its history. NanoCloud upgrades the schema by itself on start, after taking a backup. |
 | `nanocloud health` | Exit code 0 if the server on this machine answers (used by Docker's health check). |
 | `nanocloud update` | Updates the binary to the newest release. See `nanocloud update --help`. |
-| `nanocloud import-v3-config <local.php>` | Carries the settings of NanoCloud v3 over. See [UPGRADING_FROM_V3.md](UPGRADING_FROM_V3.md). |
 
 On a systemd install, give each command the data directory and run it
 with `sudo`:

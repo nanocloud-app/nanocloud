@@ -1,8 +1,7 @@
 # Changelog
 
 All notable changes to NanoCloud. Versions follow
-[Semantic Versioning](https://semver.org/). (The v3 code-review notes are in
-[legacy/docs/CODE_REVIEW_CHANGELOG.md](legacy/docs/CODE_REVIEW_CHANGELOG.md).)
+[Semantic Versioning](https://semver.org/).
 
 ## [4.0.0] - Unreleased
 
@@ -36,9 +35,6 @@ are. See [docs/UPGRADING_FROM_V3.md](docs/UPGRADING_FROM_V3.md).
   Info dialog tells administrators when a release is out.
 - **Command-line maintenance:** `admin reset-password`, `admin create`,
   `admin setup-token`, `user list`, `migrate --status`, `backup`.
-- **`nanocloud import-v3-config`** carries the settings of a v3
-  `config/local.php` over. It reads the file without running it, and
-  `--dry-run` shows what it would do.
 - **Search streams its results** as they are found, through all folders,
   with limits on time and size.
 - **Links to folders** (`#/Photos/2024`) and browser history. Old v3
@@ -87,8 +83,7 @@ are. See [docs/UPGRADING_FROM_V3.md](docs/UPGRADING_FROM_V3.md).
 ### Removed
 
 - PHP, the web server configuration (`.htaccess`, `lighttpd.conf`) and the
-  in-app updater. The v3 code is kept in [`legacy/`](legacy/README.md) for
-  reference.
+  in-app updater.
 - `$FILE_PERMISSIONS`, `$DIR_PERMISSIONS`, `$FILE_OWNER`, `$FILE_GROUP`
   and `$CHUNK_TEMP_DIR` are no longer needed (see the upgrade guide).
 

@@ -1,7 +1,6 @@
 # NanoCloud v4 — Project Structure
 
-Status: **REVIEWED v2** — v3 code goes to `legacy/`, development on branch `v4_development`
-Companion docs: `requirements.md` (what), `stack.md` (with what), `plan.md` (in what order — next).
+Status: **REVIEWED v2** — v3 code goes to `legacy/` (to be removed later), development on branch `v4_development`
 
 Principles:
 - **One crate, one binary.** A modular monolith: `src/lib.rs` holds all modules (so integration tests can drive the app in-process), and `src/main.rs` is a thin CLI entry point. No cargo workspace until something actually needs to be reused separately.
@@ -41,7 +40,6 @@ nanocloud/
 │   ├── net.rs                    # Client { ip, https }: peer address + trusted-proxy headers
 │   ├── error.rs                  # AppError (thiserror) + IntoResponse → JSON {error:{code,message}}
 │   ├── state.rs                  # AppState { cfg, db, disk_cache, throttle, assets, build_id }
-│   ├── v3_config.rs              # reads a v3 config/local.php without running it (import-v3-config)
 │   ├── server/
 │   │   ├── mod.rs                # tower layers, janitor, graceful shutdown (drain timeout, WAL checkpoint)
 │   │   └── conn.rs               # hyper accept loop: 30 s header timeout (also ends idle keep-alive),
@@ -56,8 +54,6 @@ nanocloud/
 │   │   ├── migrate.rs            # migrate --status | --dry-run
 │   │   ├── backup.rs             # backup <file>
 │   │   ├── health.rs             # `nanocloud health`: GET /healthz on loopback (Docker HEALTHCHECK)
-│   │   ├── import_v3.rs          # `nanocloud import-v3-config <local.php>` [--dry-run]: settings into
-│   │   │                         #   the DB, $STORAGE_ROOT into config.toml (mode and owner kept)
 │   │   └── update.rs             # `nanocloud update`: guided flow, --check/--yes/--version/--rollback, exit codes
 │   │
 │   ├── db/
@@ -135,7 +131,7 @@ nanocloud/
 │       ├── me.rs                 # GET/PUT /me/preferences, POST /me/password, sessions
 │       ├── fs.rs                 # GET /fs/list, POST /fs/mkdir|rename|move|delete, GET /fs/search
 │       ├── files.rs              # GET|HEAD /files/content?path=… (download/stream)
-│       ├── uploads.rs            # /uploads… (see stack.md §3.3)
+│       ├── uploads.rs            # /uploads…
 │       ├── admin/
 │       │   ├── mod.rs            # /admin/* routes (Admin extractor on every handler)
 │       │   ├── users.rs          # users CRUD, role, disable, permissions, password reset, sign out
@@ -210,10 +206,10 @@ nanocloud/
 │   └── images/                   # README screenshots (not embedded in the binary)
 ├── .github/workflows/
 │   ├── ci.yml                    # fmt, clippy, test (linux/mac/windows), cargo-deny, packaging lint
-│   └── release.yml               # on tag v*: version check, 7-target build + smoke test, image, release
+│   └── release.yml               # on tag v*: version check, 7-target build + smoke test, release
 │
 ├── legacy/                       # v3.4.0 PHP snapshot — reference only (§5)
-├── requirements.md · stack.md · project_structure.md · plan.md
+├── project_structure.md
 └── README.md · LICENSE · CHANGELOG.md   # CHANGELOG starts at 4.0.0; release.yml extracts its section
 ```
 
@@ -276,7 +272,7 @@ Conventions: JSON in and out; errors are `{ "error": { "code": "permission_denie
 
 - Development branch: **`v4_development`** (already created from `main` @ `a6eff7f`, v3.4.0), merged to `main` at v4.0.0.
 - All v3 files are moved with **`git mv` into `legacy/`**, keeping their v3 layout (`legacy/public/`, `legacy/src/`, `legacy/config/`, `legacy/docs/`, `legacy/index.php`, `.htaccess`, `lighttpd.conf`, `version.json`, …). Git history follows the moves.
-- `legacy/` is a **read-only reference snapshot**: not built, not embedded, not served, and excluded from v4 CI. A `legacy/README.md` explains that it is v3.4.0 and how to run it.
+- `legacy/` is a **read-only reference snapshot**: not built, not embedded, not served, and excluded from v4 CI. It will be deleted later; v4 code and docs do not depend on it, and moving from v3 is a manual step described in `docs/UPGRADING_FROM_V3.md`. A `legacy/README.md` explains that it is v3.4.0 and how to run it.
 - The v4 frontend starts as a **copy** of `legacy/public/assets/` → `web/assets/` (one commit that only copies, so later diffs show exactly what v4 changed). `public/index.php` becomes `web/index.html` (template).
 - Root files kept and updated for v4: `README.md`, `LICENSE`, `.gitignore`, `.github/workflows/release.yml` (rewritten). The v3 `docs/` move to `legacy/docs/`, and new v4 docs are written in `docs/`. The v3 root `CHANGELOG.md` (code-review notes) moved to `legacy/docs/CODE_REVIEW_CHANGELOG.md`; a new `CHANGELOG.md` starts at 4.0.0.
 
@@ -286,5 +282,5 @@ nanocloud/
 ├── legacy/          # v3.4.0 PHP implementation (reference only)
 ├── migrations/  src/  web/  tests/  packaging/  docs/
 ├── Cargo.toml  Cargo.lock  rust-toolchain.toml  deny.toml
-└── requirements.md  stack.md  project_structure.md  plan.md  README.md  CHANGELOG.md  LICENSE
+└── project_structure.md  README.md  CHANGELOG.md  LICENSE
 ```

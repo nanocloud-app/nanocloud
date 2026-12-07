@@ -51,7 +51,7 @@ pub const UPLOAD_STALE_HOURS: Setting<u64> = Setting::new("upload_stale_hours", 
 pub const UPLOAD_STALE_HOURS_RANGE: std::ops::RangeInclusive<u64> = 1..=720;
 
 /// Permissions given to accounts created in the admin console unless the
-/// admin chooses others (SP-7): uploading only.
+/// admin chooses others: uploading only.
 pub const DEFAULT_USER_PERMISSIONS: Setting<Permissions> =
     Setting::new("default_user_permissions", || Permissions {
         upload: true,

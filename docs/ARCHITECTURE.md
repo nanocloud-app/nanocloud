@@ -50,7 +50,7 @@ A reviewer can check a rule in one place and know it holds everywhere.
 |---|---|
 | `src/main.rs` | Parses the command line and hands over to `cli`. |
 | `src/lib.rs` | The module tree. The integration tests use the library directly. |
-| `src/cli/` | One file per command: `serve`, `admin`, `user`, `migrate`, `backup`, `health`, `update`, `import-v3-config`. |
+| `src/cli/` | One file per command: `serve`, `admin`, `user`, `migrate`, `backup`, `health`, `update`. |
 | `src/bootstrap.rs` | Startup, shared by `serve` and the tests: data directory, config, storage, database and migrations, page templates, setup token. |
 | `src/config.rs`, `src/data_dir.rs` | `config.toml`, environment, flags; the data directory layout. |
 | `src/server/` | The accept loop (`conn.rs`: header and idle timeouts), background jobs, graceful shutdown. |
@@ -64,12 +64,10 @@ A reviewer can check a rule in one place and know it holds everywhere.
 | `src/update/` | GitHub releases, the update check, installing and rolling back. |
 | `src/db/` | The connection pool, migrations, backups, and one file per table. |
 | `src/jobs.rs` | The janitor (periodic clean-up). |
-| `src/v3_config.rs` | Reading a v3 `config/local.php` without running it. |
 | `migrations/` | The schema, one SQL file per change. Never edited once released. |
 | `web/` | HTML, CSS and JavaScript modules (no build step, no framework). |
 | `tests/` | Integration tests, one file per area. |
 | `packaging/` | Dockerfile, compose file, systemd unit, installer, smoke test. |
-| `legacy/` | The v3 PHP code, for reference only. Not built. |
 
 ## A request, step by step
 
