@@ -1,12 +1,12 @@
 //! User accounts.
 
 use rusqlite::{Connection, OptionalExtension, Row};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{clock, perms::Permissions};
 
 /// What a user may do beyond their permission flags.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
     /// Every permission, plus the admin console.
@@ -130,12 +130,20 @@ pub fn create(conn: &Connection, user: &NewUser<'_>) -> Result<i64, UserError> {
     );
     match result {
         Ok(_) => Ok(conn.last_insert_rowid()),
-        Err(rusqlite::Error::SqliteFailure(err, _))
-            if err.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
+        Err(err) => Err(unique_violation_as_taken(err)),
+    }
+}
+
+/// The only unique column is the username, so a uniqueness violation
+/// means the name is taken.
+fn unique_violation_as_taken(err: rusqlite::Error) -> UserError {
+    match err {
+        rusqlite::Error::SqliteFailure(ref failure, _)
+            if failure.extended_code == rusqlite::ffi::SQLITE_CONSTRAINT_UNIQUE =>
         {
-            Err(UserError::UsernameTaken)
+            UserError::UsernameTaken
         }
-        Err(err) => Err(err.into()),
+        other => other.into(),
     }
 }
 
@@ -161,6 +169,15 @@ pub fn find_by_name(conn: &Connection, username: &str) -> rusqlite::Result<Optio
     .optional()
 }
 
+pub fn find(conn: &Connection, user_id: i64) -> rusqlite::Result<Option<User>> {
+    conn.query_row(
+        &format!("SELECT {USER_COLUMNS} FROM users u WHERE u.id = ?1"),
+        [user_id],
+        user_from_row,
+    )
+    .optional()
+}
+
 /// All accounts, admins first, then by name.
 pub fn list(conn: &Connection) -> rusqlite::Result<Vec<User>> {
     let mut stmt = conn.prepare(&format!(
@@ -176,6 +193,75 @@ pub fn admins(conn: &Connection) -> rusqlite::Result<Vec<User>> {
         .into_iter()
         .filter(|user| user.role == Role::Admin)
         .collect())
+}
+
+/// How many admins can log in. The admin console never lets this drop to
+/// zero, so the instance can always be administered from the browser.
+pub fn count_enabled_admins(conn: &Connection) -> rusqlite::Result<u32> {
+    conn.query_row(
+        "SELECT count(*) FROM users WHERE role = 'admin' AND disabled = 0",
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// The editable attributes of an account (everything but its name and
+/// password).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Attributes {
+    pub role: Role,
+    pub disabled: bool,
+    pub permissions: Permissions,
+}
+
+impl User {
+    pub fn attributes(&self) -> Attributes {
+        Attributes {
+            role: self.role,
+            disabled: self.disabled,
+            permissions: self.permissions,
+        }
+    }
+}
+
+/// Replaces an account's role, disabled flag and permissions. Returns
+/// `false` if there is no such user.
+pub fn update(conn: &Connection, user_id: i64, attrs: &Attributes) -> rusqlite::Result<bool> {
+    let changed = conn.execute(
+        "UPDATE users SET role = ?2, disabled = ?3, perm_upload = ?4, perm_rename = ?5,
+                          perm_move = ?6, perm_delete = ?7, updated_at = ?8
+         WHERE id = ?1",
+        (
+            user_id,
+            attrs.role.as_str(),
+            attrs.disabled,
+            attrs.permissions.upload,
+            attrs.permissions.rename,
+            attrs.permissions.move_,
+            attrs.permissions.delete,
+            clock::now_unix(),
+        ),
+    )?;
+    Ok(changed > 0)
+}
+
+/// Renames an account. Returns `false` if there is no such user.
+pub fn rename(conn: &Connection, user_id: i64, username: &str) -> Result<bool, UserError> {
+    let result = conn.execute(
+        "UPDATE users SET username = ?2, updated_at = ?3 WHERE id = ?1",
+        (user_id, username, clock::now_unix()),
+    );
+    match result {
+        Ok(changed) => Ok(changed > 0),
+        Err(err) => Err(unique_violation_as_taken(err)),
+    }
+}
+
+/// Deletes an account. Its sessions, preferences and unfinished uploads go
+/// with it (foreign keys); audit entries keep the name it had. Returns
+/// `false` if there is no such user.
+pub fn delete(conn: &Connection, user_id: i64) -> rusqlite::Result<bool> {
+    Ok(conn.execute("DELETE FROM users WHERE id = ?1", [user_id])? > 0)
 }
 
 /// Replaces a user's password hash. Returns `false` if there is no such user.
@@ -275,5 +361,36 @@ mod tests {
         assert!(set_password(&conn, id, "new").unwrap());
         assert_eq!(find_for_login(&conn, "alice").unwrap().unwrap().1, "new");
         assert!(!set_password(&conn, 999, "x").unwrap());
+    }
+
+    #[test]
+    fn update_and_delete() {
+        let conn = conn();
+        let id = create(&conn, &new_user("alice", Role::User)).unwrap();
+        create(&conn, &new_user("root", Role::Admin)).unwrap();
+        assert_eq!(count_enabled_admins(&conn).unwrap(), 1);
+
+        let attrs = Attributes {
+            role: Role::Admin,
+            disabled: true,
+            permissions: Permissions::ALL,
+        };
+        assert!(update(&conn, id, &attrs).unwrap());
+        let alice = find(&conn, id).unwrap().unwrap();
+        assert_eq!(alice.attributes(), attrs);
+        // A disabled admin cannot log in, so it does not count.
+        assert_eq!(count_enabled_admins(&conn).unwrap(), 1);
+
+        assert!(rename(&conn, id, "alicia").unwrap());
+        assert_eq!(find(&conn, id).unwrap().unwrap().username, "alicia");
+        assert!(matches!(
+            rename(&conn, id, "ROOT").unwrap_err(),
+            UserError::UsernameTaken
+        ));
+
+        assert!(delete(&conn, id).unwrap());
+        assert!(find(&conn, id).unwrap().is_none());
+        assert!(!delete(&conn, id).unwrap());
+        assert!(!update(&conn, id, &attrs).unwrap());
     }
 }

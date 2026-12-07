@@ -3,12 +3,14 @@
 //! Handlers translate HTTP into calls to the service modules and back. They
 //! contain no business logic of their own.
 
+mod admin;
 mod auth;
 mod extract;
 mod files;
 mod fs;
 mod health;
 mod info;
+mod me;
 mod security;
 mod setup;
 mod uploads;
@@ -17,7 +19,7 @@ use axum::{
     Router,
     extract::DefaultBodyLimit,
     middleware,
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 
 use crate::{auth::csrf, error::AppError, state::AppState, web};
@@ -51,6 +53,17 @@ fn api_v1() -> Router<AppState> {
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
         .route("/me", get(auth::me))
+        .route(
+            "/me/preferences",
+            get(me::preferences).put(me::update_preferences),
+        )
+        .route("/me/password", post(me::change_password))
+        .route(
+            "/me/sessions",
+            get(me::sessions).delete(me::revoke_other_sessions),
+        )
+        .route("/me/sessions/{id}", delete(me::revoke_session))
+        .nest("/admin", admin::routes())
         .route("/fs/list", get(fs::list))
         .route("/fs/search", get(fs::search))
         .route("/fs/mkdir", post(fs::mkdir))

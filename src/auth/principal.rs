@@ -116,3 +116,49 @@ impl FromRequestParts<AppState> for CurrentSession {
         Ok(current)
     }
 }
+
+/// A logged-in user (admin or not) and their session. Handlers that only
+/// make sense for an account (preferences, own password, own sessions)
+/// take this: the public visitor gets `401`.
+#[derive(Debug, Clone)]
+pub struct SignedIn {
+    pub user: User,
+    /// Identifies the request's own session (e.g. to keep it when the
+    /// user signs out everywhere else).
+    pub token_hash: [u8; 32],
+}
+
+impl FromRequestParts<AppState> for SignedIn {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        let current = CurrentSession::from_request_parts(parts, state)
+            .await?
+            .0
+            .ok_or(AppError::Unauthorized)?;
+        Ok(Self {
+            user: current.session.user,
+            token_hash: current.token_hash,
+        })
+    }
+}
+
+/// A logged-in admin. Every admin-console handler takes this, so no admin
+/// route can be reached without it: `401` without a session, `403` for
+/// other users.
+#[derive(Debug, Clone)]
+pub struct Admin(pub User);
+
+impl FromRequestParts<AppState> for Admin {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        let SignedIn { user, .. } = SignedIn::from_request_parts(parts, state).await?;
+        match user.role {
+            Role::Admin => Ok(Self(user)),
+            Role::User => Err(AppError::Forbidden(
+                "Only administrators can do this.".into(),
+            )),
+        }
+    }
+}

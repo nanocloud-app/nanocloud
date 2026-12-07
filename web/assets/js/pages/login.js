@@ -5,6 +5,7 @@
 
 import { initTheme } from '../ui/theme.js';
 import { postJson, showError, setBusy, goHome } from './authForm.js';
+import { adoptServerPrefs } from '../prefs.js';
 
 /** Hosts where an unencrypted connection never leaves this machine. */
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -31,7 +32,9 @@ function init() {
     showError('');
     setBusy(true, 'Logging in…');
     try {
-      await postJson('auth/login', { username, password });
+      const me = await postJson('auth/login', { username, password });
+      // Paint the file manager in the account's theme from the start.
+      adoptServerPrefs(me.preferences, { admin: me.principal === 'admin' });
       goHome();
     } catch (err) {
       showError(err.message);

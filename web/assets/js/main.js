@@ -35,6 +35,7 @@ import { isSearchActive, resetSearch } from './ui/filterSort.js';
 import { setHideSearchModalCallback, setToastCallbacks } from './ui/filterSort.js';
 import { initInputHandlers } from './ui/inputHandlers.js';
 import { initTheme } from './ui/theme.js';
+import { adoptServerPrefs } from './prefs.js';
 import { initStaleBuildBanner } from './banners.js';
 
 // =====================================
@@ -82,6 +83,8 @@ const DOM = {
   userName: document.getElementById('userName'),
   logoutBtn: document.getElementById('logoutBtn'),
   loginLink: document.getElementById('loginLink'),
+  adminLink: document.getElementById('adminLink'),
+  accountLink: document.getElementById('accountLink'),
 
   // Hidden items option (admins only, in the View Options modal)
   hiddenItemsSection: document.getElementById('hiddenItemsSection'),
@@ -628,7 +631,11 @@ async function initializeUpdateChecker() {
  */
 async function loadSession() {
   try {
-    setSession(await getMe());
+    const me = await getMe();
+    setSession(me);
+    // The account's saved preferences (theme, view, sort) win over this
+    // browser's; the list applies them before its first render.
+    adoptServerPrefs(me.preferences, { admin: me.principal === 'admin' });
   } catch (error) {
     console.warn('Failed to load the session:', error);
     showError(`Cannot load your account: ${error.message || error}`);
@@ -802,8 +809,9 @@ function setupUserMenu() {
 }
 
 /**
- * Shows who is logged in (with Log out), or a Log in link for public
- * visitors. Admins also get the hidden-items option.
+ * Shows who is logged in (with Account and Log out, and Admin for
+ * admins), or a Log in link for public visitors. Admins also get the
+ * hidden-items option.
  */
 function renderUserMenu() {
   if (!DOM.userMenu) return;
@@ -815,6 +823,8 @@ function renderUserMenu() {
   }
   if (DOM.logoutBtn) DOM.logoutBtn.hidden = !user;
   if (DOM.loginLink) DOM.loginLink.hidden = !!user;
+  if (DOM.accountLink) DOM.accountLink.hidden = !user;
+  if (DOM.adminLink) DOM.adminLink.hidden = !isAdmin();
   DOM.userMenu.hidden = false;
 
   if (DOM.hiddenItemsSection) DOM.hiddenItemsSection.hidden = !isAdmin();

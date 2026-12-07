@@ -21,6 +21,7 @@ use crate::{
         setup::{self, SetupStatus},
         throttle::LoginThrottle,
     },
+    clock,
     config::{Config, Overrides},
     data_dir,
     db::{self, Db, OpenMode, migrate},
@@ -82,6 +83,7 @@ pub fn bootstrap(
         downloads: Arc::new(DownloadThrottle::default()),
         uploads,
         setup: Arc::new(SetupStatus::new(setup_token.is_none())),
+        started_at: clock::now_unix(),
     };
     let report = StartupReport {
         storage_created: prepared.storage_created,

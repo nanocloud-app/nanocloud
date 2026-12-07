@@ -16,10 +16,10 @@
  *   This significantly improves performance and memory usage for large directories.
  */
 
+import { getPref, setPref, onPrefsChange } from '../prefs.js';
 import {
   VIEW_MODE_GRID,
   VIEW_MODE_LIST,
-  VIEW_MODE_STORAGE_KEY,
   ACTIVE_CLASS
 } from '../constants.js';
 import { joinPath } from '../utils.js';
@@ -146,8 +146,12 @@ export function initList(refs) {
   gridViewBtn = document.getElementById('gridViewBtn');
   listViewBtn = document.getElementById('listViewBtn');
 
-  // Load saved view preference first (localStorage)
+  // Apply the saved view preference first, and again whenever it changes
+  // (it can arrive from the server after the first render).
   loadViewPreference();
+  onPrefsChange(names => {
+    if (names.includes('viewMode')) loadViewPreference();
+  });
 
   // Setup view toggle handlers (Grid/List)
   setupViewToggle();
@@ -565,7 +569,7 @@ function setupViewToggle() {
 
 /**
  * Switch the current view mode and re-render the list.
- * Persists the choice to localStorage.
+ * Remembers the choice (see prefs.js).
  *
  * @param {string} mode - VIEW_MODE_GRID or VIEW_MODE_LIST
  */
@@ -584,14 +588,12 @@ function switchView(mode) {
   }
 
   renderItems(currentItems);
-  localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
+  setPref('viewMode', mode);
 }
 
-/**
- * Load the saved view preference from localStorage on startup.
- */
+/** Applies the saved view preference, if there is one. */
 function loadViewPreference() {
-  const savedMode = localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+  const savedMode = getPref('viewMode');
   if (savedMode === VIEW_MODE_LIST || savedMode === VIEW_MODE_GRID) {
     switchView(savedMode);
   }

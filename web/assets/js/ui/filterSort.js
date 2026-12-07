@@ -5,10 +5,9 @@
 
 import { search as apiSearch } from '../api.js';
 import { getCurrentPath, showHiddenItems } from '../state.js';
-import { VIEW_MODE_STORAGE_KEY } from '../constants.js';
+import { getPref, setPref, onPrefsChange } from '../prefs.js';
 
 // Constants
-const SORT_STORAGE_KEY = 'nanocloud_sort_mode';
 const DEFAULT_SORT_MODE = 'name-asc';
 
 /** Why the server stopped a deep search early (see api.js search()). */
@@ -67,8 +66,15 @@ export function initFilterSort(refs) {
   listViewBtn = refs.listViewBtn || null;
   performSearchBtn = document.getElementById('performSearchBtn');
   
-  // Load saved sort preference
+  // Apply the saved sort order, and again whenever it changes (it can
+  // arrive from the server after the first render).
   loadSortPreference();
+  onPrefsChange(names => {
+    if (names.includes('sort')) {
+      loadSortPreference();
+      _onFilterChange?.();
+    }
+  });
 
   // Setup event handlers
   setupEventHandlers();
@@ -80,23 +86,18 @@ export function initFilterSort(refs) {
   setupCancelSearchHandler();
 }
 
-/**
- * Load sort preference from localStorage
- */
+/** Applies the saved sort order (see prefs.js). */
 function loadSortPreference() {
-  const saved = localStorage.getItem(SORT_STORAGE_KEY);
-  if (saved) {
-    currentSortMode = saved;
-    updateSortButtonStates();
-  }
+  currentSortMode = getPref('sort');
+  updateSortButtonStates();
 }
 
 /**
- * Save sort preference to localStorage
+ * Remembers the sort order (see prefs.js).
  * @param {string} mode
  */
 function saveSortPreference(mode) {
-  localStorage.setItem(SORT_STORAGE_KEY, mode);
+  setPref('sort', mode);
 }
 
 /**
@@ -431,7 +432,7 @@ export function applySortAndFilter(items) {
  * Setup sort button handlers
  */
 function setupSortButtonHandlers() {
-  const sortButtons = document.querySelectorAll('.sort-option-btn');
+  const sortButtons = document.querySelectorAll('.sort-option-btn[data-sort]');
   sortButtons.forEach(btn => {
     btn.addEventListener('click', () => {
       const sortMode = btn.dataset.sort;
@@ -453,7 +454,7 @@ function setupSortButtonHandlers() {
  * Update sort button active states
  */
 function updateSortButtonStates() {
-  const sortButtons = document.querySelectorAll('.sort-option-btn');
+  const sortButtons = document.querySelectorAll('.sort-option-btn[data-sort]');
   sortButtons.forEach(btn => {
     if (btn.dataset.sort === currentSortMode) {
       btn.classList.add('active');

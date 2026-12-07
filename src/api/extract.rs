@@ -66,3 +66,26 @@ pub fn user_agent(headers: &HeaderMap) -> Option<&str> {
         .get(header::USER_AGENT)
         .and_then(|value| value.to_str().ok())
 }
+
+/// Like [`axum::extract::Path`], but a malformed path parameter (say, a
+/// user ID that is not a number) produces the API's standard JSON error.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Path<T>(pub T);
+
+impl<S, T> FromRequestParts<S> for Path<T>
+where
+    T: DeserializeOwned + Send,
+    S: Send + Sync,
+{
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, AppError> {
+        match axum::extract::Path::<T>::from_request_parts(parts, state).await {
+            Ok(axum::extract::Path(value)) => Ok(Self(value)),
+            Err(rejection) => Err(AppError::NotFound(format!(
+                "Not found: {}",
+                rejection.body_text()
+            ))),
+        }
+    }
+}

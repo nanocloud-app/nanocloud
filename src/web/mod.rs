@@ -21,11 +21,13 @@
 //!
 //! # Pages and access
 //!
-//! | Page     | Shown when                                | Otherwise redirects to |
-//! |----------|-------------------------------------------|------------------------|
-//! | `/setup` | no admin exists yet                       | `./`                   |
-//! | `/login` | setup is done and not logged in           | `setup` or `./`        |
-//! | `/`      | logged in, or public access is enabled    | `setup` or `login`     |
+//! | Page       | Shown when                              | Otherwise redirects to   |
+//! |------------|-----------------------------------------|--------------------------|
+//! | `/setup`   | no admin exists yet                     | `./`                     |
+//! | `/login`   | setup is done and not logged in         | `setup` or `./`          |
+//! | `/`        | logged in, or public access is enabled  | `setup` or `login`       |
+//! | `/account` | logged in                               | `setup` or `login`       |
+//! | `/admin`   | logged in as an admin                   | `setup`, `login` or `./` |
 //!
 //! Redirect targets are relative, so NanoCloud also works behind a reverse
 //! proxy that serves it under a sub-path.
@@ -247,6 +249,8 @@ pub fn routes() -> Router<AppState> {
         .route("/", get(index_page))
         .route("/login", get(login_page))
         .route("/setup", get(setup_page))
+        .route("/account", get(account_page))
+        .route("/admin", get(admin_page))
         .route("/assets/{*path}", get(asset))
         // Bookmarks from v3, where the app lived at /index.php or under
         // /public/. Relative targets keep working behind a sub-path proxy.
@@ -285,6 +289,60 @@ async fn login_page(
         Ok(true) => serve_page(&state, "login.html", &headers),
         Ok(false) => Redirect::to("setup").into_response(),
         Err(err) => AppError::from(err).into_response(),
+    }
+}
+
+/// `GET /account`: the signed-in user's password and sessions.
+async fn account_page(
+    State(state): State<AppState>,
+    principal: Result<Principal, AppError>,
+    headers: HeaderMap,
+) -> Response {
+    gate_page(&state, principal, &headers, "account.html", |principal| {
+        principal.user().is_some()
+    })
+    .await
+}
+
+/// `GET /admin`: the admin console. Other signed-in users go home.
+async fn admin_page(
+    State(state): State<AppState>,
+    principal: Result<Principal, AppError>,
+    headers: HeaderMap,
+) -> Response {
+    gate_page(
+        &state,
+        principal,
+        &headers,
+        "admin.html",
+        Principal::is_admin,
+    )
+    .await
+}
+
+/// Serves page `name` to a signed-in visitor that `allowed` accepts.
+///
+/// Before setup everyone goes to `setup`; visitors without an account
+/// (anonymous or public) go to `login`; signed-in users the page is not for
+/// go home.
+async fn gate_page(
+    state: &AppState,
+    principal: Result<Principal, AppError>,
+    headers: &HeaderMap,
+    name: &str,
+    allowed: impl Fn(&Principal) -> bool,
+) -> Response {
+    match state.setup.is_done(&state.db).await {
+        Ok(true) => {}
+        Ok(false) => return Redirect::to("setup").into_response(),
+        Err(err) => return AppError::from(err).into_response(),
+    }
+    match principal {
+        Ok(principal) if principal.user().is_none() => Redirect::to("login").into_response(),
+        Ok(principal) if allowed(&principal) => serve_page(state, name, headers),
+        Ok(_) => Redirect::to("./").into_response(),
+        Err(AppError::Unauthorized) => Redirect::to("login").into_response(),
+        Err(err) => err.into_response(),
     }
 }
 
@@ -508,7 +566,13 @@ mod tests {
     #[test]
     fn embedded_templates_render() {
         let snapshot = Snapshot::load().expect("templates in web/ render");
-        for page in ["index.html", "login.html", "setup.html"] {
+        for page in [
+            "index.html",
+            "login.html",
+            "setup.html",
+            "account.html",
+            "admin.html",
+        ] {
             assert!(snapshot.pages.contains_key(page), "missing {page}");
         }
     }

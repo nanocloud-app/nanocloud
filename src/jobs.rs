@@ -3,15 +3,19 @@
 //! One task wakes up every [`TICK`] and runs whichever jobs are due. Jobs are
 //! short and independent; a failing job is logged and retried at its next
 //! interval, it never stops the janitor.
-//!
-//! Later milestones add jobs here (audit log pruning).
 
 use std::time::Duration;
 
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
-use crate::{auth::session, clock, db::sessions, state::AppState, upload};
+use crate::{
+    auth::session,
+    clock,
+    db::{audit, sessions, settings},
+    state::AppState,
+    upload,
+};
 
 /// How often the janitor checks for due jobs.
 const TICK: Duration = Duration::from_secs(60);
@@ -27,6 +31,8 @@ enum Job {
     OptimizeDatabase,
     /// End abandoned upload sessions and remove orphaned temp files.
     ExpireUploads,
+    /// Remove audit log entries older than the configured retention.
+    PruneAuditLog,
 }
 
 impl Job {
@@ -36,6 +42,7 @@ impl Job {
         Job::ThrottleCleanup,
         Job::OptimizeDatabase,
         Job::ExpireUploads,
+        Job::PruneAuditLog,
     ];
 
     fn name(self) -> &'static str {
@@ -44,6 +51,7 @@ impl Job {
             Job::ThrottleCleanup => "login throttle cleanup",
             Job::OptimizeDatabase => "optimize database",
             Job::ExpireUploads => "expire stale uploads",
+            Job::PruneAuditLog => "prune audit log",
         }
     }
 
@@ -54,6 +62,7 @@ impl Job {
             Job::ThrottleCleanup => Duration::from_secs(10 * 60),
             Job::OptimizeDatabase => Duration::from_secs(6 * 60 * 60),
             Job::ExpireUploads => Duration::from_secs(15 * 60),
+            Job::PruneAuditLog => Duration::from_secs(24 * 60 * 60),
         }
     }
 
@@ -81,6 +90,23 @@ impl Job {
                     tracing::info!(
                         "janitor: removed {expired} stale upload(s) and {orphans} orphaned temp file(s)"
                     );
+                }
+            }
+            Job::PruneAuditLog => {
+                let pruned = state
+                    .db
+                    .write(|tx| -> rusqlite::Result<usize> {
+                        // 0 days means "keep forever".
+                        let days = settings::AUDIT_RETENTION_DAYS.get(tx)?;
+                        if days == 0 {
+                            return Ok(0);
+                        }
+                        let age = i64::try_from(days * 24 * 60 * 60).unwrap_or(i64::MAX);
+                        audit::prune(tx, clock::now_unix().saturating_sub(age))
+                    })
+                    .await?;
+                if pruned > 0 {
+                    tracing::info!("janitor: removed {pruned} old audit log entries");
                 }
             }
         }
@@ -151,5 +177,50 @@ mod tests {
         for job in Job::ALL {
             job.run(&state).await.unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn audit_retention() {
+        let (_dir, state) = state();
+        let now = clock::now_unix();
+        let count = |state: &AppState| {
+            let state = state.clone();
+            async move {
+                state
+                    .db
+                    .read(|conn| {
+                        conn.query_row("SELECT count(*) FROM audit_log", [], |row| {
+                            row.get::<_, i64>(0)
+                        })
+                    })
+                    .await
+                    .unwrap()
+            }
+        };
+        state
+            .db
+            .write(move |tx| -> rusqlite::Result<()> {
+                for ts in [now - 3 * 86_400, now - 60] {
+                    tx.execute(
+                        "INSERT INTO audit_log (ts, action) VALUES (?1, 'logout')",
+                        [ts],
+                    )?;
+                }
+                settings::AUDIT_RETENTION_DAYS.set(tx, &0)
+            })
+            .await
+            .unwrap();
+
+        // 0 keeps everything.
+        Job::PruneAuditLog.run(&state).await.unwrap();
+        assert_eq!(count(&state).await, 2);
+
+        state
+            .db
+            .write(|tx| settings::AUDIT_RETENTION_DAYS.set(tx, &1))
+            .await
+            .unwrap();
+        Job::PruneAuditLog.run(&state).await.unwrap();
+        assert_eq!(count(&state).await, 1, "only the recent entry is left");
     }
 }

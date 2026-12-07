@@ -9,6 +9,7 @@
 
 import { initTheme } from '../ui/theme.js';
 import { postJson, showError, setBusy, goHome } from './authForm.js';
+import { adoptServerPrefs } from '../prefs.js';
 
 const MIN_PASSWORD_LENGTH = 8;
 const USERNAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
@@ -42,7 +43,9 @@ function init() {
     showError('');
     setBusy(true, 'Creating…');
     try {
-      await postJson('setup', { token, username, password });
+      const me = await postJson('setup', { token, username, password });
+      // Paint the file manager in the account's theme from the start.
+      adoptServerPrefs(me.preferences, { admin: me.principal === 'admin' });
       goHome();
     } catch (err) {
       // A rejected token from the URL must become editable.

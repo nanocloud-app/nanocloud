@@ -47,6 +47,26 @@ pub const DOWNLOAD_RATE_LIMIT_PER_DOWNLOAD: Setting<u64> =
 /// janitor and their temporary files deleted.
 pub const UPLOAD_STALE_HOURS: Setting<u64> = Setting::new("upload_stale_hours", || 24);
 
+/// Permissions given to accounts created in the admin console unless the
+/// admin chooses others (SP-7): uploading only.
+pub const DEFAULT_USER_PERMISSIONS: Setting<Permissions> =
+    Setting::new("default_user_permissions", || Permissions {
+        upload: true,
+        ..Permissions::NONE
+    });
+
+/// Largest file that may be uploaded, in bytes (0 = no limit besides the
+/// free disk space).
+pub const UPLOAD_MAX_SIZE: Setting<u64> = Setting::new("upload_max_size", || 0);
+
+/// Audit log entries older than this many days are deleted by the janitor
+/// (0 = keep them forever).
+pub const AUDIT_RETENTION_DAYS: Setting<u64> = Setting::new("audit_retention_days", || 90);
+
+/// Whether the Info dialog may ask GitHub for a newer release (the only
+/// outgoing request NanoCloud ever makes, and only when asked).
+pub const UPDATE_CHECK: Setting<bool> = Setting::new("update_check", || true);
+
 /// SHA-256 (hex) of the one-time token that authorizes first-run setup.
 /// `None` once setup is complete. See [`crate::auth::setup`].
 pub const SETUP_TOKEN_HASH: Setting<Option<String>> = Setting::new("setup_token_hash", || None);

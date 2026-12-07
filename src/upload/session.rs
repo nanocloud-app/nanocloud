@@ -125,6 +125,7 @@ pub struct Placed {
 pub async fn open(state: &AppState, owner: Owner, request: OpenRequest) -> AppResult<Opened> {
     check_fingerprint(&request.fingerprint)?;
     check_mtime(request.destination.mtime)?;
+    check_size_limit(state, request.size).await?;
     let plan = ChunkPlan::new(request.size, request.chunk_size)
         .ok_or_else(|| AppError::PayloadTooLarge("This file is too large to upload.".into()))?;
     let dir = request.destination.dir.to_string();
@@ -440,6 +441,7 @@ where
             WHOLE_UPLOAD_MAX / (1024 * 1024)
         )));
     }
+    check_size_limit(state, length).await?;
 
     let storage = state.storage.clone();
     let checked = destination.clone();
@@ -643,6 +645,37 @@ fn write_error(err: WriteError, target: &RelPath) -> AppError {
     }
 }
 
+/// Refuses files larger than the admin's upload limit (if one is set).
+async fn check_size_limit(state: &AppState, size: u64) -> AppResult<()> {
+    let limit = state
+        .db
+        .read(|conn| settings::UPLOAD_MAX_SIZE.get(conn))
+        .await?;
+    if limit > 0 && size > limit {
+        return Err(AppError::PayloadTooLarge(format!(
+            "Files may be at most {} large.",
+            human_size(limit)
+        )));
+    }
+    Ok(())
+}
+
+/// `1.5 GiB`-style sizes for messages.
+fn human_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["bytes", "KiB", "MiB", "GiB", "TiB"];
+    let mut value = bytes as f64;
+    let mut unit = 0;
+    while value >= 1024.0 && unit + 1 < UNITS.len() {
+        value /= 1024.0;
+        unit += 1;
+    }
+    if unit == 0 || value.fract() == 0.0 {
+        format!("{value:.0} {}", UNITS[unit])
+    } else {
+        format!("{value:.1} {}", UNITS[unit])
+    }
+}
+
 fn check_fingerprint(fingerprint: &str) -> AppResult<()> {
     if fingerprint.is_empty() || fingerprint.len() > MAX_FINGERPRINT_LEN {
         return Err(AppError::BadRequest(format!(
@@ -717,5 +750,12 @@ mod tests {
         check_mtime(Some(0)).unwrap();
         assert!(check_mtime(Some(-1)).is_err());
         assert!(check_mtime(Some(MAX_MTIME + 1)).is_err());
+    }
+
+    #[test]
+    fn sizes_in_messages() {
+        assert_eq!(human_size(500), "500 bytes");
+        assert_eq!(human_size(2048), "2 KiB");
+        assert_eq!(human_size(1536 * 1024 * 1024), "1.5 GiB");
     }
 }

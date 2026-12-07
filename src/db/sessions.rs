@@ -4,8 +4,12 @@
 //! only stores and queries rows.
 
 use rusqlite::{Connection, OptionalExtension};
+use serde::Serialize;
 
-use crate::db::users::{USER_COLUMNS, User, user_from_row};
+use crate::{
+    db::users::{USER_COLUMNS, User, user_from_row},
+    hash,
+};
 
 /// A new session row.
 pub struct NewSession<'a> {
@@ -68,6 +72,64 @@ pub fn find_active(
     .optional()
 }
 
+/// A session as shown in session lists ("signed in on these devices").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionInfo {
+    /// The token hash in hex: identifies the session in revoke requests.
+    /// It cannot be turned back into the token, so it grants no access.
+    pub id: String,
+    pub user_id: i64,
+    pub username: String,
+    pub created_at: i64,
+    pub last_seen_at: i64,
+    pub expires_at: i64,
+    pub ip: Option<String>,
+    pub user_agent: Option<String>,
+}
+
+/// Which sessions [`list_active`] returns.
+#[derive(Debug, Clone, Copy)]
+pub enum Whose {
+    Everyone,
+    User(i64),
+}
+
+/// Sessions still valid at `now` (see [`find_active`]), most recently used
+/// first.
+pub fn list_active(
+    conn: &Connection,
+    whose: Whose,
+    now: i64,
+    idle_cutoff: i64,
+) -> rusqlite::Result<Vec<SessionInfo>> {
+    let user_id = match whose {
+        Whose::Everyone => None,
+        Whose::User(id) => Some(id),
+    };
+    let mut stmt = conn.prepare(
+        "SELECT s.token_hash, s.user_id, u.username, s.created_at, s.last_seen_at,
+                s.expires_at, s.ip, s.user_agent
+         FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.expires_at > ?1 AND s.last_seen_at > ?2 AND u.disabled = 0
+           AND (?3 IS NULL OR s.user_id = ?3)
+         ORDER BY s.last_seen_at DESC",
+    )?;
+    stmt.query_map((now, idle_cutoff, user_id), |row| {
+        Ok(SessionInfo {
+            id: hash::to_hex(&row.get::<_, Vec<u8>>(0)?),
+            user_id: row.get(1)?,
+            username: row.get(2)?,
+            created_at: row.get(3)?,
+            last_seen_at: row.get(4)?,
+            expires_at: row.get(5)?,
+            ip: row.get(6)?,
+            user_agent: row.get(7)?,
+        })
+    })?
+    .collect()
+}
+
 /// Marks the session as used at `now` (drives the idle timeout).
 pub fn touch(conn: &Connection, token_hash: &[u8; 32], now: i64) -> rusqlite::Result<()> {
     conn.execute(
@@ -84,6 +146,40 @@ pub fn delete(conn: &Connection, token_hash: &[u8; 32]) -> rusqlite::Result<bool
         [&token_hash[..]],
     )?;
     Ok(deleted > 0)
+}
+
+/// Deletes one session (an admin revoking it) and returns whose it was, or
+/// `None` if it did not exist.
+pub fn revoke(conn: &Connection, token_hash: &[u8; 32]) -> rusqlite::Result<Option<i64>> {
+    conn.query_row(
+        "DELETE FROM sessions WHERE token_hash = ?1 RETURNING user_id",
+        [&token_hash[..]],
+        |row| row.get(0),
+    )
+    .optional()
+}
+
+/// Deletes one session if it belongs to `user_id` (revoking one's own
+/// session). Returns `false` if there is no such session of that user.
+pub fn delete_own(
+    conn: &Connection,
+    token_hash: &[u8; 32],
+    user_id: i64,
+) -> rusqlite::Result<bool> {
+    let deleted = conn.execute(
+        "DELETE FROM sessions WHERE token_hash = ?1 AND user_id = ?2",
+        (&token_hash[..], user_id),
+    )?;
+    Ok(deleted > 0)
+}
+
+/// Deletes every session of a user but `keep` (after a password change,
+/// the device that made it stays signed in). Returns how many.
+pub fn delete_others(conn: &Connection, user_id: i64, keep: &[u8; 32]) -> rusqlite::Result<usize> {
+    conn.execute(
+        "DELETE FROM sessions WHERE user_id = ?1 AND token_hash != ?2",
+        (user_id, &keep[..]),
+    )
 }
 
 /// Deletes every session of a user (password reset, account disabled).
@@ -180,6 +276,50 @@ mod tests {
         // Only session 1 has been idle since before 1500.
         assert_eq!(purge_expired(&conn, 1600, 1500).unwrap(), 1);
         assert_eq!(delete_for_user(&conn, user_id).unwrap(), 1);
+    }
+
+    #[test]
+    fn listing_and_revoking() {
+        let (conn, alice) = setup();
+        let bob = users::create(
+            &conn,
+            &NewUser {
+                username: "bob",
+                password_hash: "x",
+                role: Role::User,
+                permissions: Permissions::default(),
+            },
+        )
+        .unwrap();
+        insert(&conn, &session(&[1u8; 32], alice)).unwrap();
+        insert(&conn, &session(&[2u8; 32], alice)).unwrap();
+        insert(&conn, &session(&[3u8; 32], bob)).unwrap();
+        touch(&conn, &[2u8; 32], 1200).unwrap();
+
+        let all = list_active(&conn, Whose::Everyone, 1500, 0).unwrap();
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[0].id, hash::to_hex(&[2u8; 32]), "most recent first");
+        let mine = list_active(&conn, Whose::User(alice), 1500, 0).unwrap();
+        assert!(mine.iter().all(|s| s.username == "alice") && mine.len() == 2);
+        // Expired sessions are not listed.
+        assert!(
+            list_active(&conn, Whose::Everyone, 2500, 0)
+                .unwrap()
+                .is_empty()
+        );
+
+        // Someone else's session cannot be revoked as one's own.
+        assert!(!delete_own(&conn, &[3u8; 32], alice).unwrap());
+        assert!(delete_own(&conn, &[1u8; 32], alice).unwrap());
+
+        insert(&conn, &session(&[4u8; 32], alice)).unwrap();
+        assert_eq!(delete_others(&conn, alice, &[2u8; 32]).unwrap(), 1);
+        let left = list_active(&conn, Whose::User(alice), 1500, 0).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].id, hash::to_hex(&[2u8; 32]));
+
+        assert_eq!(revoke(&conn, &[3u8; 32]).unwrap(), Some(bob));
+        assert_eq!(revoke(&conn, &[3u8; 32]).unwrap(), None);
     }
 
     #[test]

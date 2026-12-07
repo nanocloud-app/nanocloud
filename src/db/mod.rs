@@ -16,6 +16,7 @@
 pub mod audit;
 pub mod backup;
 pub mod migrate;
+pub mod prefs;
 pub mod sessions;
 pub mod settings;
 pub mod uploads;

@@ -1,0 +1,457 @@
+/* =====================================================
+   CONSOLE PAGES — the admin console and the account page
+   A header bar, optional tabs, and cards holding forms
+   and tables. Built from the tokens in variables.css, so
+   both themes work without extra rules.
+   ===================================================== */
+
+.console-page {
+  min-height: 100vh;
+  background: var(--color-bg-body);
+  color: var(--color-text-primary);
+}
+
+/* ----- Header ----- */
+
+.console-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-6);
+  background: var(--gradient-primary-alt);
+  color: white;
+}
+
+.console-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: inherit;
+  text-decoration: none;
+  font-weight: var(--font-weight-semibold);
+}
+
+.console-logo {
+  width: 28px;
+  height: 28px;
+}
+
+.console-title {
+  margin: 0;
+  padding-left: var(--space-3);
+  border-left: 1px solid rgba(255, 255, 255, 0.4);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-medium);
+}
+
+.console-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+/* ----- Tabs ----- */
+
+.console-tabs {
+  display: flex;
+  gap: var(--space-1);
+  padding: 0 var(--space-6);
+  overflow-x: auto;
+  background: var(--color-bg-primary);
+  border-bottom: 1px solid var(--color-border-secondary);
+}
+
+.console-tab {
+  padding: var(--space-3) var(--space-4);
+  border: none;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.console-tab:hover {
+  color: var(--color-interactive-hover);
+}
+
+.console-tab.active {
+  color: var(--color-interactive);
+  border-bottom-color: var(--color-interactive);
+}
+
+.console-tab:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: -2px;
+}
+
+/* ----- Layout ----- */
+
+.console-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: var(--space-6);
+}
+
+.console-main-wide {
+  max-width: 80rem;
+}
+
+.console-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.console-panel[hidden] {
+  display: none;
+}
+
+.console-card {
+  padding: var(--space-6);
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border-secondary);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--shadow-sm);
+}
+
+.console-card h2 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* Section headings after the first one, inside a long form. */
+.console-card h2:not(:first-child) {
+  margin-top: var(--space-6);
+}
+
+.console-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.console-card-head h2 {
+  margin: 0;
+}
+
+.console-hint {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-sm);
+  color: var(--color-text-tertiary);
+}
+
+.console-empty {
+  color: var(--color-text-tertiary);
+  font-style: italic;
+}
+
+/* ----- Forms ----- */
+
+.console-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.console-form label:not(.checkbox-label) {
+  margin-top: var(--space-2);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.console-form .checkbox-label {
+  margin: var(--space-1) 0;
+}
+
+.console-page input[type="text"],
+.console-page input[type="password"],
+.console-page input[type="number"],
+.console-page select {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border-primary);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+}
+
+.console-page input:focus-visible,
+.console-page select:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 1px;
+}
+
+/* The "Add a user" form: fields side by side, wrapping on small screens. */
+.console-form-inline {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-4);
+}
+
+.console-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 12rem;
+}
+
+.console-field label:not(.checkbox-label) {
+  margin-top: 0;
+}
+
+.console-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--space-4);
+}
+
+.console-perms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-2) 0;
+  padding: 0;
+  border: none;
+}
+
+.console-perms legend {
+  width: 100%;
+  margin-bottom: var(--space-1);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+}
+
+.console-perms:disabled {
+  opacity: 0.5;
+}
+
+.console-perms-compact {
+  gap: var(--space-1) var(--space-3);
+  margin: 0;
+  min-width: 15rem;
+}
+
+.console-perms-compact .checkbox-label input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+}
+
+.console-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.console-form-inline .console-form-actions {
+  margin-top: 0;
+}
+
+.console-inline-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.console-error {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-error-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-error-bg);
+  color: var(--color-error-text);
+  font-size: var(--font-size-sm);
+}
+
+.console-error[hidden] {
+  display: none;
+}
+
+/* ----- Tables ----- */
+
+.console-table-wrap {
+  overflow-x: auto;
+}
+
+.console-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+}
+
+.console-table th,
+.console-table td {
+  padding: var(--space-3);
+  border-bottom: 1px solid var(--color-border-subtle);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.console-table th {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.console-table-dense th,
+.console-table-dense td {
+  padding: var(--space-2) var(--space-3);
+}
+
+.console-row-muted td {
+  color: var(--color-text-tertiary);
+}
+
+.console-actions {
+  text-align: right;
+}
+
+.console-actions .btn {
+  margin: var(--space-1) 0 var(--space-1) var(--space-1);
+}
+
+.console-nowrap {
+  white-space: nowrap;
+}
+
+.console-break {
+  word-break: break-word;
+}
+
+.console-badge {
+  display: inline-block;
+  margin-left: var(--space-2);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  vertical-align: middle;
+}
+
+.console-badge-info {
+  background: var(--color-info-bg);
+  color: var(--color-info-text);
+  border: 1px solid var(--color-info-border);
+}
+
+.console-badge-warning {
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  border: 1px solid var(--color-warning-border);
+}
+
+/* ----- Overview figures ----- */
+
+.console-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: var(--space-4);
+}
+
+.console-stat {
+  padding: var(--space-4) var(--space-5);
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border-secondary);
+  border-radius: var(--radius-xl);
+}
+
+.console-stat-label {
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.console-stat-value {
+  margin: var(--space-1) 0;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+}
+
+.console-stat-detail {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.console-stat-bar {
+  height: 6px;
+  margin: var(--space-2) 0;
+  border-radius: var(--radius-full);
+  background: var(--color-bg-tertiary);
+  overflow: hidden;
+}
+
+.console-stat-bar span {
+  display: block;
+  height: 100%;
+  background: var(--color-interactive);
+}
+
+/* ----- Generated-password dialog ----- */
+
+.console-dialog {
+  max-width: 28rem;
+  padding: var(--space-6);
+  border: 1px solid var(--color-border-secondary);
+  border-radius: var(--radius-2xl);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-xl);
+}
+
+.console-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.console-dialog h2 {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-lg);
+}
+
+.console-secret code {
+  display: block;
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-tertiary);
+  font-size: var(--font-size-lg);
+  word-break: break-all;
+  user-select: all;
+}
+
+/* ----- Small screens ----- */
+
+@media (max-width: 640px) {
+  .console-header,
+  .console-tabs,
+  .console-main {
+    padding-left: var(--space-3);
+    padding-right: var(--space-3);
+  }
+
+  .console-card {
+    padding: var(--space-4);
+  }
+
+  .console-field {
+    min-width: 100%;
+  }
+}
