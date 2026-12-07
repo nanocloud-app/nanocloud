@@ -202,6 +202,7 @@ async fn revalidation_costs_a_304() {
     let first = app.get(FILM).await;
     let etag = first.header("etag").unwrap().to_owned();
     let last_modified = first.header("last-modified").unwrap().to_owned();
+    assert!(first.header("content-security-policy").is_some(), "inline");
 
     for (name, value) in [
         (header::IF_NONE_MATCH, etag.as_str()),
@@ -212,6 +213,11 @@ async fn revalidation_costs_a_304() {
         assert!(response.body.is_empty());
         assert_eq!(response.header("etag"), Some(etag.as_str()));
         assert_eq!(response.header("cache-control"), Some("private, no-cache"));
+        // The 304 repeats the file's own policy and framing rule, never
+        // the strict defaults (see `api::security`).
+        for name in ["content-security-policy", "x-frame-options", "content-type"] {
+            assert_eq!(response.header(name), first.header(name), "{name}");
+        }
     }
 
     // Another version is sent in full.

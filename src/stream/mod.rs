@@ -91,10 +91,6 @@ pub async fn respond(outgoing: Outgoing, request: &HeaderMap) -> io::Result<Resp
     }
     headers.insert(header::CACHE_CONTROL, CACHE_CONTROL);
 
-    if validators.not_modified(request) {
-        return Ok((StatusCode::NOT_MODIFIED, headers).into_response());
-    }
-
     let mime = match mime::from_name(&name) {
         Some(mime) => mime,
         None => mime::sniff(&read_head(&mut file).await?),
@@ -115,6 +111,13 @@ pub async fn respond(outgoing: Outgoing, request: &HeaderMap) -> io::Result<Resp
             header::X_FRAME_OPTIONS,
             HeaderValue::from_static("SAMEORIGIN"),
         );
+    }
+
+    // Checked only now so that a 304 repeats the type, disposition and
+    // policy of a full answer: browsers copy a 304's headers onto their
+    // cached copy (see `api::security`).
+    if validators.not_modified(request) {
+        return Ok((StatusCode::NOT_MODIFIED, headers).into_response());
     }
 
     let (status, start, length) = match requested_range(request, &validators, size) {
