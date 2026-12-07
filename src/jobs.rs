@@ -4,14 +4,14 @@
 //! short and independent; a failing job is logged and retried at its next
 //! interval, it never stops the janitor.
 //!
-//! Later milestones add jobs here (stale uploads, audit log pruning).
+//! Later milestones add jobs here (audit log pruning).
 
 use std::time::Duration;
 
 use tokio::time::{Instant, MissedTickBehavior};
 use tokio_util::sync::CancellationToken;
 
-use crate::{auth::session, clock, db::sessions, state::AppState};
+use crate::{auth::session, clock, db::sessions, state::AppState, upload};
 
 /// How often the janitor checks for due jobs.
 const TICK: Duration = Duration::from_secs(60);
@@ -25,6 +25,8 @@ enum Job {
     ThrottleCleanup,
     /// Refresh SQLite's query-planner statistics.
     OptimizeDatabase,
+    /// End abandoned upload sessions and remove orphaned temp files.
+    ExpireUploads,
 }
 
 impl Job {
@@ -33,6 +35,7 @@ impl Job {
         Job::PurgeSessions,
         Job::ThrottleCleanup,
         Job::OptimizeDatabase,
+        Job::ExpireUploads,
     ];
 
     fn name(self) -> &'static str {
@@ -40,6 +43,7 @@ impl Job {
             Job::PurgeSessions => "purge expired sessions",
             Job::ThrottleCleanup => "login throttle cleanup",
             Job::OptimizeDatabase => "optimize database",
+            Job::ExpireUploads => "expire stale uploads",
         }
     }
 
@@ -49,6 +53,7 @@ impl Job {
             Job::PurgeSessions => Duration::from_secs(60 * 60),
             Job::ThrottleCleanup => Duration::from_secs(10 * 60),
             Job::OptimizeDatabase => Duration::from_secs(6 * 60 * 60),
+            Job::ExpireUploads => Duration::from_secs(15 * 60),
         }
     }
 
@@ -69,6 +74,15 @@ impl Job {
                 state.throttle.collect_garbage();
             }
             Job::OptimizeDatabase => state.db.optimize().await?,
+            Job::ExpireUploads => {
+                let expired = upload::session::expire_stale(state).await?;
+                let orphans = upload::session::remove_orphans(state).await?;
+                if expired + orphans > 0 {
+                    tracing::info!(
+                        "janitor: removed {expired} stale upload(s) and {orphans} orphaned temp file(s)"
+                    );
+                }
+            }
         }
         Ok(())
     }

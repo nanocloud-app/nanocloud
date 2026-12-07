@@ -31,17 +31,31 @@ export const TOAST_AUTO_DISMISS_MS = 5000;
 // UPLOAD CONFIGURATION
 // =====================================
 
-/** Maximum concurrent uploads */
+/** Files uploaded at the same time */
 export const MAX_CONCURRENT_UPLOADS = 3;
 
-/** Chunk size for large file uploads (2MB) */
-export const CHUNK_SIZE = 2 * 1024 * 1024;
+/** Chunks of one file sent at the same time */
+export const PARALLEL_CHUNKS = 3;
 
-/** Threshold for using chunked upload (files larger than this use chunking) */
-export const CHUNKED_UPLOAD_THRESHOLD = CHUNK_SIZE;
+/** Preferred chunk size (the server may pick another one for huge files) */
+export const CHUNK_SIZE = 8 * 1024 * 1024;
 
-/** Maximum retry attempts per chunk */
-export const MAX_CHUNK_RETRIES = 3;
+/**
+ * Files up to this size are sent in a single request; larger ones in
+ * chunks, which can be resumed. Must not exceed the server's limit (8 MiB).
+ */
+export const WHOLE_UPLOAD_MAX = 8 * 1024 * 1024;
+
+/**
+ * Attempts per request when the connection drops or the server is busy,
+ * waiting a little longer each time (1 s, 2 s, 4 s ... up to 30 s).
+ */
+export const MAX_UPLOAD_ATTEMPTS = 8;
+export const RETRY_BASE_DELAY_MS = 1000;
+export const RETRY_MAX_DELAY_MS = 30 * 1000;
+
+/** localStorage key prefix remembering upload session IDs, for resuming */
+export const UPLOAD_SESSION_KEY_PREFIX = 'nanocloud-upload:';
 
 // =====================================
 // CSS CLASSES

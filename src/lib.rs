@@ -35,11 +35,11 @@ pub mod auth;
 pub mod fs;
 pub mod perms;
 pub mod stream;
+pub mod upload;
 
-// Placeholders, filled in by later milestones (see plan.md). They are
+// Placeholder, filled in by a later milestone (see plan.md). It is
 // declared now so the module map is visible from day one.
 pub mod update;
-pub mod upload;
 
 /// Builds the complete HTTP application.
 ///

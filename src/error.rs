@@ -47,6 +47,14 @@ pub enum AppError {
     #[error("{0}")]
     Conflict(String),
 
+    /// The request body is larger than this endpoint accepts (413).
+    #[error("{0}")]
+    PayloadTooLarge(String),
+
+    /// The disk is too full for this (507).
+    #[error("{0}")]
+    InsufficientStorage(String),
+
     /// Too many attempts; the client may retry after the given time (429).
     #[error("Too many attempts. Try again in {} seconds.", retry_after.as_secs().max(1))]
     TooManyRequests { retry_after: std::time::Duration },
@@ -64,6 +72,8 @@ impl AppError {
             Self::Forbidden(_) => StatusCode::FORBIDDEN,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::InsufficientStorage(_) => StatusCode::INSUFFICIENT_STORAGE,
             Self::TooManyRequests { .. } => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
@@ -78,6 +88,8 @@ impl AppError {
             Self::Forbidden(_) => "forbidden",
             Self::NotFound(_) => "not_found",
             Self::Conflict(_) => "conflict",
+            Self::PayloadTooLarge(_) => "payload_too_large",
+            Self::InsufficientStorage(_) => "insufficient_storage",
             Self::TooManyRequests { .. } => "too_many_requests",
             Self::Internal(_) => "internal",
         }

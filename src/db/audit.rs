@@ -24,6 +24,8 @@ pub enum Action {
     Renamed,
     Moved,
     Deleted,
+    /// A file was uploaded (chunked or whole).
+    Uploaded,
 }
 
 impl Action {
@@ -39,6 +41,7 @@ impl Action {
             Action::Renamed => "fs.rename",
             Action::Moved => "fs.move",
             Action::Deleted => "fs.delete",
+            Action::Uploaded => "fs.upload",
         }
     }
 }

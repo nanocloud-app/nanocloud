@@ -1,14 +1,34 @@
 // uploader.js
 // High-level upload orchestrator focusing on readability and low nesting.
 // Validates files, shows a progress panel, uploads with limited concurrency,
-// updates UI on completion, and refreshes the listing.
+// updates UI on completion, and refreshes the listing. Uploading one file
+// (chunks, retries, resume) is done by upload/chunked.js.
 
 import { MAX_CONCURRENT_UPLOADS, UPLOAD_PROGRESS_AUTO_HIDE_MS } from './constants.js';
 import { getCurrentPath, hasExistingName, markExistingName, requestRefresh } from './state.js';
 import { sanitizeFilename, sanitizeSegment } from './utils.js';
 import { showError } from './ui/toast.js';
-import { showPanel, hidePanel, hideModal, hideFab, showFab, clearAll, createItem } from './ui/progress.js';
-import { uploadFile } from './api.js';
+import {
+  showPanel, hidePanel, hideModal, hideFab, showFab, clearAll, createItem, setOverallProgress,
+} from './ui/progress.js';
+import { UploadTask, UploadCancelled } from './upload/chunked.js';
+
+/** Uploads running in this page; leaving the page asks for confirmation. */
+let running = 0;
+window.addEventListener('beforeunload', event => {
+  if (running > 0) event.preventDefault();
+});
+
+/**
+ * The task uploading `sanitizedPath` (relative to folder `base`): the
+ * file goes to the path's folder part, created as needed.
+ */
+function taskFor(file, base, sanitizedPath) {
+  const segments = sanitizedPath.split('/');
+  const name = segments.pop();
+  const dir = [base, ...segments].filter(Boolean).join('/');
+  return new UploadTask(file, { dir, name, createFolders: segments.length > 0 });
+}
 
 /**
  * Sanitize a relative path by sanitizing each segment.
@@ -90,50 +110,74 @@ export async function uploadFiles(fileItems, concurrency = MAX_CONCURRENT_UPLOAD
   hideModal();
   hideFab();
 
-  // Create per-file UI entries for valid files
-  const uiMap = new Map();
-  for (const { file, relativePath, sanitizedPath } of toUpload) {
-    // Display the relative path in UI for clarity
-    const displayName = relativePath;
-    uiMap.set(sanitizedPath, createItem(displayName, sanitizedPath));
-  }
+  // One task and one progress entry per valid file. The folder is fixed
+  // now: navigating away while uploading does not change the destination.
+  const base = getCurrentPath();
+  const jobs = toUpload.map(({ file, relativePath, sanitizedPath }) => {
+    const task = taskFor(file, base, sanitizedPath);
+    const ui = createItem(relativePath, sanitizedPath, {
+      onPause: () => task.pause(),
+      onResume: () => task.resume(),
+      onCancel: () => task.cancel(),
+    });
+    return { task, ui, relativePath, sanitizedPath, fraction: 0 };
+  });
 
   // Create UI entries for invalid files and show errors
-  for (const { file, relativePath, error } of invalidFiles) {
+  for (const { relativePath, error } of invalidFiles) {
     const ui = createItem(relativePath, relativePath);
     ui.markError();
     ui.setErrorMessage(error);
   }
+
+  // Overall progress, weighted by file size.
+  const totalBytes = jobs.reduce((sum, job) => sum + job.task.file.size, 0);
+  const updateOverall = () => {
+    const done = jobs.reduce((sum, job) => sum + job.fraction * job.task.file.size, 0);
+    setOverallProgress(totalBytes ? (done / totalBytes) * 100 : 100);
+  };
+  updateOverall();
 
   // Simple worker-pool to limit concurrency
   let index = 0;
   const results = [];
 
   async function worker() {
-    while (index < toUpload.length) {
-      const current = index++;
-      const { file, relativePath, sanitizedPath } = toUpload[current];
-      const ui = uiMap.get(sanitizedPath);
+    while (index < jobs.length) {
+      const job = jobs[index++];
+      job.task.onProgress = fraction => {
+        job.fraction = fraction;
+        job.ui.setProgress(fraction * 100);
+        updateOverall();
+      };
 
       try {
-        await uploadFile(file, getCurrentPath(), sanitizedPath, pct => ui.setProgress(pct));
-        ui.markComplete();
+        await job.task.run();
+        job.ui.markComplete();
         // Mark top-level name as existing for duplicate checking
-        markExistingName(sanitizedPath.split('/')[0]);
+        markExistingName(job.sanitizedPath.split('/')[0]);
         results.push({ ok: true });
       } catch (err) {
-        ui.markError();
-        ui.setErrorMessage(err.message || String(err));
-        showError(`Upload failed for "${relativePath}": ${err.message || err}`);
+        if (err instanceof UploadCancelled) {
+          job.ui.markCancelled();
+          results.push({ ok: true });
+          continue;
+        }
+        job.ui.markError();
+        job.ui.setErrorMessage(err.message || String(err));
+        showError(`Upload failed for "${job.relativePath}": ${err.message || err}`);
         results.push({ ok: false });
       }
     }
   }
 
+  running += 1;
   const workers = [];
-  const limit = Math.max(1, Math.min(concurrency, toUpload.length));
+  const limit = Math.max(1, Math.min(concurrency, jobs.length));
   for (let i = 0; i < limit; i++) workers.push(worker());
   await Promise.all(workers);
+  running -= 1;
+  setOverallProgress(null);
 
   // Refresh list and storage once at the end using optimized request tracking
   requestRefresh(true); // Force refresh after successful uploads

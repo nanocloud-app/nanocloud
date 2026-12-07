@@ -196,11 +196,105 @@ export function contentUrl(path, { download = false } = {}) {
   return apiUrl('files/content', { path, download });
 }
 
+// ------------------------------------------------------------ uploads
+//
+// The raw upload endpoints. The upload logic (chunking, retries, resume)
+// lives in upload/chunked.js.
+
 /**
- * Uploads one file to `relativePath` below folder `path`.
- * Uploads are rebuilt in M6 (resumable, chunked); until then they are
- * refused here rather than sent to an endpoint that does not exist.
+ * Opens an upload session, or gets back an existing one for the same file
+ * (`resumed: true`). Answers `{id, path, size, chunkSize, totalChunks,
+ * received: [[first, last], ...], bytesReceived, complete, resumed}`.
  */
-export async function uploadFile(_file, _path, _relativePath, _onProgress) {
-  throw new ApiError(501, 'not_implemented', 'Uploading is not available in this build yet.');
+export function openUpload({ path, name, size, fingerprint, chunkSize, mtime, createFolders }) {
+  return request('POST', 'uploads', {
+    body: { path, name, size, fingerprint, chunkSize, mtime, createFolders },
+  });
+}
+
+/** The progress of an upload session (same shape as openUpload). */
+export function uploadStatus(id, { signal } = {}) {
+  return request('GET', `uploads/${encodeURIComponent(id)}`, { signal });
+}
+
+/** Moves a finished upload into place: `{path, entry}`. */
+export function completeUpload(id) {
+  return request('POST', `uploads/${encodeURIComponent(id)}/complete`);
+}
+
+/** Ends an upload session and frees its disk space. */
+export function cancelUpload(id) {
+  return request('DELETE', `uploads/${encodeURIComponent(id)}`);
+}
+
+/**
+ * Sends raw bytes with XMLHttpRequest, which (unlike fetch) reports upload
+ * progress. Resolves with the parsed JSON answer (null for 204).
+ * @param {string} method
+ * @param {string} url
+ * @param {Blob} blob
+ * @param {{onProgress?: (sentBytes:number) => void, signal?: AbortSignal}} options
+ */
+function sendBlob(method, url, blob, { onProgress, signal } = {}) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open(method, url);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    if (onProgress) xhr.upload.onprogress = event => onProgress(event.loaded);
+
+    const onAbort = () => xhr.abort();
+    signal?.addEventListener('abort', onAbort, { once: true });
+    const settle = () => signal?.removeEventListener('abort', onAbort);
+
+    xhr.onload = () => {
+      settle();
+      if (xhr.status === 401) {
+        goToLogin();
+        return;
+      }
+      let body = null;
+      try {
+        body = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+      } catch {
+        // Not JSON (e.g. a proxy's error page): handled below.
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(body);
+        return;
+      }
+      const code = body?.error?.code || 'http_' + xhr.status;
+      const message = body?.error?.message || `The server answered ${xhr.status}.`;
+      const error = new ApiError(xhr.status, code, message);
+      error.retryAfter = Number(xhr.getResponseHeader('Retry-After')) || 0;
+      reject(error);
+    };
+    xhr.onerror = () => {
+      settle();
+      reject(new ApiError(0, 'network', 'Cannot reach the server. Check your connection and try again.'));
+    };
+    xhr.onabort = () => {
+      settle();
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    xhr.send(blob);
+  });
+}
+
+/** Stores chunk `index` of an upload session. */
+export function putChunk(id, index, blob, options) {
+  return sendBlob('PUT', apiUrl(`uploads/${encodeURIComponent(id)}/chunks/${index}`), blob, options);
+}
+
+/**
+ * Uploads a small file in one request (see WHOLE_UPLOAD_MAX):
+ * `{path, entry}`.
+ */
+export function uploadWhole({ path, name, mtime, createFolders }, file, options) {
+  const url = apiUrl('uploads/file', { path, name, mtime, createFolders });
+  return sendBlob('POST', url, file, options);
 }

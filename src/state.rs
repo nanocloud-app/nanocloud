@@ -8,6 +8,7 @@ use crate::{
     db::Db,
     fs::Storage,
     stream::DownloadThrottle,
+    upload::Uploads,
     web::Frontend,
 };
 
@@ -24,6 +25,8 @@ pub struct AppState {
     pub throttle: Arc<LoginThrottle>,
     /// The bandwidth shared by all downloads, when it is limited.
     pub downloads: Arc<DownloadThrottle>,
+    /// Uploads in progress: locks and write slots.
+    pub uploads: Arc<Uploads>,
     /// Whether the first admin has been created.
     pub setup: Arc<SetupStatus>,
 }

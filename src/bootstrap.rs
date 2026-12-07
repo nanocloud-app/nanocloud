@@ -27,6 +27,7 @@ use crate::{
     fs::Storage,
     state::AppState,
     stream::DownloadThrottle,
+    upload::Uploads,
     web::{self, Frontend},
 };
 
@@ -71,6 +72,7 @@ pub fn bootstrap(
     // one could not be printed again anyway.
     let setup_token = setup::issue_if_pending(&conn).context("cannot issue a setup token")?;
 
+    let uploads = Arc::new(Uploads::new(config.uploads_dir()));
     let state = AppState {
         db: Db::new(conn, &db_path),
         config: Arc::new(config),
@@ -78,6 +80,7 @@ pub fn bootstrap(
         web: Arc::new(frontend),
         throttle: Arc::new(LoginThrottle::new()),
         downloads: Arc::new(DownloadThrottle::default()),
+        uploads,
         setup: Arc::new(SetupStatus::new(setup_token.is_none())),
     };
     let report = StartupReport {

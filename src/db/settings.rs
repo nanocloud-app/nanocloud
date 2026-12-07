@@ -43,6 +43,10 @@ pub const DOWNLOAD_RATE_LIMIT: Setting<u64> = Setting::new("download_rate_limit"
 pub const DOWNLOAD_RATE_LIMIT_PER_DOWNLOAD: Setting<u64> =
     Setting::new("download_rate_limit_per_download", || 0);
 
+/// Uploads that received nothing for this many hours are cancelled by the
+/// janitor and their temporary files deleted.
+pub const UPLOAD_STALE_HOURS: Setting<u64> = Setting::new("upload_stale_hours", || 24);
+
 /// SHA-256 (hex) of the one-time token that authorizes first-run setup.
 /// `None` once setup is complete. See [`crate::auth::setup`].
 pub const SETUP_TOKEN_HASH: Setting<Option<String>> = Setting::new("setup_token_hash", || None);

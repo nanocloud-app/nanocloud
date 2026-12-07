@@ -90,9 +90,11 @@ nanocloud/
 │   │   └── platform.rs           # rename_noreplace, preallocate, fsync_dir — per-OS with fallbacks
 │   │
 │   ├── upload/
-│   │   ├── mod.rs                # UploadEngine (create, put_chunk, status, complete, cancel)
+│   │   ├── mod.rs                # Uploads (part-file dir, per-session fences, write slots), IDs, limits
+│   │   ├── session.rs            # open/resume, status, write_chunk, complete, cancel, whole-file, janitor sweeps
 │   │   ├── bitmap.rs             # compact received-chunk bitmap
-│   │   └── writer.rs             # stream body → positioned write, length / CRC32C validation
+│   │   ├── writer.rs             # stream body → positioned write, length / CRC32C validation, idle timeout
+│   │   └── finish.rs             # destination checks, create folders, mtime + fsync + no-replace rename
 │   │
 │   ├── stream/
 │   │   ├── mod.rs                # respond(Outgoing{file, name, download, …}, req headers) -> Response
@@ -142,9 +144,9 @@ nanocloud/
 │           ├── nav.js            # deep links `#/a/b` (SH-1), history entries for the back button
 │           ├── prefs.js          # server-synced prefs ↔ localStorage mirror
 │           ├── banners.js        # stale-build reload banner, update-available hint
+│           ├── uploader.js       # orchestrator (existing file, adapted): validation, panel, 3 files at a time
 │           ├── upload/
-│           │   ├── uploader.js   # orchestrator (existing uploader.js, adapted)
-│           │   └── chunked.js    # new protocol: session, parallel chunks, resume, retry
+│           │   └── chunked.js    # UploadTask: whole or chunked, parallel chunks, resume, retry, pause/cancel
 │           ├── ui/               # existing ui/*.js modules, adapted for permissions
 │           ├── pages/
 │           │   ├── authForm.js   # shared helpers of the login and setup pages
@@ -215,7 +217,7 @@ Each milestone that needs new tables adds its own migration (`0001_init` in M1, 
 | `sessions` | `token_hash` PK, `user_id` FK→users ON DELETE CASCADE, `created_at`, `last_seen_at`, `expires_at`, `ip`, `user_agent` | only `sha256(token)` stored |
 | `user_prefs` | `user_id` PK FK, `prefs` JSON, `updated_at` | theme, view, sort, show_hidden |
 | `settings` | `key` PK, `value` JSON | `public_enabled`, `public_perms`, `default_user_perms`, `read_only`, limits, `update_check`, hashed `setup_token` |
-| `uploads` | `id` PK (random), `owner_user_id` NULL, `owner_session` NULL (public), `dir`, `name`, `size`, `mtime`, `fingerprint`, `chunk_size`, `total_chunks`, `received` BLOB, `bytes_received`, `created_at`, `updated_at` | resume lookup index on `(owner, dir, name, fingerprint)` |
+| `uploads` | `id` PK (128 random bits, hex), `owner_user_id` NULL (public), `dir`, `name`, `create_folders`, `size`, `mtime`, `fingerprint`, `chunk_size`, `total_chunks`, `received` BLOB, `created_at`, `updated_at` | resume index on `(owner_user_id, dir, name, fingerprint)`; `updated_at` index for expiry. Public sessions are found by ID only |
 | `shares` | `token_hash` PK, `path`, `kind`, `created_by`, `expires_at`, `password_hash`, `allow_upload`, `created_at` | sharing milestone |
 | `audit_log` | `id` PK, `ts`, `actor_user_id` NULL, `ip`, `action`, `target`, `detail` JSON | pruned by janitor |
 

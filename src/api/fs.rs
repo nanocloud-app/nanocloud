@@ -446,7 +446,11 @@ pub(super) fn visible_path(principal: &Principal, text: &str) -> Result<RelPath,
 }
 
 /// Validates a new name for an item in `parent` and returns its path.
-fn new_item_path(principal: &Principal, parent: &RelPath, name: &str) -> AppResult<RelPath> {
+pub(super) fn new_item_path(
+    principal: &Principal,
+    parent: &RelPath,
+    name: &str,
+) -> AppResult<RelPath> {
     sanitize::check_new_name(name).map_err(FsError::from)?;
     perms::check_new_name_visible(principal, name)?;
     Ok(parent.join(name)?)
@@ -473,7 +477,7 @@ where
 /// Writes an audit entry for a change that has already happened. A failure
 /// here is logged rather than reported: the change itself succeeded, and
 /// claiming otherwise would make the client retry it.
-async fn record(
+pub(super) async fn record(
     state: &AppState,
     principal: &Principal,
     client: &Client,

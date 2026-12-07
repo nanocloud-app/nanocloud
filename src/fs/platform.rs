@@ -1,7 +1,11 @@
 //! Operating-system specific file operations, each with a portable
-//! fallback.
+//! fallback: no-overwrite rename, space reservation, folder fsync.
 
-use std::{fs, io, path::Path};
+use std::{
+    fs::{self, File},
+    io,
+    path::Path,
+};
 
 /// Renames `from` to `to`, failing with [`io::ErrorKind::AlreadyExists`]
 /// instead of replacing an existing `to`.
@@ -42,18 +46,63 @@ fn native_rename_noreplace(_from: &Path, _to: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
+/// Reserves disk space for a file of `len` bytes and sets its length.
+///
+/// Reserving up front means a large upload fails at once when the disk is
+/// too small, instead of after hours, and the file is laid out in one
+/// piece. On filesystems that cannot reserve space (FAT, some network
+/// shares) the file just gets its length, as a sparse file; the caller has
+/// checked the free space beforehand.
+pub fn preallocate(file: &File, len: u64) -> io::Result<()> {
+    if len == 0 {
+        return Ok(());
+    }
+    match fs4::FileExt::allocate(file, len) {
+        Ok(()) => {}
+        Err(err) if is_unsupported(&err) => {}
+        Err(err) => return Err(err),
+    }
+    // `allocate` already extends the file where it works; this covers the
+    // fallback and is a no-op otherwise.
+    if file.metadata()?.len() < len {
+        file.set_len(len)?;
+    }
+    Ok(())
+}
+
+/// Makes a folder's entries durable: after a rename into `dir`, the new
+/// name survives a power cut once this returns.
+///
+/// Needed on Unix, where fsyncing a file does not persist its directory
+/// entry. Windows offers no way to sync a folder (NTFS journals metadata
+/// itself), so there it does nothing.
+pub fn sync_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        File::open(dir)?.sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        Ok(())
+    }
+}
+
 /// Errors meaning "this OS or filesystem can't do that", as opposed to a
 /// real failure.
 fn is_unsupported(err: &io::Error) -> bool {
     if err.kind() == io::ErrorKind::Unsupported {
         return true;
     }
-    // EINVAL (flag not supported by the filesystem), ENOSYS (old kernel).
+    // EINVAL (flag not supported by the filesystem), ENOSYS (old kernel),
+    // EOPNOTSUPP (no space reservation on this filesystem).
     #[cfg(unix)]
     {
+        use rustix::io::Errno;
         let code = err.raw_os_error();
-        if code == Some(rustix::io::Errno::INVAL.raw_os_error())
-            || code == Some(rustix::io::Errno::NOSYS.raw_os_error())
+        if [Errno::INVAL, Errno::NOSYS, Errno::OPNOTSUPP]
+            .iter()
+            .any(|errno| code == Some(errno.raw_os_error()))
         {
             return true;
         }
@@ -150,6 +199,20 @@ mod tests {
         assert_eq!(fs::read_to_string(&b).unwrap(), "b");
         fallback_rename_noreplace(&a, &dir.path().join("c")).unwrap();
         assert!(!a.exists());
+    }
+
+    #[test]
+    fn preallocation_sets_the_length() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.part");
+        let file = File::create(&path).unwrap();
+        preallocate(&file, 1 << 20).unwrap();
+        assert_eq!(file.metadata().unwrap().len(), 1 << 20);
+        // Again (a resumed upload): nothing changes.
+        preallocate(&file, 1 << 20).unwrap();
+        assert_eq!(file.metadata().unwrap().len(), 1 << 20);
+        preallocate(&file, 0).unwrap();
+        sync_dir(dir.path()).unwrap();
     }
 
     #[test]

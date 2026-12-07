@@ -82,6 +82,21 @@ impl TestApp {
         }
     }
 
+    /// Stops this instance and starts a new one on the same directory, as
+    /// a server restart would. The session cookie is kept.
+    pub fn restart(self) -> Self {
+        let cookie = self.cookie.clone();
+        let Self {
+            state, router, tmp, ..
+        } = self;
+        // Close the database before reopening it.
+        drop(router);
+        drop(state);
+        let mut app = Self::start(tmp);
+        app.cookie = cookie;
+        app
+    }
+
     /// Completes first-run setup and keeps the admin's session cookie for
     /// all further requests.
     pub async fn with_admin(mut self) -> Self {
