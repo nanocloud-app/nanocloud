@@ -1,0 +1,241 @@
+# NanoCloud v4 — Project Structure
+
+Status: **REVIEWED v2** — v3 code goes to `legacy/`, development on branch `v4_development`
+Companion docs: `requirements.md` (what), `stack.md` (with what), `plan.md` (in what order — next).
+
+Principles:
+- **One crate, one binary.** A modular monolith: `src/lib.rs` holds all modules (so integration tests can drive the app in-process), and `src/main.rs` is a thin CLI entry point. No cargo workspace until something actually needs to be reused separately.
+- **Layering** (dependencies point downward only):
+  `api` (HTTP handlers) → `auth` / `perms` / `fs` / `upload` / `stream` / `update` (services) → `db` + `fs::platform` (I/O).
+  Handlers hold no business logic, and services know nothing about HTTP (except `stream`, which builds HTTP bodies by nature).
+- **One gatekeeper per concern:** only `fs::resolver` turns user input into storage paths, only `perms` decides what's allowed, and only `db::*` contains SQL.
+
+---
+
+## 1. Repository layout
+
+```
+nanocloud/
+├── Cargo.toml                    # package "nanocloud", version 4.0.0, features: thumbnails, tls
+├── Cargo.lock                    # committed (binary crate)
+├── rust-toolchain.toml           # pinned stable toolchain + targets
+├── deny.toml                     # cargo-deny: licences & advisories
+├── .cargo/config.toml            # target-specific flags (static musl, linker settings)
+│
+├── migrations/                   # embedded via include_str!, IMMUTABLE once released
+│   └── 0001_init.sql
+│
+├── src/
+│   ├── main.rs                   # parse CLI → dispatch to cli::*
+│   ├── lib.rs                    # module tree, pub fn build_app(state) -> Router (used by tests)
+│   ├── version.rs                # VERSION, GIT_SHA, TARGET, install type detection
+│   ├── config.rs                 # Config struct; defaults < config.toml < env NANOCLOUD_* < CLI
+│   ├── error.rs                  # AppError (thiserror) + IntoResponse → JSON {error:{code,message}}
+│   ├── state.rs                  # AppState { cfg, db, disk_cache, throttle, assets, build_id }
+│   ├── server.rs                 # bind, tower layers, graceful shutdown, startup banner
+│   ├── jobs.rs                   # janitor: expired sessions, stale uploads, throttle GC, disk cache
+│   │
+│   ├── cli/
+│   │   ├── mod.rs                # clap definitions (Cli, Command enum, `--update` alias)
+│   │   ├── serve.rs              # init data dir → migrate → setup token → server::run
+│   │   ├── admin.rs              # admin reset-password | create | setup-token
+│   │   ├── user.rs               # user list
+│   │   ├── migrate.rs            # migrate --status | --dry-run
+│   │   ├── backup.rs             # backup <file>
+│   │   └── update.rs             # guided updater UI (prompts, progress) → update::*
+│   │
+│   ├── db/
+│   │   ├── mod.rs                # Db { writer: Mutex<Connection>, readers: pool }, pragmas,
+│   │   │                         #   async helpers: db.read(|c| ...), db.write(|tx| ...)
+│   │   ├── migrate.rs            # MIGRATIONS table, runner, checksum verify, pre-backup, downgrade guard
+│   │   ├── users.rs              # CRUD, permission flags, password hash
+│   │   ├── sessions.rs           # create/touch/revoke by token hash
+│   │   ├── settings.rs           # typed get/set of runtime settings (public access, flags, limits…)
+│   │   ├── prefs.rs              # per-user preferences JSON
+│   │   ├── uploads.rs            # upload sessions + received-chunk bitmap
+│   │   ├── shares.rs             # share links (milestone "sharing")
+│   │   └── audit.rs              # audit log insert/query/prune
+│   │
+│   ├── auth/
+│   │   ├── mod.rs
+│   │   ├── password.rs           # argon2id hash/verify, tuned params
+│   │   ├── token.rs              # random tokens, sha256-at-rest helpers
+│   │   ├── session.rs            # cookie build/parse, Secure=auto (direct TLS / trusted proxy)
+│   │   ├── principal.rs          # Principal { Admin(User) | User(User) | Public } + Axum extractor
+│   │   ├── csrf.rs               # Origin / Sec-Fetch-Site check middleware
+│   │   ├── throttle.rs           # login rate limiting (per IP, per username)
+│   │   └── setup.rs              # first-run setup token lifecycle
+│   │
+│   ├── perms.rs                  # enum Perm {View, Upload, Rename, Move, Delete, Admin};
+│   │                             #   fn require(&Principal, Perm, &Settings) -> Result<()>
+│   │
+│   ├── fs/
+│   │   ├── mod.rs
+│   │   ├── resolver.rs           # RelPath (validated) → absolute path under storage root;
+│   │   │                         #   rejects .., NUL, abs/UNC, reserved names, `.nanocloud`, symlink escape
+│   │   ├── sanitize.rs           # filename/segment sanitisation (cross-platform reserved names)
+│   │   ├── ops.rs                # list, mkdir, rename, move, delete (async, spawn_blocking where needed)
+│   │   ├── search.rs             # walkdir-based search → Stream<Item = Entry> (NDJSON)
+│   │   ├── disk.rs               # cached disk usage (total/free/used)
+│   │   └── platform.rs           # rename_noreplace, preallocate, fsync_dir — per-OS with fallbacks
+│   │
+│   ├── upload/
+│   │   ├── mod.rs                # UploadEngine (create, put_chunk, status, complete, cancel)
+│   │   ├── bitmap.rs             # compact received-chunk bitmap
+│   │   └── writer.rs             # stream body → positioned write, length / CRC32C validation
+│   │
+│   ├── stream/
+│   │   ├── mod.rs                # serve_file(path, req headers, policy) -> Response
+│   │   ├── range.rs              # RFC 9110 single-range parser
+│   │   ├── conditional.rs        # ETag, Last-Modified, If-None-Match/-Modified-Since/-Range
+│   │   ├── mime.rs               # mime_guess + media overrides; inline/attachment policy
+│   │   └── ratelimit.rs          # optional throttled body stream
+│   │
+│   ├── update/
+│   │   ├── mod.rs                # GitHub latest-release lookup (ureq), semver compare, 1 h cache
+│   │   └── install.rs            # asset selection, download, SHA-256 verify, self-replace, rollback
+│   │
+│   ├── web/
+│   │   ├── mod.rs                # rust-embed `web/`, asset handler, cache headers
+│   │   └── render.rs             # build ID, render HTML templates once: {{BUILD}} + import map
+│   │
+│   └── api/                      # HTTP layer — thin handlers, request/response DTOs (serde)
+│       ├── mod.rs                # router(): mounts everything under /api/v1 + pages
+│       ├── dto.rs                # shared JSON types (Entry, Breadcrumb, StorageInfo, …)
+│       ├── health.rs             # GET /healthz
+│       ├── info.rs               # GET /info, GET /info/update
+│       ├── setup.rs              # GET/POST /setup
+│       ├── auth.rs               # POST /auth/login, /auth/logout, GET /me
+│       ├── me.rs                 # GET/PUT /me/preferences, POST /me/password, sessions
+│       ├── fs.rs                 # GET /fs/list, POST /fs/mkdir|rename|move|delete, GET /fs/search
+│       ├── files.rs              # GET|HEAD /files/content?path=… (download/stream)
+│       ├── uploads.rs            # /uploads… (see stack.md §3.3)
+│       ├── admin.rs              # /admin/users…, /admin/settings, /admin/stats, /admin/audit
+│       └── shares.rs             # /shares…, /s/{token} (milestone "sharing")
+│
+├── web/                          # frontend — vanilla HTML/CSS/ES modules, embedded at build time
+│   ├── index.html                # file manager (template: {{BUILD}}, {{IMPORTMAP}})
+│   ├── login.html
+│   ├── setup.html
+│   ├── admin.html
+│   └── assets/
+│       ├── css/                  # existing files moved here unchanged (+ admin.css, auth.css)
+│       ├── images/
+│       └── js/
+│           ├── main.js           # existing, adapted
+│           ├── constants.js      # API base, chunk defaults
+│           ├── state.js          # + principal & permissions
+│           ├── api.js            # replaces nanocloudClient.js — fetch wrapper for /api/v1
+│           ├── auth.js           # me(), login(), logout(), Login button for public
+│           ├── prefs.js          # server-synced prefs ↔ localStorage mirror
+│           ├── banners.js        # stale-build reload banner, update-available hint
+│           ├── upload/
+│           │   ├── uploader.js   # orchestrator (existing uploader.js, adapted)
+│           │   └── chunked.js    # new protocol: session, parallel chunks, resume, retry
+│           ├── ui/               # existing ui/*.js modules, adapted for permissions
+│           ├── pages/
+│           │   ├── login.js
+│           │   └── setup.js
+│           └── admin/
+│               ├── admin.js      # console shell & navigation
+│               ├── users.js      # user list / edit / reset password / permission flags
+│               ├── settings.js   # public access, read-only, limits, update check
+│               └── overview.js   # stats, sessions, audit log
+│
+├── tests/                        # integration tests (in-process via tower::ServiceExt + tempdir)
+│   ├── common/mod.rs             # TestApp: temp data dir, seeded admin/user, http helpers
+│   ├── setup_auth.rs
+│   ├── permissions.rs
+│   ├── fs_ops.rs
+│   ├── uploads.rs
+│   ├── streaming.rs
+│   ├── migrations.rs             # empty → latest, and every released schema fixture → latest
+│   └── fixtures/                 # schema snapshots per released version (added from v4.0.0 on)
+│
+├── packaging/
+│   ├── Dockerfile                # FROM scratch, ENV NANOCLOUD_INSTALL=docker, VOLUME /data
+│   ├── docker-compose.yml
+│   ├── nanocloud.service         # systemd unit
+│   ├── install.sh                # bare-metal installer (download, verify, systemd setup)
+│   └── Caddyfile.example         # HTTPS reverse proxy in 3 lines
+│
+├── docs/                         # v4 docs (rewritten): QUICK_START, CONFIGURATION, API,
+│                                 #   ARCHITECTURE, SECURITY, UPGRADING_FROM_V3, HTTPS, CHANGELOG
+├── .github/workflows/
+│   ├── ci.yml                    # fmt, clippy, test (linux/mac/windows), cargo-deny
+│   └── release.yml               # build matrix, SHA256SUMS, GitHub release, multi-arch image
+│
+├── legacy/                       # v3.4.0 PHP snapshot — reference only (§5)
+├── requirements.md · stack.md · project_structure.md · plan.md
+└── README.md · LICENSE · CHANGELOG.md
+```
+
+---
+
+## 2. Runtime data directory
+
+```
+data/                             # --data DIR | NANOCLOUD_DATA | default ./data (Docker: /data)
+├── config.toml                   # optional; generated with commented defaults on first run
+├── nanocloud.db (+ -wal, -shm)
+├── backups/                      # pre-migration / pre-update DB snapshots (last N)
+├── storage/                      # default storage_dir — THE shared space
+│   └── .nanocloud/uploads/       # in-progress upload files <id>.part (always inside storage_dir)
+└── previews/                     # thumbnail cache (optional feature)
+```
+
+---
+
+## 3. Data model (`migrations/0001_init.sql`, sketch)
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `schema_migrations` | `version` PK, `name`, `checksum`, `applied_at` | migrator bookkeeping (+ `PRAGMA user_version`) |
+| `users` | `id` PK, `username` UNIQUE COLLATE NOCASE, `password_hash`, `role` (`admin`/`user`), `disabled`, `perm_upload`, `perm_rename`, `perm_move`, `perm_delete`, `created_at`, `updated_at`, `last_login_at`, `password_changed_at` | |
+| `sessions` | `token_hash` PK, `user_id` FK→users ON DELETE CASCADE, `created_at`, `last_seen_at`, `expires_at`, `ip`, `user_agent` | only `sha256(token)` stored |
+| `user_prefs` | `user_id` PK FK, `prefs` JSON, `updated_at` | theme, view, sort, show_hidden |
+| `settings` | `key` PK, `value` JSON | `public_enabled`, `public_perms`, `default_user_perms`, `read_only`, limits, `update_check`, hashed `setup_token` |
+| `uploads` | `id` PK (random), `owner_user_id` NULL, `owner_session` NULL (public), `dir`, `name`, `size`, `mtime`, `fingerprint`, `chunk_size`, `total_chunks`, `received` BLOB, `bytes_received`, `created_at`, `updated_at` | resume lookup index on `(owner, dir, name, fingerprint)` |
+| `shares` | `token_hash` PK, `path`, `kind`, `created_by`, `expires_at`, `password_hash`, `allow_upload`, `created_at` | sharing milestone |
+| `audit_log` | `id` PK, `ts`, `actor_user_id` NULL, `ip`, `action`, `target`, `detail` JSON | pruned by janitor |
+
+Timestamps are unix seconds (INTEGER). Paths are stored relative to the storage root with `/` separators on every OS.
+
+---
+
+## 4. HTTP surface (overview — details go in `docs/API.md`)
+
+| Path | Who | Purpose |
+|---|---|---|
+| `GET /`, `/login`, `/setup`, `/admin` | per page | rendered HTML pages. Before setup everything redirects to `/setup` |
+| `GET /assets/**?v=BUILD` | anyone | embedded static assets (immutable when `v` matches) |
+| `GET /healthz` | anyone | liveness |
+| `/api/v1/setup` | setup token | create first admin |
+| `/api/v1/auth/*`, `/api/v1/me/*` | users | login, logout, current principal, prefs, password, sessions |
+| `/api/v1/info`, `/api/v1/info/update` | principal / admin | capabilities, build ID, version, install type / on-demand update check |
+| `/api/v1/fs/*` | principal + perms | list, search, mkdir, rename, move, delete |
+| `/api/v1/files/content` | principal | download / stream (Range, conditional) |
+| `/api/v1/uploads/*` | principal + `upload` | chunked & single uploads |
+| `/api/v1/admin/*` | admin | users, settings, stats, audit |
+| `/api/v1/shares/*`, `/s/{token}` | users / anyone with token | share links (S) |
+
+Conventions: JSON in and out; errors are `{ "error": { "code": "permission_denied", "message": "…" } }` with matching HTTP status; paths are passed as `path=` query or body fields (`/`-separated, relative to the storage root).
+
+---
+
+## 5. What happens to the v3 (PHP) code (decided)
+
+- Development branch: **`v4_development`** (already created from `main` @ `a6eff7f`, v3.4.0), merged to `main` at v4.0.0.
+- All v3 files are moved with **`git mv` into `legacy/`**, keeping their v3 layout (`legacy/public/`, `legacy/src/`, `legacy/config/`, `legacy/docs/`, `legacy/index.php`, `.htaccess`, `lighttpd.conf`, `version.json`, …). Git history follows the moves.
+- `legacy/` is a **read-only reference snapshot**: not built, not embedded, not served, and excluded from v4 CI. A `legacy/README.md` explains that it is v3.4.0 and how to run it.
+- The v4 frontend starts as a **copy** of `legacy/public/assets/` → `web/assets/` (one commit that only copies, so later diffs show exactly what v4 changed). `public/index.php` becomes `web/index.html` (template).
+- Root files kept and updated for v4: `README.md`, `LICENSE`, `CHANGELOG.md`, `.gitignore`, `.github/workflows/release.yml` (rewritten). The v3 `docs/` move to `legacy/docs/`, and new v4 docs are written in `docs/`.
+
+Resulting top level:
+```
+nanocloud/
+├── legacy/          # v3.4.0 PHP implementation (reference only)
+├── migrations/  src/  web/  tests/  packaging/  docs/
+├── Cargo.toml  Cargo.lock  rust-toolchain.toml  deny.toml
+└── requirements.md  stack.md  project_structure.md  plan.md  README.md  CHANGELOG.md  LICENSE
+```

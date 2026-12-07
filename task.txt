@@ -1,0 +1,87 @@
+# Goal: re-write the file manager using Rust + SQLite stack.
+
+# Should have three main characteristics:
+1. Raspberry Pi and home-server deployment: Low resource consumption, ARM64 support, and standalone binaries matter.
+2. Advanced file operations: Chunked uploads, resumable uploads, and video streaming benefit from predictable memory usage and asynchronous I/O.
+3. Zero-dependency installation: Users should be able to run a binary or start a single Docker container without installing a runtime, database server, or web server.
+
+Database: SQLite
+Frontend: Vanilla HTML/CSS/JS
+Decide other technology stack.
+
+# Additional requirement for the re-architecture: athentication
+## Essential authentication
+Dedicated admin console
+First-run administrator creation - open the admin console first
+Login/logout
+Multiple users
+Password reset through administrator
+Secure session cookies
+User-specific storage
+ownership and permissions - upload, write(rename/move/delete)
+public user option - can access without authentication as per the permissions - with login button
+Ability to reset the admin password from the host
+
+# Architecture: Single-process modular monolith
+For a Raspberry Pi, simplicity matters more than horizontal scalability.
+
+You can override the following section - take it as recommandation:
+I would design the application around four major components:
+
+HTTP API and authentication
+File-transfer engine
+Metadata database
+Filesystem storage
+
+Browser
+Existing HTML · CSS · JavaScript
+↕ HTTP / HTTPS
+Rust executable
+Axum + Tokio + Embedded frontend
+Auth
+Sessions · users · permissions
+File API
+Browse · search · sharing
+Upload engine
+Chunks · resume · validation
+Streaming engine
+HTTP Range · partial content
+↓
+SQLite
+Metadata · sessions · upload state
+Filesystem
+Files · temporary chunks · previews
+Deployment
+Standalone ARM64 / x86-64 binary
+Single Docker container
+One application process · One persistent data directory
+
+You can embed the frontend using rust-embed or include_dir.
+
+A standalone user experience could be:
+
+Shell
+./filemanager serve
+
+On first launch:
+
+Plain Text
+Starting FileManager...
+ 
+Database initialized.
+Storage directory created.
+ 
+Open:
+http://localhost:8080
+ 
+Complete administrator setup in your browser.
+
+# First review the current implementation and build the feature requirements:
+- Chunked upload
+- Streaming etc
+
+# Decide a simple technology stack and save it to stack.md - review with me
+
+# Develop project_structre.md - review with me
+
+# Develop comprehensive plan.md for the re-design with milestones. We will implement each milestone one by one, marking the current state and progress.
