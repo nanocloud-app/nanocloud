@@ -45,6 +45,12 @@
                                 aria-label="Switch to Dark Mode"
                                 aria-pressed="false">🌙</button>
                         <button class="info-btn" id="infoBtn" title="User Guide & Info">ℹ</button>
+                        <!-- Filled in from api/v1/me (main.js renderUserMenu) -->
+                        <div class="user-menu" id="userMenu" hidden>
+                            <span class="user-name" id="userName"></span>
+                            <button class="user-menu-btn" id="logoutBtn" type="button" hidden>Log out</button>
+                            <a class="user-menu-btn" id="loginLink" href="login" hidden>Log in</a>
+                        </div>
                     </div>
                     <p class="subtitle">
                         A minimal, fast, self-hosted cloud server.
@@ -253,6 +259,15 @@
                             <span class="sort-label">Size (Smallest)</span>
                         </button>
                     </div>
+                </div>
+
+                <!-- Hidden Items Section (admins only, see main.js) -->
+                <div class="options-section" id="hiddenItemsSection" hidden>
+                    <h3 class="options-section-title">Hidden Items</h3>
+                    <label class="checkbox-label">
+                        <input type="checkbox" id="showHiddenCheckbox">
+                        <span>Show hidden items (names starting with a dot)</span>
+                    </label>
                 </div>
             </div>
         </div>

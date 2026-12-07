@@ -116,11 +116,11 @@ pub async fn setup(
     tracing::info!("setup complete: administrator '{}' created", user.username);
 
     let secure = session::cookie_is_secure(&state.config, &client);
-    let principal = Principal::from_user(user);
+    let me = Me::of(&state, &Principal::from_user(user)).await?;
     Ok((
         StatusCode::CREATED,
         [(header::SET_COOKIE, session::set_cookie(&issued, secure))],
-        axum::Json(Me::of(&principal)),
+        axum::Json(me),
     )
         .into_response())
 }

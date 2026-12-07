@@ -5,6 +5,7 @@
 
 mod auth;
 mod extract;
+mod fs;
 mod health;
 mod info;
 mod security;
@@ -48,6 +49,12 @@ fn api_v1() -> Router<AppState> {
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
         .route("/me", get(auth::me))
+        .route("/fs/list", get(fs::list))
+        .route("/fs/search", get(fs::search))
+        .route("/fs/mkdir", post(fs::mkdir))
+        .route("/fs/rename", post(fs::rename))
+        .route("/fs/move", post(fs::move_items))
+        .route("/fs/delete", post(fs::delete))
         // Unknown API paths get a JSON error (not an HTML page), so API
         // clients can always parse the response.
         .fallback(|| async { AppError::NotFound("No such API endpoint".into()) })

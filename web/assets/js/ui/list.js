@@ -17,14 +17,14 @@
  */
 
 import {
-  DOWNLOAD_BASE,
   VIEW_MODE_GRID,
   VIEW_MODE_LIST,
   VIEW_MODE_STORAGE_KEY,
   ACTIVE_CLASS
 } from '../constants.js';
 import { joinPath } from '../utils.js';
-import { list as apiList } from '../nanocloudClient.js';
+import { listFolder, contentUrl } from '../api.js';
+import { navigateTo, folderLink, replaceFolder } from '../nav.js';
 import {
   setExistingNamesFromList,
   setCurrentPath,
@@ -33,7 +33,7 @@ import {
   requestRefresh,
   isOperationAllowed,
   hasPathChanged,
-  setCurrentPathWithRefresh
+  showHiddenItems
 } from '../state.js';
 import { showError } from './toast.js';
 import {
@@ -244,7 +244,7 @@ function handleListClick(event) {
     if (path !== undefined) {
       deselectAll();
       resetSearch();
-      setCurrentPathWithRefresh(path);
+      navigateTo(path);
     }
     return;
   }
@@ -669,7 +669,7 @@ export function updateBreadcrumbs(breadcrumbs) {
   rootCrumb.addEventListener('click', () => {
     deselectAll();
     resetSearch();
-    setCurrentPathWithRefresh('');
+    navigateTo('');
   });
   breadcrumbsEl.appendChild(rootCrumb);
 
@@ -689,7 +689,7 @@ export function updateBreadcrumbs(breadcrumbs) {
       crumb.addEventListener('click', () => {
         deselectAll();
         resetSearch();
-        setCurrentPathWithRefresh(targetPath);
+        navigateTo(targetPath);
       });
       breadcrumbsEl.appendChild(crumb);
     });
@@ -903,7 +903,7 @@ function showEmptySearchState(query) {
     <div class="empty-state-icon">🔍</div>
     <div class="empty-state-title">No items found</div>
     <div class="empty-state-description">
-      No items match "${query}"
+      No items match "${escHtml(query)}"
     </div>
     <button class="btn btn-secondary" id="emptyStateClearBtn" style="margin-top: var(--space-4);">
       ✕ Clear Search
@@ -985,15 +985,9 @@ function createClickableBreadcrumb(item) {
  * Handle navigation when a Deep Search result name is clicked.
  */
 function handleDeepSearchResultClick(item) {
-  if (item.type === 'dir') {
-    const url = `${window.location.origin}${window.location.pathname}#path=${encodeURIComponent(item.fullPath)}`;
-    window.open(url, '_blank');
-  } else {
-    const downloadUrl = DOWNLOAD_BASE +
-      (item.displayPath ? `?path=${encodeURIComponent(item.displayPath)}&file=` : '?file=') +
-      encodeURIComponent(item.name);
-    window.open(downloadUrl, '_blank');
-  }
+  // A new tab, so the search results stay open in this one.
+  const url = item.type === 'dir' ? folderLink(item.fullPath) : contentUrl(item.fullPath);
+  window.open(url, '_blank', 'noopener');
 }
 
 /**
@@ -1134,68 +1128,60 @@ function handleItemClick(entry) {
   // Always clear selection when performing a primary action
   deselectAll();
 
+  const path = entry.fullPath || joinPath(getCurrentPath(), entry.name);
   if (entry.type === 'dir') {
-    const newPath = joinPath(getCurrentPath(), entry.name);
-    // Push history state so browser back / swipe-back navigates up.
-    // Use the clean base URL — path is stored in state only, not in the URL bar.
-    history.pushState({ path: newPath }, '', window.location.pathname);
-    setCurrentPathWithRefresh(newPath);
+    // Adds a history entry, so browser back / swipe-back navigates up.
+    navigateTo(path);
   } else {
-    const path = typeof entry.displayPath !== 'undefined' ? entry.displayPath : getCurrentPath();
-    const downloadUrl = DOWNLOAD_BASE +
-      (path ? `?path=${encodeURIComponent(path)}&file=` : '?file=') +
-      encodeURIComponent(entry.name);
-    window.open(downloadUrl, '_blank');
+    window.open(contentUrl(path), '_blank', 'noopener');
   }
 }
 
 /**
- * Auto-refresh callback wrapper.
+ * Loads a folder and shows it. If the folder cannot be opened (deleted
+ * meanwhile, or a stale deep link), the root is shown instead.
+ *
+ * @param {string} path - Folder to load ('' for the root)
  */
-async function fetchAndRenderListWithTracking(requestId, targetPath) {
+async function loadFolder(path) {
   setListLoading(true);
   try {
-    const pathToFetch = (typeof targetPath === 'string') ? targetPath : getCurrentPath();
-    const resp = await apiList(pathToFetch);
-    if (!resp.success) throw new Error(resp.message || 'Failed to load items');
+    const resp = await listFolder(path, { hidden: showHiddenItems() });
 
-    setCurrentPath(resp.path || pathToFetch);
-    updateBreadcrumbs(resp.breadcrumbs || []);
+    setCurrentPath(resp.path);
+    updateBreadcrumbs(resp.path ? resp.path.split('/') : []);
     updateStorage(resp.storage);
 
     if (hasPathChanged()) {
       resetSearch();
     }
 
-    renderItems(resp.items || []);
+    renderItems(resp.items);
   } catch (err) {
-    showError(`Error loading items: ${err.message || err}`);
+    showError(`Cannot open this folder: ${err.message || err}`);
+    // 404: gone or never visible; 400: not a folder, or a malformed link.
+    const unreachable = err.status === 404 || err.status === 400;
+    if (path !== '' && unreachable) {
+      replaceFolder('');
+      await loadFolder('');
+    }
   } finally {
     setListLoading(false);
   }
+}
+
+/**
+ * Auto-refresh callback (registered with state.js).
+ * @param {number} _requestId - Request counter (unused)
+ * @param {string|null} targetPath - Folder to load, or null for the current one
+ */
+async function fetchAndRenderListWithTracking(_requestId, targetPath) {
+  await loadFolder(typeof targetPath === 'string' ? targetPath : getCurrentPath());
 }
 
 /**
  * Public API: Triggers a fresh fetch and render of the current path.
  */
 export async function fetchAndRenderList() {
-  setListLoading(true);
-  try {
-    const resp = await apiList(getCurrentPath());
-    if (!resp.success) throw new Error(resp.message || 'Failed to load items');
-
-    setCurrentPath(resp.path || '');
-    updateBreadcrumbs(resp.breadcrumbs || []);
-    updateStorage(resp.storage);
-
-    if (hasPathChanged()) {
-      resetSearch();
-    }
-
-    renderItems(resp.items || []);
-  } catch (err) {
-    showError(`Error loading items: ${err.message || err}`);
-  } finally {
-    setListLoading(false);
-  }
+  await loadFolder(getCurrentPath());
 }

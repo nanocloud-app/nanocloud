@@ -6,6 +6,7 @@ use crate::{
     auth::{setup::SetupStatus, throttle::LoginThrottle},
     config::Config,
     db::Db,
+    fs::Storage,
     web::Frontend,
 };
 
@@ -14,6 +15,8 @@ use crate::{
 pub struct AppState {
     pub config: Arc<Config>,
     pub db: Db,
+    /// The shared storage space.
+    pub storage: Arc<Storage>,
     /// The embedded frontend (rendered pages and build ID).
     pub web: Arc<Frontend>,
     /// Failed-login counters (in memory).

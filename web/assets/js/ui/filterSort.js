@@ -1,15 +1,22 @@
 // ui/filterSort.js
 // Client-side filtering and sorting for file lists
-// Supports both quick search (current folder) and deep search (recursive with streaming results)
+// Supports both quick search (current folder) and deep search (the server
+// searches all subfolders and streams the matches back as it finds them)
 
-import { list as apiList } from '../nanocloudClient.js';
-import { getCurrentPath } from '../state.js';
+import { search as apiSearch } from '../api.js';
+import { getCurrentPath, showHiddenItems } from '../state.js';
 import { VIEW_MODE_STORAGE_KEY } from '../constants.js';
 
 // Constants
 const SORT_STORAGE_KEY = 'nanocloud_sort_mode';
 const DEFAULT_SORT_MODE = 'name-asc';
-const MAX_SEARCH_DEPTH = 10;
+
+/** Why the server stopped a deep search early (see api.js search()). */
+const TRUNCATION_REASONS = {
+  results: 'only the first matches are shown',
+  visited: 'too many items to look through',
+  time: 'it took too long',
+};
 
 // State
 let currentSortMode = DEFAULT_SORT_MODE;
@@ -217,34 +224,44 @@ async function performDeepSearch(query) {
   
   // Show progress banner
   showSearchProgress(0);
-  
+
   // Create abort controller for cancellation
-  abortController = new AbortController();
-  
+  const controller = new AbortController();
+  abortController = controller;
+
+  // Re-render at most once per frame: hits can arrive faster than the
+  // list can be redrawn.
+  let renderPending = false;
+  const scheduleRender = () => {
+    if (renderPending) return;
+    renderPending = true;
+    requestAnimationFrame(() => {
+      renderPending = false;
+      if (abortController === controller && _onFilterChange) _onFilterChange();
+    });
+  };
+
   try {
-    await recursiveSearchWithStreaming(
-      getCurrentPath(),
+    const done = await apiSearch(
       query,
-      (newResults) => {
-        // Callback: Update results progressively
-        deepSearchResults.push(...newResults);
+      getCurrentPath(),
+      (hit) => {
+        deepSearchResults.push(toSearchResult(hit));
         updateSearchProgress(deepSearchResults.length);
-        
-        // Trigger re-render with current results
-        if (_onFilterChange) {
-          _onFilterChange();
-        }
+        scheduleRender();
       },
-      abortController.signal
+      { hidden: showHiddenItems(), signal: controller.signal }
     );
-    
-    // Search completed
-    if (_showInfo) {
-      _showInfo(`Search complete: Found ${deepSearchResults.length} items matching "${query}"`);
+
+    const found = `Found ${deepSearchResults.length} items matching "${query}"`;
+    if (done.truncated && _showInfo) {
+      _showInfo(`Search stopped early (${TRUNCATION_REASONS[done.truncated] || done.truncated}). ${found}. Try a more specific search.`);
+    } else if (_showInfo) {
+      _showInfo(`Search complete: ${found}`);
     }
   } catch (error) {
     if (error.name === 'AbortError') {
-      if (_showInfo) {
+      if (_showInfo && abortController === controller) {
         _showInfo(`Search canceled: Found ${deepSearchResults.length} items before cancellation`);
       }
     } else {
@@ -254,93 +271,30 @@ async function performDeepSearch(query) {
       }
     }
   } finally {
-    searchInProgress = false;
-    hideSearchProgress();
-    abortController = null;
+    // A newer search may have started meanwhile; leave its state alone.
+    if (abortController === controller) {
+      searchInProgress = false;
+      hideSearchProgress();
+      abortController = null;
+      if (_onFilterChange) _onFilterChange();
+    }
   }
 }
 
 /**
- * Recursive search with streaming callback
- * @param {string} path - Starting path
- * @param {string} query - Search query
- * @param {Function} onResultsFound - Callback when results are found
- * @param {AbortSignal} abortSignal - Signal for cancellation
- * @param {number} maxDepth - Maximum recursion depth
- * @param {number} currentDepth - Current recursion depth
+ * Converts a server search hit into the shape the result list renders:
+ * the listing entry plus where it is.
+ * @param {{path: string, name: string, type: string, size?: number, mtime?: number}} hit
  */
-async function recursiveSearchWithStreaming(
-  path,
-  query,
-  onResultsFound,
-  abortSignal,
-  maxDepth = MAX_SEARCH_DEPTH,
-  currentDepth = 0
-) {
-  // Check if search was canceled
-  if (abortSignal.aborted) {
-    throw new DOMException('Search canceled', 'AbortError');
-  }
-  
-  if (currentDepth >= maxDepth) return;
-  
-  const queryLower = query.toLowerCase();
-  
-  try {
-    const response = await apiList(path);
-    
-    if (!response.success || !response.items) {
-      return;
-    }
-    
-    const matches = [];
-    const subfolders = [];
-    
-    // Process items
-    for (const item of response.items) {
-      // Check if item matches query
-      if (item.name.toLowerCase().includes(queryLower)) {
-        matches.push({
-          ...item,
-          fullPath: path ? `${path}/${item.name}` : item.name,
-          displayPath: path || '',
-          breadcrumbs: path ? path.split('/') : []
-        });
-      }
-      
-      // Collect subfolders for recursive search
-      if (item.type === 'dir') {
-        subfolders.push(item.name);
-      }
-    }
-    
-    // Stream results immediately if found
-    if (matches.length > 0) {
-      onResultsFound(matches);
-    }
-    
-    // Continue searching subfolders
-    for (const folderName of subfolders) {
-      if (abortSignal.aborted) {
-        throw new DOMException('Search canceled', 'AbortError');
-      }
-      
-      const subPath = path ? `${path}/${folderName}` : folderName;
-      await recursiveSearchWithStreaming(
-        subPath,
-        query,
-        onResultsFound,
-        abortSignal,
-        maxDepth,
-        currentDepth + 1
-      );
-    }
-  } catch (error) {
-    if (error.name === 'AbortError') {
-      throw error;
-    }
-    console.warn(`Failed to search path "${path}":`, error);
-  }
+function toSearchResult(hit) {
+  const { path, ...entry } = hit;
+  const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+  return {
+    ...entry,
+    fullPath: path,
+    displayPath: parent,
+    breadcrumbs: parent ? parent.split('/') : [],
+  };
 }
 
 /**
@@ -584,6 +538,25 @@ export function renameSearchResult(id, newName) {
     if (_onFilterChange) {
       _onFilterChange();
     }
+  }
+}
+
+/**
+ * Point a search result at its new place (used after move)
+ * @param {string} id - Item ID (its full path)
+ * @param {string} folder - The folder it was moved into ('' for the root)
+ */
+export function moveSearchResult(id, folder) {
+  if (searchMode !== 'deep') return;
+
+  const item = deepSearchResults.find(item => (item.fullPath || item.name) === id);
+  if (!item) return;
+  item.fullPath = folder ? `${folder}/${item.name}` : item.name;
+  item.displayPath = folder;
+  item.breadcrumbs = folder ? folder.split('/') : [];
+
+  if (_onFilterChange) {
+    _onFilterChange();
   }
 }
 

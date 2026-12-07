@@ -22,7 +22,7 @@ use crate::{
     },
     error::{AppError, AppResult},
     net::Client,
-    perms::Permissions,
+    perms::{self, Permissions},
     state::AppState,
 };
 
@@ -37,22 +37,28 @@ const MAX_LOGIN_NAME_LEN: usize = 256;
 pub struct Me {
     principal: Kind,
     user: Option<User>,
+    /// What the visitor may do right now (read-only mode applied), so the
+    /// UI can hide what would be refused anyway.
     permissions: Permissions,
+    read_only: bool,
 }
 
 impl Me {
-    pub fn of(principal: &Principal) -> Self {
-        Self {
+    /// Describes `principal`, reading the current read-only setting.
+    pub async fn of(state: &AppState, principal: &Principal) -> AppResult<Self> {
+        let read_only = perms::read_only(state).await?;
+        Ok(Self {
             principal: principal.kind(),
             user: principal.user().cloned(),
-            permissions: principal.permissions(),
-        }
+            permissions: perms::effective(principal, read_only),
+            read_only,
+        })
     }
 }
 
 /// `GET /api/v1/me`
-pub async fn me(principal: Principal) -> axum::Json<Me> {
-    axum::Json(Me::of(&principal))
+pub async fn me(State(state): State<AppState>, principal: Principal) -> AppResult<axum::Json<Me>> {
+    Ok(axum::Json(Me::of(&state, &principal).await?))
 }
 
 #[derive(Deserialize)]
@@ -163,10 +169,10 @@ pub async fn login(
         .await?;
 
     let secure = session::cookie_is_secure(&state.config, &client);
-    let principal = Principal::from_user(user);
+    let me = Me::of(&state, &Principal::from_user(user)).await?;
     Ok((
         [(header::SET_COOKIE, session::set_cookie(&issued, secure))],
-        axum::Json(Me::of(&principal)),
+        axum::Json(me),
     )
         .into_response())
 }

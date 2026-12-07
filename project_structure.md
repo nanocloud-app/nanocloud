@@ -76,8 +76,8 @@ nanocloud/
 │   │   ├── throttle.rs           # login rate limiting (per IP, per username)
 │   │   └── setup.rs              # first-run setup token lifecycle
 │   │
-│   ├── perms.rs                  # enum Perm {View, Upload, Rename, Move, Delete, Admin};
-│   │                             #   fn require(&Principal, Perm, &Settings) -> Result<()>
+│   ├── perms.rs                  # enum Perm {Upload, Rename, Move, Delete}; effective() applies read-only;
+│   │                             #   require(&state, &Principal, Perm); hidden items for admins only
 │   │
 │   ├── fs/
 │   │   ├── mod.rs
@@ -85,7 +85,7 @@ nanocloud/
 │   │   │                         #   rejects .., NUL, abs/UNC, reserved names, `.nanocloud`, symlink escape
 │   │   ├── sanitize.rs           # filename/segment sanitisation (cross-platform reserved names)
 │   │   ├── ops.rs                # list, mkdir, rename, move, delete (async, spawn_blocking where needed)
-│   │   ├── search.rs             # walkdir-based search → Stream<Item = Entry> (NDJSON)
+│   │   ├── search.rs             # walkdir-based search with caps, hits via callback → NDJSON stream
 │   │   ├── disk.rs               # cached disk usage (total/free/used)
 │   │   └── platform.rs           # rename_noreplace, preallocate, fsync_dir — per-OS with fallbacks
 │   │
@@ -137,9 +137,9 @@ nanocloud/
 │       └── js/
 │           ├── main.js           # existing, adapted
 │           ├── constants.js      # API base, chunk defaults
-│           ├── state.js          # + principal & permissions
-│           ├── api.js            # replaces nanocloudClient.js — fetch wrapper for /api/v1
-│           ├── auth.js           # me(), login(), logout(), Login button for public
+│           ├── state.js          # + session (principal, permissions), hidden-items choice
+│           ├── api.js            # replaces nanocloudClient.js — every /api/v1 call, ApiError, streamed search
+│           ├── nav.js            # deep links `#/a/b` (SH-1), history entries for the back button
 │           ├── prefs.js          # server-synced prefs ↔ localStorage mirror
 │           ├── banners.js        # stale-build reload banner, update-available hint
 │           ├── upload/
@@ -163,8 +163,7 @@ nanocloud/
 │   ├── web.rs                    # page rendering, import map, cache headers, /info
 │   ├── auth.rs                   # setup, login/logout, sessions, CSRF, throttle, headers
 │   ├── cli.rs                    # admin/user commands run as a process against a live server
-│   ├── permissions.rs
-│   ├── fs_ops.rs
+│   ├── fs.rs                     # list, hidden items, bad paths, symlinks, ops, audit, permission matrix, search
 │   ├── uploads.rs
 │   ├── streaming.rs
 │   ├── migrations.rs             # empty → latest, and every released schema fixture → latest
