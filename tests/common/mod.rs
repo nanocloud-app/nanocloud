@@ -8,6 +8,8 @@
 // Each test binary uses a different subset of these helpers.
 #![allow(dead_code)]
 
+pub mod release_server;
+
 use std::{
     net::SocketAddr,
     path::{Path, PathBuf},
@@ -28,6 +30,7 @@ use nanocloud::{
     db::users::{self, NewUser, Role},
     perms::Permissions,
     state::AppState,
+    update::{check::UpdateCheck, github::Releases},
     web::{Frontend, Mode},
 };
 use tower::ServiceExt;
@@ -152,6 +155,14 @@ impl TestApp {
     /// once, `immutable` assets). Debug builds default to `Mode::Live`.
     pub fn with_cached_frontend(mut self) -> Self {
         self.state.web = Arc::new(Frontend::new(Mode::Cached).expect("frontend renders"));
+        self.router = nanocloud::build_app(self.state.clone());
+        self
+    }
+
+    /// Looks for releases at `api_url` (a [`release_server::ReleaseServer`])
+    /// instead of GitHub.
+    pub fn with_releases(mut self, api_url: &str) -> Self {
+        self.state.updates = Arc::new(UpdateCheck::new(Releases::new(api_url, false)));
         self.router = nanocloud::build_app(self.state.clone());
         self
     }

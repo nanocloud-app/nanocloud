@@ -84,9 +84,20 @@ async function request(method, path, options) {
 
 // ------------------------------------------------------------ session
 
-/** Server version and build: `{name, version, build}`. */
+/**
+ * What is running: `{version, build, installType, platform, capabilities}`.
+ */
 export function getInfo() {
   return request('GET', 'info');
+}
+
+/**
+ * Admins: whether a newer release exists. `{currentVersion, installType,
+ * status: "disabled"|"upToDate"|"available"|"failed", latest, checkedAt,
+ * error}`; the server asks GitHub at most once an hour.
+ */
+export function getUpdateInfo() {
+  return request('GET', 'info/update');
 }
 
 /**

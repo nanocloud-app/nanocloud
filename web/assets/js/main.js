@@ -30,7 +30,7 @@ import { requestRefresh as stateRequestRefresh, setCurrentPathWithRefresh } from
 import { getMe, logout, createFolder } from './api.js';
 import { navigateTo, pathFromHash, replaceFolder } from './nav.js';
 import { uploadFiles } from './uploader.js';
-import { updateChecker } from './updateChecker.js';
+import { renderUpdateSection } from './updateChecker.js';
 import { isSearchActive, resetSearch } from './ui/filterSort.js';
 import { setHideSearchModalCallback, setToastCallbacks } from './ui/filterSort.js';
 import { initInputHandlers } from './ui/inputHandlers.js';
@@ -353,10 +353,11 @@ function hideInfoModal() {
 function setupInfoModalHandlers() {
   // Info button -> open info modal and initialize update checker
   if (DOM.infoBtn) {
-    DOM.infoBtn.addEventListener('click', async () => {
+    DOM.infoBtn.addEventListener('click', () => {
       showInfoModal();
-      // Initialize update checker only when modal is opened
-      await initializeUpdateChecker();
+      // The update status is only looked up while the dialog is open.
+      const container = document.getElementById('updateSectionContainer');
+      if (container) renderUpdateSection(container);
     });
   }
 
@@ -594,34 +595,6 @@ async function initializeApp() {
   } catch (error) {
     console.error('Failed to initialize app:', error);
     showError('Failed to initialize application');
-  }
-}
-
-// Track if update checker has been initialized
-let updateCheckerInitialized = false;
-
-async function initializeUpdateChecker() {
-  if (updateCheckerInitialized) return;
-  updateCheckerInitialized = true;
-
-  try {
-    await updateChecker.init();
-
-    const versionDisplay = document.getElementById('versionDisplay');
-    if (versionDisplay && updateChecker.currentVersion) {
-      versionDisplay.textContent = updateChecker.currentVersion;
-    }
-
-    const updateContainer = document.getElementById('updateSectionContainer');
-    if (updateContainer) {
-      updateChecker.renderUpdateUI(updateContainer);
-    }
-  } catch (error) {
-    console.warn('Failed to initialize update checker:', error);
-    const versionDisplay = document.getElementById('versionDisplay');
-    if (versionDisplay && !versionDisplay.textContent) {
-      versionDisplay.textContent = 'unknown';
-    }
   }
 }
 

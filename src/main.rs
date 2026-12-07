@@ -15,7 +15,7 @@ fn main() -> ExitCode {
 
     let cli = Cli::parse();
     match nanocloud::cli::run(cli) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(err) => {
             // `{:#}` prints the whole context chain on one line, e.g.
             // "failed to start server: address already in use".

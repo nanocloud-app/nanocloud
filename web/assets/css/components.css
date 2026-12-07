@@ -1262,11 +1262,8 @@ body.drag-active::after {
   margin-top: var(--space-3);
 }
 
-.release-notes details {
-  cursor: pointer;
-}
-
 .release-notes summary {
+  cursor: pointer;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
   color: var(--color-success-text);
@@ -1287,6 +1284,9 @@ body.drag-active::after {
   font-size: var(--font-size-xs);
   color: var(--color-text-secondary);
   line-height: var(--line-height-relaxed);
+  /* Release notes are plain text (Markdown source); keep their lines. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   max-height: 200px;
   overflow-y: auto;
 }
@@ -1313,86 +1313,35 @@ body.drag-active::after {
   flex: 1;
 }
 
-.update-progress {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  background: var(--color-info-bg);
-  border: 1px solid var(--color-info-border);
-  border-radius: var(--radius-md);
-}
-
-.progress-text {
-  flex: 1;
-}
-
-.progress-text strong {
-  display: block;
-  font-size: var(--font-size-base);
-  color: var(--color-info-text);
-  margin-bottom: var(--space-2);
-}
-
-.progress-text p {
-  font-size: var(--font-size-sm);
-  color: var(--color-info-text);
-  margin: var(--space-1) 0;
-}
-
-.update-success {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  background: var(--color-success-bg);
-  border: 1px solid var(--color-success-border);
-  border-radius: var(--radius-md);
-}
-
-.success-details {
-  flex: 1;
-}
-
-.success-details strong {
-  display: block;
-  font-size: var(--font-size-base);
-  color: var(--color-success-text);
-  margin-bottom: var(--space-2);
-}
-
-.success-details p {
+.update-how {
   font-size: var(--font-size-sm);
   color: var(--color-success-text);
-  margin: var(--space-1) 0;
+  margin: 0 0 var(--space-1);
 }
 
-.error-details {
-  flex: 1;
-}
-
-.error-details strong {
+/* The command to run on the server; selectable as a whole. */
+.update-command {
   display: block;
-  font-size: var(--font-size-base);
-  color: var(--color-error-text);
-  margin-bottom: var(--space-2);
-}
-
-.error-details p {
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-bg-elevated);
+  border-radius: var(--radius-md);
+  font-family: var(--font-family-mono);
   font-size: var(--font-size-sm);
-  color: var(--color-error-text);
-  margin: var(--space-1) 0;
+  color: var(--color-text-primary);
+  user-select: all;
+  overflow-x: auto;
+  white-space: nowrap;
 }
 
-.update-actions {
-  display: flex;
-  gap: var(--space-2);
-  flex-wrap: wrap;
+.update-links {
+  font-size: var(--font-size-sm);
+  color: var(--color-success-text);
+  margin: var(--space-3) 0 0;
 }
 
-.update-actions .btn {
-  flex: 1;
-  min-width: 120px;
+.update-links a {
+  color: inherit;
+  text-decoration: underline;
 }
 
 /* ===== SEARCH AND SORT CONTROLS ===== */

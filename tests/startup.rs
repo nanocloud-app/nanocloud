@@ -59,6 +59,8 @@ fn database_from_a_newer_version_is_refused() {
         .expect("startup must fail");
     let message = format!("{err:#}");
     assert!(message.contains("newer NanoCloud"), "{message}");
+    // No backup exists yet, so none is recommended.
+    assert!(message.contains("No backup"), "{message}");
 }
 
 #[test]

@@ -8,9 +8,13 @@ mod admin;
 mod backup;
 mod migrate;
 mod serve;
+mod update;
 mod user;
 
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
@@ -24,15 +28,20 @@ use crate::{config, db, db::migrate as schema, version};
     name = "nanocloud",
     version = version::VERSION,
     about = "A minimal, fast, self-hosted file manager",
-    propagate_version = true
+    propagate_version = true,
+    arg_required_else_help = true
 )]
 pub struct Cli {
     /// Data directory: database, config.toml, backups and (by default) the storage.
     #[arg(long, global = true, env = "NANOCLOUD_DATA", default_value = "data")]
     pub data: PathBuf,
 
+    /// Same as `nanocloud update` (kept for scripts written for v3).
+    #[arg(long)]
+    pub update: bool,
+
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
 }
 
 /// All available sub-commands.
@@ -48,21 +57,53 @@ pub enum Command {
     Admin(admin::AdminArgs),
     /// Inspect user accounts.
     User(user::UserArgs),
+    /// Update this binary to the latest release (binary installs; not Docker).
+    Update(update::UpdateArgs),
 }
 
-/// Executes the parsed command line.
-pub fn run(cli: Cli) -> anyhow::Result<()> {
+/// Executes the parsed command line and returns the process exit code.
+///
+/// Most commands exit with 0 or, on error, 1; `update` has more codes for
+/// scripts (see `cli/update.rs`).
+pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     // Absolute paths make every message unambiguous, whatever the working
     // directory was.
     let data_dir = std::path::absolute(&cli.data)
         .with_context(|| format!("invalid data directory {}", cli.data.display()))?;
 
-    match cli.command {
+    let done = match chosen_command(cli.command, cli.update) {
         Command::Serve(args) => serve::run(&data_dir, args),
         Command::Migrate(args) => migrate::run(&data_dir, &args),
         Command::Backup(args) => backup::run(&data_dir, &args),
         Command::Admin(args) => admin::run(&data_dir, &args),
         Command::User(args) => user::run(&data_dir, &args),
+        Command::Update(args) => return update::run(&data_dir, &args),
+    };
+    done.map(|()| ExitCode::SUCCESS)
+}
+
+/// The command to run: the sub-command, or `update` for `--update`.
+///
+/// Neither, or both, is a usage error, reported (exit code 2) the way clap
+/// reports its own. A bare `nanocloud` already printed the help.
+fn chosen_command(command: Option<Command>, update_flag: bool) -> Command {
+    use clap::{CommandFactory, error::ErrorKind};
+
+    match (command, update_flag) {
+        (Some(command), false) => command,
+        (None, true) => Command::Update(update::UpdateArgs::default()),
+        (Some(_), true) => Cli::command()
+            .error(
+                ErrorKind::ArgumentConflict,
+                "--update stands for the `update` command and cannot be combined with another",
+            )
+            .exit(),
+        (None, false) => Cli::command()
+            .error(
+                ErrorKind::MissingSubcommand,
+                "no command given, e.g. `nanocloud serve` (see `nanocloud --help`)",
+            )
+            .exit(),
     }
 }
 
