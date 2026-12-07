@@ -21,7 +21,7 @@ Inputs: `requirements.md` (IDs like `UP-3`), `stack.md`, `project_structure.md`
 | M2 | Embedded frontend & cache busting | NF-3, UI-5/6 | 🟨 |
 | M3 | Authentication, setup & sessions | AU-1…9/11, SP-2/6, OP-2 | 🟨 |
 | M4 | Filesystem API, permissions & search | SP-1…10, FM-1…7, UI-1…4, SH-1 | 🟨 |
-| M5 | Streaming / download engine | ST-1…6 | ⬜ |
+| M5 | Streaming / download engine | ST-1…6 | 🟨 |
 | M6 | Upload engine (chunked, resumable) | UP-1…12, NF-4/5/6 | ⬜ |
 | M7 | Admin console, preferences & audit | AD-1…6, PR-1…4, AU-10, SP-7/11 | ⬜ |
 | M8 | Update check & guided CLI updater | AD-7, OP-8/9 | ⬜ |
@@ -237,19 +237,49 @@ Notes (2026-12-07)
 
 ---
 
-## M5 — Streaming / download engine ⬜
+## M5 — Streaming / download engine 🟨
 **Goal:** correct, efficient media streaming and downloads (fixing v3 defects #2 and #10).
 
 Tasks
-- [ ] `stream/range.rs`: `a-b`, `a-`, `-n`, clamping, `416` + `Content-Range: */size`; multi-range → `200` full body
-- [ ] `stream/conditional.rs`: `ETag`, `Last-Modified`, `If-None-Match`, `If-Modified-Since`, `If-Range`, `HEAD`
-- [ ] `stream/mime.rs`: MIME overrides (port the v3 map), inline vs attachment policy (never inline HTML/JS/SVG), RFC 5987 filenames, `nosniff`
-- [ ] Bounded 64 KiB streaming; disconnect stops reading; `Cache-Control: private`
-- [ ] `stream/ratelimit.rs`: optional global/per-connection limit (setting)
-- [ ] Frontend: open/download through `/api/v1/files/content`; video/audio seeking verified
+- [x] `stream/range.rs`: `a-b`, `a-`, `-n`, clamping, `416` + `Content-Range: */size`; multi-range → `200` full body
+- [x] `stream/conditional.rs`: `ETag`, `Last-Modified`, `If-None-Match`, `If-Modified-Since`, `If-Range`, `HEAD`
+- [x] `stream/mime.rs`: MIME overrides (port the v3 map), inline vs attachment policy (never inline HTML/JS/SVG), RFC 5987 filenames, `nosniff`
+- [x] Bounded 64 KiB streaming; disconnect stops reading; `Cache-Control: private`
+- [x] `stream/ratelimit.rs`: optional global/per-connection limit (setting)
+- [x] Frontend: open/download through `/api/v1/files/content`
+- [ ] Video/audio seeking verified in real players (Linux-host test, see notes)
 
 Tests: range edge-case table (including the v3 bug cases); conditional request matrix; HTML files are never served inline; memory stays flat while streaming a multi-GB file (manual on the Pi, numbers recorded here).
 Exit criteria: seeking works in Chrome, Firefox, Safari, and VLC (network stream) for MP4/WebM/MKV.
+
+Notes (2026-12-07)
+- Verified locally: `fmt`, `clippy --all-targets -D warnings`, 172 tests (109 unit + 63 integration, including 16 in `tests/streaming.rs`), and `cargo deny check` pass.
+- Release binary, with curl:
+  - `HEAD` returns all headers, including `Content-Length`, with no body.
+  - `bytes=-1000` of a 3 GiB file → 206 with the right `Content-Range`.
+  - An HTML file is sent as an attachment with `default-src 'none'`.
+  - **Memory:** streaming the whole 3 GiB file (about 2.2 s over loopback) kept the server's RSS flat at 6.8 MB.
+  - **Disconnect:** a client that went away after 1 s left the server reading nothing more.
+- **Open:**
+  - Seeking in real players: Chrome, Firefox, Safari, and VLC as a network stream, for MP4/WebM/MKV. This is the milestone's exit criterion.
+  - The same memory measurement on the Pi.
+  - Inline PDFs in Chrome and Firefox under the file CSP (it allows `object-src 'self'` for the built-in viewers).
+- **Design decisions:**
+  - Endpoint: `GET|HEAD /api/v1/files/content?path=…[&download=1]`. Any principal that may browse may open files; hidden files are for admins only, as in listings.
+  - **Inline only for script-free types:** images except SVG, browser-playable video/audio, PDF, plain text and JSON. Everything else (HTML, SVG, JS, XML, unknown types) is an attachment, and `download=1` always is. The frontend's Download menu entry now uses `download=1`; a plain click still opens the file.
+  - **Content type:** v3's override map, then `mime_guess`, then sniffing the first 512 bytes for extensionless names (common magic numbers, otherwise UTF-8 text → `text/plain`).
+  - **CSP:** inline files get `default-src 'none'; img-src/media-src/object-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'` (no scripts, same-origin framing for future previews). Attachments keep the API default.
+  - **Validators:** strong `ETag` = size and modification time in nanoseconds (hex). `Last-Modified` is in whole seconds.
+  - **Conditional requests:**
+    - `If-None-Match` takes precedence over `If-Modified-Since`.
+    - `If-Range` needs a strong ETag match or the exact date; otherwise the whole file is sent.
+    - `If-Match` and `If-Unmodified-Since` are not implemented; downloads are read-only, so they add nothing.
+  - **Ranges:**
+    - Single ranges only. Multi-range and malformed headers get the whole file (200).
+    - `416` has a JSON error body (`range_not_satisfiable`) and `Content-Range: bytes */size`.
+  - **Caching:** `Cache-Control: private, no-cache` (revalidate every time, never in shared caches).
+  - **Rate limits:** settings `download_rate_limit` (all downloads together) and `download_rate_limit_per_download`, in bytes per second, 0 = off (the default). Token buckets with one second of burst; a new limit applies to downloads that start afterwards. The UI to set them comes in M7.
+  - Downloads are not written to the audit log: every seek is a request, so it would flood the log.
 
 ---
 
@@ -351,3 +381,4 @@ Tasks
 - 2026-12-07 — M2 implemented: content-hash build ID; Live mode for debug builds.
 - 2026-12-07 — M3 implemented: hashed session and setup tokens, rotation on login, hashed-script page CSP; Argon2 tuning on the Pi moved to M9.
 - 2026-12-07 — M4 implemented: per-item batch results, streamed search with caps, hidden-items toggle pulled forward from M7; cross-disk moves deferred to the backlog.
+- 2026-12-07 — M5 implemented: inline only for script-free types, sniffing for extensionless names, `private, no-cache`; the real-player seeking check stays open for the Linux-host test.

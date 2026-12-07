@@ -31,13 +31,13 @@ pub mod state;
 pub mod version;
 pub mod web;
 
-// Modules below are placeholders that are filled in by later milestones
-// (see plan.md). They are declared now so the module map is visible from
-// day one.
 pub mod auth;
 pub mod fs;
 pub mod perms;
 pub mod stream;
+
+// Placeholders, filled in by later milestones (see plan.md). They are
+// declared now so the module map is visible from day one.
 pub mod update;
 pub mod upload;
 

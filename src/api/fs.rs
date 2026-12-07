@@ -439,7 +439,7 @@ fn audited_paths(paths: &[RelPath]) -> serde_json::Value {
 // ---------------------------------------------------------------- helpers
 
 /// Parses a client path and applies the hidden-items rule.
-fn visible_path(principal: &Principal, text: &str) -> Result<RelPath, FsError> {
+pub(super) fn visible_path(principal: &Principal, text: &str) -> Result<RelPath, FsError> {
     let path = RelPath::parse(text)?;
     perms::check_visible(principal, &path)?;
     Ok(path)
@@ -457,7 +457,7 @@ fn root_is_fixed() -> AppError {
 }
 
 /// Runs blocking file work on Tokio's blocking pool.
-async fn blocking<T, F>(work: F) -> AppResult<T>
+pub(super) async fn blocking<T, F>(work: F) -> AppResult<T>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T, FsError> + Send + 'static,
@@ -506,7 +506,7 @@ async fn record(
 
 /// Query-string flags: `1`, `true`, `yes` and `on` are true, anything else
 /// (and absence) false.
-fn flag<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+pub(super) fn flag<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
     let text = String::deserialize(deserializer)?;
     Ok(matches!(
         text.to_ascii_lowercase().as_str(),

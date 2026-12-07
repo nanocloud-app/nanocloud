@@ -34,6 +34,15 @@ pub const PUBLIC_ENABLED: Setting<bool> = Setting::new("public_enabled", || fals
 pub const PUBLIC_PERMISSIONS: Setting<Permissions> =
     Setting::new("public_permissions", Permissions::default);
 
+/// Upper limit for all downloads together, in bytes per second (0 = no
+/// limit). See [`crate::stream::ratelimit`].
+pub const DOWNLOAD_RATE_LIMIT: Setting<u64> = Setting::new("download_rate_limit", || 0);
+
+/// Upper limit for each download on its own, in bytes per second (0 = no
+/// limit).
+pub const DOWNLOAD_RATE_LIMIT_PER_DOWNLOAD: Setting<u64> =
+    Setting::new("download_rate_limit_per_download", || 0);
+
 /// SHA-256 (hex) of the one-time token that authorizes first-run setup.
 /// `None` once setup is complete. See [`crate::auth::setup`].
 pub const SETUP_TOKEN_HASH: Setting<Option<String>> = Setting::new("setup_token_hash", || None);
