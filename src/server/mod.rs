@@ -1,8 +1,9 @@
 //! HTTP server lifecycle: serve, run background jobs, shut down gracefully.
 
-use std::{future::IntoFuture, net::SocketAddr, time::Duration};
+mod conn;
 
-use anyhow::Context;
+use std::time::Duration;
+
 use tokio::net::TcpListener;
 use tokio_util::sync::CancellationToken;
 use tower_http::trace::TraceLayer;
@@ -33,30 +34,25 @@ pub async fn run(listener: TcpListener, state: AppState) -> anyhow::Result<()> {
     });
 
     let app = crate::build_app(state.clone()).layer(TraceLayer::new_for_http());
-    // Handlers need the TCP peer address (client IP, trusted-proxy check).
-    let service = app.into_make_service_with_connect_info::<SocketAddr>();
-    let server = axum::serve(listener, service)
-        .with_graceful_shutdown(shutdown.clone().cancelled_owned())
-        .into_future();
+    let server = conn::serve(listener, app, conn::Timeouts::DEFAULT, shutdown.clone());
 
     let drain_deadline = async {
         shutdown.cancelled().await;
         tokio::time::sleep(DRAIN_TIMEOUT).await;
     };
 
-    let served = tokio::select! {
-        result = server => result.context("server error"),
+    tokio::select! {
+        () = server => {}
         () = drain_deadline => {
             tracing::warn!(
                 "some requests did not finish within {}s and were closed",
                 DRAIN_TIMEOUT.as_secs()
             );
-            Ok(())
         }
-    };
+    }
 
-    // Also reached if the server failed on its own: stop the janitor either way.
-    shutdown.cancel();
+    // Both branches above end only after the shutdown request, which also
+    // stops the janitor.
     if let Err(err) = janitor.await {
         tracing::warn!("janitor task ended abnormally: {err}");
     }
@@ -65,7 +61,7 @@ pub async fn run(listener: TcpListener, state: AppState) -> anyhow::Result<()> {
     }
 
     tracing::info!("NanoCloud stopped");
-    served
+    Ok(())
 }
 
 /// Resolves when the process is asked to stop (Ctrl-C, or SIGTERM on Unix,

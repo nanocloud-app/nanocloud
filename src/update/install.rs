@@ -22,7 +22,9 @@ use std::{
     fs::{self, File},
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Output},
+    thread,
+    time::Duration,
 };
 
 use semver::Version;
@@ -197,9 +199,7 @@ pub fn binary_version(binary: &Path) -> Result<Version, UpdateError> {
         path: binary.to_path_buf(),
         reason,
     };
-    let output = Command::new(binary)
-        .arg("--version")
-        .output()
+    let output = run_just_written(Command::new(binary).arg("--version"))
         .map_err(|err| broken(err.to_string()))?;
     if !output.status.success() {
         return Err(broken(format!("`--version` failed ({})", output.status)));
@@ -210,6 +210,26 @@ pub fn binary_version(binary: &Path) -> Result<Version, UpdateError> {
         .last()
         .and_then(|word| Version::parse(word).ok())
         .ok_or_else(|| broken(format!("unexpected `--version` output {:?}", text.trim())))
+}
+
+/// Runs a program that was written moments ago.
+///
+/// On Linux, starting a program fails with "Text file busy" while any
+/// process has it open for writing. A process started by another thread
+/// just while the file was being written inherits that handle until it
+/// starts its own program, which takes a moment, so the error passes.
+fn run_just_written(command: &mut Command) -> io::Result<Output> {
+    const ATTEMPTS: u32 = 5;
+    let mut attempt = 1;
+    loop {
+        match command.output() {
+            Err(err) if err.kind() == io::ErrorKind::ExecutableFileBusy && attempt < ATTEMPTS => {
+                thread::sleep(Duration::from_millis(50) * attempt);
+                attempt += 1;
+            }
+            result => return result,
+        }
+    }
 }
 
 /// The installed executable and the files kept next to it.
