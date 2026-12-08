@@ -115,6 +115,9 @@ fn fallback_rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     if metadata.is_file() {
         match fs::hard_link(from, to) {
             Ok(()) => return fs::remove_file(from),
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists && is_same_item(from, to) => {
+                return fs::rename(from, to);
+            }
             Err(err) if err.kind() == io::ErrorKind::AlreadyExists => return Err(err),
             // Hard links unsupported here (e.g. FAT): use the check below.
             Err(_) => {}
@@ -136,7 +139,19 @@ fn is_same_item(a: &Path, b: &Path) -> bool {
             _ => false,
         }
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        match (fs::symlink_metadata(a), fs::symlink_metadata(b)) {
+            (Ok(a), Ok(b)) => {
+                let a_identity = a.volume_serial_number().zip(a.file_index());
+                let b_identity = b.volume_serial_number().zip(b.file_index());
+                a_identity.is_some() && a_identity == b_identity
+            }
+            _ => false,
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         // Without inode numbers: same folder, names equal ignoring case.
         let same_name = match (a.file_name(), b.file_name()) {
@@ -169,6 +184,47 @@ mod tests {
         rename_noreplace(&a, &c).unwrap();
         assert!(!a.exists());
         assert_eq!(fs::read_to_string(&c).unwrap(), "a");
+    }
+
+    #[test]
+    fn case_only_rename() {
+        let dir = tempfile::tempdir().unwrap();
+        let lowercase = dir.path().join("a");
+        let uppercase = dir.path().join("A");
+        fs::write(&lowercase, "contents").unwrap();
+
+        rename_noreplace(&lowercase, &uppercase).unwrap();
+
+        assert_eq!(fs::read_to_string(&uppercase).unwrap(), "contents");
+        let entries = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect::<Vec<_>>();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].to_str(), Some("A"));
+    }
+
+    #[test]
+    fn same_item_recognizes_hard_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("original");
+        let link = dir.path().join("link");
+        fs::write(&original, "contents").unwrap();
+        fs::hard_link(&original, &link).unwrap();
+
+        assert!(is_same_item(&original, &link));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fallback_allows_renaming_to_the_same_item() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("original");
+        let link = dir.path().join("link");
+        fs::write(&original, "contents").unwrap();
+        fs::hard_link(&original, &link).unwrap();
+
+        fallback_rename_noreplace(&original, &link).unwrap();
     }
 
     #[test]
