@@ -25,8 +25,7 @@ data=$(mktemp -d)
 log="$data.log"
 "$binary" serve --data "$data" --bind 127.0.0.1 --port "$port" >"$log" 2>&1 &
 pid=$!
-stop() { kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
-trap stop EXIT
+trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
 
 # QEMU-emulated binaries start slowly; allow up to 60 s.
 for _ in $(seq 60); do
