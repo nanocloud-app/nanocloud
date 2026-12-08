@@ -141,13 +141,8 @@ fn is_same_item(a: &Path, b: &Path) -> bool {
     }
     #[cfg(windows)]
     {
-        use std::os::windows::fs::MetadataExt;
-        match (fs::symlink_metadata(a), fs::symlink_metadata(b)) {
-            (Ok(a), Ok(b)) => {
-                let a_identity = a.volume_serial_number().zip(a.file_index());
-                let b_identity = b.volume_serial_number().zip(b.file_index());
-                a_identity.is_some() && a_identity == b_identity
-            }
+        match (windows_file_identity(a), windows_file_identity(b)) {
+            (Some(a), Some(b)) => a == b,
             _ => false,
         }
     }
@@ -162,6 +157,31 @@ fn is_same_item(a: &Path, b: &Path) -> bool {
         };
         same_name && a.parent() == b.parent()
     }
+}
+
+#[cfg(windows)]
+fn windows_file_identity(path: &Path) -> Option<(u32, u64)> {
+    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+        GetFileInformationByHandle,
+    };
+
+    let file = std::fs::OpenOptions::new()
+        .access_mode(FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .ok()?;
+
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return None;
+    }
+
+    let file_index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    (file_index != 0).then_some((info.dwVolumeSerialNumber, file_index))
 }
 
 #[cfg(test)]
