@@ -54,6 +54,19 @@ curl -fsSL …/install.sh | sudo sh -s -- --autostart --yes       # system servi
 Without a terminal the defaults are used. `--force` installs even when
 NanoCloud is already there.
 
+### Uninstalling
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/uninstall.sh | sh
+```
+
+(with `sudo` for a system-wide installation). It reads the installer's record
+(`install.env`), stops and removes the service and deletes the binary. Your
+data (accounts, database, `config.toml`) and your files are **kept** unless you
+answer yes to the separate questions, or pass `--remove-data` and
+`--remove-files`. `--yes` asks nothing and keeps both unless those options are
+given.
+
 The setup link of the first start:
 
 The installer prints it. With a service it is also in the log
