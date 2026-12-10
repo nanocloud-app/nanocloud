@@ -5,7 +5,7 @@ one way to run it:
 
 | | Best for | Updates |
 |---|---|---|
-| [Installer script](#linux-or-macos-installer) | Raspberry Pi, Linux servers (sets up a systemd service) | `sudo nanocloud update` |
+| [Installer script](#linux-or-macos-installer) | Raspberry Pi, Linux servers (optional autostart service, no root needed) | `nanocloud update` |
 | [Docker](#docker) | Machines that already run containers | `docker compose pull && docker compose up -d` |
 | [Plain binary](#plain-binary) | Trying it out, Windows, custom setups | `nanocloud update` |
 
@@ -14,33 +14,53 @@ Then [finish the setup](#first-start-create-the-administrator) in the browser.
 ## Linux or macOS: installer
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/install.sh | sudo sh
+curl -fsSL https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/install.sh | sh
 ```
 
-The script:
+No `sudo` is needed. The script asks, and Enter accepts the default shown:
 
-1. downloads the release for your machine (64-bit and 32-bit ARM, x86_64, Apple Silicon and Intel Macs);
-2. checks the download against the release's `SHA256SUMS` and stops if it does not match;
-3. installs the binary as `/usr/local/bin/nanocloud`;
-4. on Linux with systemd, creates the `nanocloud` user and the
-   `nanocloud` service, keeps the data in `/var/lib/nanocloud`, and starts it.
+1. If NanoCloud is already installed, it shows where and which version, and
+   points you to `nanocloud update`.
+2. **Autostart.** Start NanoCloud automatically? If you answer yes and are
+   not root, you can restart the installer with `sudo` for a system-wide
+   service that starts at boot, or install a service of your own (systemd
+   `--user` on Linux, a LaunchAgent on macOS) that starts when you log in.
+   On Linux, an administrator can make it start at boot too with
+   `sudo loginctl enable-linger <user>`.
+3. Where to put the binary (`~/.local/bin`, or `/usr/local/bin` as root).
+4. The data directory (`~/.local/share/nanocloud`, or `/var/lib/nanocloud`
+   as root).
+5. The storage directory for your files (`<data>/storage`).
+6. The port. Port 80 is the default if this user can listen on it;
+   otherwise the installer says so and suggests 8080, 9000 and so on.
 
-Options go after `sh -s --`. For example:
+It then downloads the release for your machine (64-bit and 32-bit ARM,
+x86_64, Apple Silicon and Intel Macs), checks it against the release's
+`SHA256SUMS`, installs it, writes `config.toml` with your answers, sets up
+the service and starts it. A record of what it did is kept in
+`~/.config/nanocloud/install.env` (`/etc/nanocloud/install.env` as root).
+
+Every question has an option, so it also runs unattended. Options go after
+`sh -s --`:
 
 ```sh
-curl -fsSL …/install.sh | sudo sh -s -- --version 4.0.0     # a given release
-curl -fsSL …/install.sh | sudo sh -s -- --no-service        # binary only
-curl -fsSL …/install.sh | sudo sh -s -- --prefix /opt/bin   # another folder
+curl -fsSL …/install.sh | sh -s -- --yes                        # all defaults
+curl -fsSL …/install.sh | sh -s -- --version 4.0.0              # a given release
+curl -fsSL …/install.sh | sh -s -- --port 9000 --no-autostart
+curl -fsSL …/install.sh | sh -s -- --bin-dir ~/bin --data-dir ~/nc --storage-dir /mnt/disk/files
+curl -fsSL …/install.sh | sudo sh -s -- --autostart --yes       # system service
 ```
 
-The setup link of the first start is in the service log:
+Without a terminal the defaults are used. `--force` installs even when
+NanoCloud is already there.
 
-```sh
-journalctl -u nanocloud
-```
+The setup link of the first start:
 
-Your files go in `/var/lib/nanocloud/storage` unless you choose another
-folder. To keep them on another disk, see
+The installer prints it. With a service it is also in the log
+(`journalctl -u nanocloud`, or `journalctl --user -u nanocloud` for a user
+service; on macOS `<data>/nanocloud.log`).
+
+Your files go in `<data>/storage` unless you choose another folder. To keep them on another disk, see
 [CONFIGURATION.md](CONFIGURATION.md#keeping-the-files-on-another-disk).
 
 ## Docker

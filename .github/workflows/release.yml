@@ -102,7 +102,7 @@ jobs:
           [ "${{ runner.os }}" = Windows ] && exe=nanocloud.exe
           mkdir -p "dist/$name"
           cp "target/${{ matrix.target }}/release/$exe" LICENSE README.md "dist/$name/"
-          # install.sh sets the service up from the unit in the archive.
+          # packaging/nanocloud.service is the reference unit; install.sh writes its own.
           case "${{ matrix.platform }}" in linux-*) cp packaging/nanocloud.service "dist/$name/" ;; esac
           cd dist
           if [ "${{ runner.os }}" = Windows ]; then
@@ -197,7 +197,7 @@ jobs:
           fi
           {
             echo
-            echo "**Install:** \`curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/packaging/install.sh | sudo sh\`"
+            echo "**Install:** \`curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/packaging/install.sh | sh\`"
             echo "**Update:** \`sudo nanocloud update\`"
           } >> notes.md
           cat notes.md

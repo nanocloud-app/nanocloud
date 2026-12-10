@@ -1,4 +1,5 @@
-# systemd unit for NanoCloud, installed by install.sh as
+# Reference systemd unit for NanoCloud. install.sh writes its own copy, with the
+# paths and port you chose, as
 # /etc/systemd/system/nanocloud.service.
 #
 #   sudo systemctl enable --now nanocloud
