@@ -5,7 +5,7 @@
  */
 
 import { adminAuditLog } from '../../api.js';
-import { h, fill, withBusy, dateTime } from '../console.js';
+import { h, fill, withBusy, dateTime, cell } from '../console.js';
 
 /** The actions the server records (see src/db/audit.rs), as shown here. */
 const ACTIONS = [
@@ -49,7 +49,7 @@ export async function show() {
   tbody = h('tbody');
   fill(document.getElementById('auditList'),
     h('div', { className: 'console-table-wrap' },
-      h('table', { className: 'console-table console-table-dense' },
+      h('table', { className: 'console-table console-table-dense console-table-stack' },
         h('thead', {}, h('tr', {},
           h('th', {}, 'When'),
           h('th', {}, 'Who'),
@@ -78,12 +78,12 @@ async function loadPage() {
   }
   for (const entry of page.entries) {
     tbody.append(h('tr', {},
-      h('td', { className: 'console-nowrap' }, dateTime(entry.ts)),
-      h('td', {}, entry.actor ?? h('em', {}, 'anonymous')),
-      h('td', {}, LABELS[entry.action] ?? entry.action),
-      h('td', { className: 'console-break' }, entry.target ?? ''),
-      h('td', { className: 'console-break' }, describeDetail(entry.detail)),
-      h('td', {}, entry.ip ?? ''),
+      cell('When', { className: 'console-nowrap' }, dateTime(entry.ts)),
+      cell('Who', {}, entry.actor ?? h('em', {}, 'anonymous')),
+      cell('What', {}, LABELS[entry.action] ?? entry.action),
+      cell('On', { className: 'console-break' }, entry.target ?? ''),
+      cell('Details', { className: 'console-break' }, describeDetail(entry.detail)),
+      cell('IP address', {}, entry.ip ?? ''),
     ));
   }
 }

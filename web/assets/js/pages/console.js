@@ -89,6 +89,14 @@ function appendChildren(el, children) {
   }
 }
 
+/**
+ * A table cell that names its column. On small screens the table turns into
+ * stacked cards (`console-table-stack`) and this label is shown above the value.
+ */
+export function cell(label, props, ...children) {
+  return h('td', { ...props, dataset: { label } }, ...children);
+}
+
 /** Replaces the children of `el`. */
 export function fill(el, ...children) {
   el.replaceChildren();
@@ -169,19 +177,19 @@ export function sessionsTable(sessions, { showUser = false, onRevoke }) {
     });
     revokeBtn.addEventListener('click', () => onRevoke(session, revokeBtn));
     return h('tr', {},
-      showUser && h('td', {}, session.username),
-      h('td', {},
+      showUser && cell('User', {}, session.username),
+      cell('Device', {},
         h('span', { title: session.userAgent || '' }, describeAgent(session.userAgent)),
         session.current && h('span', { className: 'console-badge console-badge-info' }, 'This browser'),
       ),
-      h('td', {}, session.ip || '—'),
-      h('td', { title: dateTime(session.createdAt) }, timeAgo(session.createdAt)),
-      h('td', { title: dateTime(session.lastSeenAt) }, timeAgo(session.lastSeenAt)),
+      cell('IP address', {}, session.ip || '—'),
+      cell('Signed in', { title: dateTime(session.createdAt) }, timeAgo(session.createdAt)),
+      cell('Last active', { title: dateTime(session.lastSeenAt) }, timeAgo(session.lastSeenAt)),
       h('td', { className: 'console-actions' }, revokeBtn),
     );
   });
   return h('div', { className: 'console-table-wrap' },
-    h('table', { className: 'console-table' },
+    h('table', { className: 'console-table console-table-stack' },
       h('thead', {}, h('tr', {},
         showUser && h('th', {}, 'User'),
         h('th', {}, 'Device'),
