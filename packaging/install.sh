@@ -260,7 +260,10 @@ detect_port_listening() {
 # Can this user listen on the port? A real bind is the most reliable test.
 detect_port_free() {
     port=$1
-    if command -v python3 >/dev/null 2>&1; then
+    # Not on macOS: /usr/bin/python3 there can be a stub that opens the
+    # "install developer tools" dialog. macOS lets any user listen on low
+    # ports, so a "is something listening" check is enough there.
+    if [ "$OS" = linux ] && command -v python3 >/dev/null 2>&1; then
         python3 -c 'import socket, sys
 s = socket.socket()
 s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
