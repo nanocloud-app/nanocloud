@@ -54,6 +54,15 @@ curl -fsSL …/install.sh | sudo sh -s -- --autostart --yes       # system servi
 Without a terminal the defaults are used. `--force` installs even when
 NanoCloud is already there.
 
+The setup link of the first start:
+
+The installer prints it. With a service it is also in the log
+(`journalctl -u nanocloud`, or `journalctl --user -u nanocloud` for a user
+service; on macOS `<data>/nanocloud.log`).
+
+Your files go in `<data>/storage` unless you choose another folder. To keep them on another disk, see
+[CONFIGURATION.md](CONFIGURATION.md#keeping-the-files-on-another-disk).
+
 ### Uninstalling
 
 ```sh
@@ -66,15 +75,6 @@ data (accounts, database, `config.toml`) and your files are **kept** unless you
 answer yes to the separate questions, or pass `--remove-data` and
 `--remove-files`. `--yes` asks nothing and keeps both unless those options are
 given.
-
-The setup link of the first start:
-
-The installer prints it. With a service it is also in the log
-(`journalctl -u nanocloud`, or `journalctl --user -u nanocloud` for a user
-service; on macOS `<data>/nanocloud.log`).
-
-Your files go in `<data>/storage` unless you choose another folder. To keep them on another disk, see
-[CONFIGURATION.md](CONFIGURATION.md#keeping-the-files-on-another-disk).
 
 ## Docker
 
