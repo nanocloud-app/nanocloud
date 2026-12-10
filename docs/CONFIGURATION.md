@@ -31,6 +31,7 @@ Where it is:
 |---|---|
 | Installer script, run as your user | `~/.local/share/nanocloud` (or the folder you chose) |
 | Installer script, run as root | `/var/lib/nanocloud` (or the folder you chose) |
+| Windows installer | `%LOCALAPPDATA%\NanoCloud\data`, or `C:\ProgramData\NanoCloud\data` as Administrator (or the folder you chose) |
 | Docker | `/data` in the container (the `nanocloud-data` volume) |
 | Plain binary | `./data`, relative to the directory you start it in |
 

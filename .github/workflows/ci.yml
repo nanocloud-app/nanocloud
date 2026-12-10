@@ -56,6 +56,15 @@ jobs:
       - run: shellcheck --shell=sh packaging/install.sh
       - run: shellcheck --shell=sh packaging/uninstall.sh
       - run: shellcheck packaging/smoke-test.sh
+      # The Windows installers cannot run here; at least they must parse.
+      - name: Parse the PowerShell scripts
+        shell: pwsh
+        run: |
+          foreach ($f in 'packaging/install.ps1', 'packaging/uninstall.ps1') {
+            $errors = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $f), [ref]$null, [ref]$errors)
+            if ($errors) { $errors | ForEach-Object { Write-Error "${f}: $_" }; exit 1 }
+          }
       # The unit names a binary that the runner does not have; give it one.
       - run: |
           sudo install -m 755 /bin/true /usr/local/bin/nanocloud
