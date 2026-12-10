@@ -7,7 +7,8 @@ one way to run it:
 |---|---|---|
 | [Installer script](#linux-or-macos-installer) | Raspberry Pi, Linux servers (optional autostart service, no root needed) | `nanocloud update` |
 | [Docker](#docker) | Machines that already run containers | `docker compose pull && docker compose up -d` |
-| [Plain binary](#plain-binary) | Trying it out, Windows, custom setups | `nanocloud update` |
+| [Windows installer](#windows-installer) | Windows PCs and servers (optional autostart task) | `nanocloud update` |
+| [Plain binary](#plain-binary) | Trying it out, custom setups | `nanocloud update` |
 
 Then [finish the setup](#first-start-create-the-administrator) in the browser.
 
@@ -76,7 +77,37 @@ answer yes to the separate questions, or pass `--remove-data` and
 `--remove-files`. `--yes` asks nothing and keeps both unless those options are
 given.
 
-## Docker
+## Windows: installer
+
+In PowerShell (no Administrator rights needed):
+
+```powershell
+irm https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/install.ps1 | iex
+```
+
+It asks the same questions as the Linux installer (Enter accepts the
+default): autostart first, then the binary, data and storage folders and the
+port. Defaults are `%LOCALAPPDATA%\Programs\NanoCloud` for the program and
+`%LOCALAPPDATA%\NanoCloud\data` for the data; as Administrator,
+`C:\Program Files\NanoCloud` and `C:\ProgramData\NanoCloud\data`. It also
+offers to add the program folder to your `PATH`.
+
+Autostart is a Scheduled Task named `NanoCloud`: it starts NanoCloud when you
+log on, or at boot (as `SYSTEM`) when the installer runs as Administrator.
+The server's output, including the first-start setup link, is in
+`nanocloud.log` in the data folder.
+
+Options need the script block form:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/install.ps1))) -Yes -Port 9000 -NoAutostart
+```
+
+(`-Version`, `-BinDir`, `-DataDir`, `-StorageDir`, `-Port`, `-Autostart`,
+`-NoAutostart`, `-Yes`, `-Force`). To uninstall, use `packaging/uninstall.ps1`
+the same way; it keeps your data and files unless you answer yes to the
+questions or pass `-RemoveData` and `-RemoveFiles`.
+
 
 ```sh
 docker run -d --name nanocloud --restart unless-stopped \
