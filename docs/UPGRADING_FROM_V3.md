@@ -27,12 +27,12 @@ Use any method from [QUICK_START.md](QUICK_START.md). The installer
 script is the simplest on a Raspberry Pi or a Linux server:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/install.sh | sudo sh
+curl -fsSL https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/install.sh | sh
 ```
 
 v4 listens on port 8080. If v3's web server already uses that port, set
-another one for now, e.g. `port = 8081` in `/var/lib/nanocloud/config.toml`,
-then `sudo systemctl restart nanocloud`.
+another one for now, e.g. `port = 8081` in the `config.toml` of the data directory
+(the installer asks for the port and writes it there), then restart NanoCloud.
 
 Open the setup link from the log (`journalctl -u nanocloud`) and create
 the administrator account.
