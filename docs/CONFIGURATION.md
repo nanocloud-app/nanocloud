@@ -76,6 +76,18 @@ storage_dir = "/mnt/usb/media"
 trusted_proxies = ["127.0.0.1", "::1", "172.16.0.0/12"]
 ```
 
+**Windows paths.** In TOML a backslash inside `"..."` is an escape character,
+so `"C:\dropbox"` is an error. Use single quotes (no escaping at all), forward
+slashes, or doubled backslashes:
+
+```toml
+storage_dir = 'C:\dropbox'
+storage_dir = "C:/dropbox"
+storage_dir = "C:\\dropbox"
+```
+
+(The `--storage-dir` flag and `NANOCLOUD_STORAGE_DIR` take the path as is.)
+
 ### Flags and environment variables
 
 | Flag | Environment variable | Same as |
