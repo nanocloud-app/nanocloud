@@ -18,6 +18,8 @@
 
 # The shared storage space: every file NanoCloud manages lives here.
 # A relative path is resolved against the data directory.
+# On Windows use single quotes ('C:\dropbox') or forward slashes ("C:/dropbox");
+# a backslash inside double quotes is an escape character in TOML.
 # storage_dir = "storage"
 
 # Number of automatic database backups to keep (taken before every schema
