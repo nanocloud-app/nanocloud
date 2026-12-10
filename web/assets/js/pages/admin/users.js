@@ -13,7 +13,7 @@ import {
   adminResetPassword, adminRevokeUserSessions, adminGetSettings,
 } from '../../api.js';
 import { showSuccess } from '../../ui/toast.js';
-import { h, fill, withBusy, dateTime, timeAgo } from '../console.js';
+import { h, fill, withBusy, dateTime, timeAgo, cell } from '../console.js';
 import { renderPermissions, readPermissions } from './permissions.js';
 
 /** The signed-in admin (from `/me`): their own row offers less. */
@@ -82,7 +82,7 @@ async function renderUsers() {
   const rows = users.map(userRow);
   fill(document.getElementById('usersList'),
     h('div', { className: 'console-table-wrap' },
-      h('table', { className: 'console-table' },
+      h('table', { className: 'console-table console-table-stack' },
         h('thead', {}, h('tr', {},
           h('th', {}, 'User'),
           h('th', {}, 'Role'),
@@ -116,15 +116,15 @@ function userRow(user) {
   });
 
   return h('tr', { className: user.disabled ? 'console-row-muted' : '' },
-    h('td', {},
+    cell('User', {},
       h('strong', {}, user.username),
       isSelf && h('span', { className: 'console-badge console-badge-info' }, 'You'),
       user.disabled && h('span', { className: 'console-badge console-badge-warning' }, 'Disabled'),
     ),
-    h('td', {}, role),
-    h('td', {}, perms),
-    h('td', { title: dateTime(user.lastLoginAt) }, timeAgo(user.lastLoginAt)),
-    h('td', {}, dateTime(user.createdAt)),
+    cell('Role', {}, role),
+    cell('May', {}, perms),
+    cell('Last login', { title: dateTime(user.lastLoginAt) }, timeAgo(user.lastLoginAt)),
+    cell('Created', {}, dateTime(user.createdAt)),
     h('td', { className: 'console-actions' }, actionButtons(user, isSelf)),
   );
 }

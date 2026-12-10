@@ -17,6 +17,7 @@
 
 /* HTML base */
 html {
+  overflow-x: clip;
   line-height: var(--line-height-normal);
   -webkit-text-size-adjust: 100%;
   -moz-tab-size: 4;

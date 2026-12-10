@@ -24,6 +24,17 @@
     height: 2rem;
   }
 
+  .header-title-row,
+  .user-menu {
+    justify-content: center;
+  }
+
+  .user-menu {
+    width: 100%;
+    margin-left: 0;
+    padding-left: 0;
+  }
+
   .header-info h1 {
     font-size: var(--font-size-lg);
     margin-bottom: var(--space-1);

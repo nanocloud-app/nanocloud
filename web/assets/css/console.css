@@ -50,6 +50,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  min-width: 0;
   margin-left: auto;
 }
 
@@ -60,6 +61,8 @@
   gap: var(--space-1);
   padding: 0 var(--space-6);
   overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
   background: var(--color-bg-primary);
   border-bottom: 1px solid var(--color-border-secondary);
 }
@@ -74,6 +77,7 @@
   font-weight: var(--font-weight-medium);
   white-space: nowrap;
   cursor: pointer;
+  transition: color var(--transition-fast), border-color var(--transition-fast);
 }
 
 .console-tab:hover {
@@ -113,6 +117,11 @@
 
 .console-panel[hidden] {
   display: none;
+}
+
+/* The shown tab slides in; fadeIn is in utilities.css. */
+.console-panel:not([hidden]) {
+  animation: fadeIn var(--transition-normal) both;
 }
 
 .console-card {
@@ -180,6 +189,8 @@
 .console-page input[type="password"],
 .console-page input[type="number"],
 .console-page select {
+  min-width: 0;
+  max-width: 100%;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-primary);
   border-radius: var(--radius-lg);
@@ -204,9 +215,10 @@
 
 .console-field {
   display: flex;
+  flex: 1 1 12rem;
   flex-direction: column;
   gap: var(--space-1);
-  min-width: 12rem;
+  min-width: 0;
 }
 
 .console-field label:not(.checkbox-label) {
@@ -215,7 +227,7 @@
 
 .console-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
   gap: var(--space-4);
 }
 
@@ -242,7 +254,7 @@
 .console-perms-compact {
   gap: var(--space-1) var(--space-3);
   margin: 0;
-  min-width: 15rem;
+  min-width: min(15rem, 100%);
 }
 
 .console-perms-compact .checkbox-label input[type="checkbox"] {
@@ -333,7 +345,7 @@
 }
 
 .console-break {
-  word-break: break-word;
+  overflow-wrap: break-word;
 }
 
 .console-badge {
@@ -362,7 +374,7 @@
 
 .console-stats {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr));
   gap: var(--space-4);
 }
 
@@ -439,6 +451,74 @@
 
 /* ----- Small screens ----- */
 
+/* Tables marked console-table-stack become stacked cards: one per row, each
+   cell with its column name (data-label) above the value. */
+@media (max-width: 720px) {
+  .console-table-stack thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+
+  .console-table-stack,
+  .console-table-stack tbody,
+  .console-table-stack tr,
+  .console-table-stack td {
+    display: block;
+  }
+
+  .console-table-stack tr {
+    margin-bottom: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-xl);
+  }
+
+  .console-table-stack td {
+    padding: var(--space-1) 0;
+    border: none;
+    overflow-wrap: anywhere;
+  }
+
+  .console-table-stack td:empty {
+    display: none;
+  }
+
+  .console-table-stack td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--color-text-tertiary);
+    font-size: var(--font-size-xs);
+    font-weight: var(--font-weight-semibold);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+
+  .console-table-stack .console-nowrap {
+    white-space: normal;
+  }
+
+  .console-table-stack .console-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-top: var(--space-1);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--color-border-subtle);
+    text-align: left;
+  }
+
+  .console-table-stack .console-actions .btn {
+    margin: 0;
+  }
+
+  .console-perms-compact {
+    min-width: 0;
+  }
+}
+
 @media (max-width: 640px) {
   .console-header,
   .console-tabs,
@@ -449,9 +529,5 @@
 
   .console-card {
     padding: var(--space-4);
-  }
-
-  .console-field {
-    min-width: 100%;
   }
 }
