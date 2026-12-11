@@ -175,18 +175,12 @@ jobs:
           sha256sum nanocloud-* > SHA256SUMS
           cat SHA256SUMS
 
-      # The notes are this version's section of CHANGELOG.md (`## [X.Y.Z]`
-      # or `## X.Y.Z`), or else the commits since the previous tag.
+      # The notes are the commits since the previous tag.
       - name: Release notes
         run: |
-          awk -v v="$VERSION" '
-            /^## / { if (found) exit; found = ($0 ~ "^## \\[?" v "\\]?([ ]|$)"); next }
-            found' CHANGELOG.md > notes.md
-          if ! grep -q '[^[:space:]]' notes.md; then
-            previous=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
-            range=${previous:+$previous..}$GITHUB_REF_NAME
-            git log "$range" --pretty='- %s (%h)' --no-merges > notes.md
-          fi
+          previous=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          range=${previous:+$previous..}$GITHUB_REF_NAME
+          git log "$range" --pretty='- %s (%h)' --no-merges > notes.md
           {
             echo
             echo "**Install:** \`curl -fsSL https://raw.githubusercontent.com/$GITHUB_REPOSITORY/main/packaging/install.sh | sh\`"

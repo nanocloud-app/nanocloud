@@ -13,7 +13,7 @@
 //!               db · fs::platform                         (I/O)
 //! ```
 //!
-//! See `project_structure.md` at the repository root for the full map.
+//! See `docs/PROJECT_STRUCTURE.md` for the full map.
 
 pub mod api;
 pub mod bootstrap;

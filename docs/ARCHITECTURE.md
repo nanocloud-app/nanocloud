@@ -2,7 +2,8 @@
 
 This page is for people who want to change NanoCloud. It explains how the
 parts fit together and why they are built the way they are. Each module's
-own documentation (`//!` at the top of each file) has the details.
+own documentation (`//!` at the top of each file) has the details. The
+full file map is in [PROJECT_STRUCTURE.md](PROJECT_STRUCTURE.md).
 
 ## The big picture
 

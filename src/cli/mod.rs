@@ -37,7 +37,7 @@ pub struct Cli {
     #[arg(long, global = true, env = "NANOCLOUD_DATA", default_value = "data")]
     pub data: PathBuf,
 
-    /// Same as `nanocloud update` (kept for scripts written for v3).
+    /// Same as `nanocloud update`.
     #[arg(long)]
     pub update: bool,
 
