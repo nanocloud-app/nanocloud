@@ -2,7 +2,7 @@
  * console.js
  * Building blocks shared by the account page and the admin console:
  * a small DOM builder, time and browser descriptions, the sessions table,
- * and the page frame (theme, toasts, Log out).
+ * and the page frame (theme, nav, toasts, Log out).
  *
  * Everything is built with DOM methods and `textContent`; no server value
  * is ever parsed as HTML.
@@ -12,6 +12,7 @@ import { initTheme } from '../ui/theme.js';
 import { initToast, showError } from '../ui/toast.js';
 import { getMe, logout } from '../api.js';
 import { adoptServerPrefs } from '../prefs.js';
+import { initNav, renderAccountNav } from '../ui/nav.js';
 
 // ------------------------------------------------------------ page frame
 
@@ -23,6 +24,7 @@ import { adoptServerPrefs } from '../prefs.js';
 export async function initConsolePage() {
   initTheme();
   initToast({ toastContainer: document.getElementById('toastContainer') });
+  initNav();
 
   const logoutBtn = document.getElementById('logoutBtn');
   logoutBtn?.addEventListener('click', async () => {
@@ -37,8 +39,7 @@ export async function initConsolePage() {
 
   const me = await getMe();
   adoptServerPrefs(me.preferences, { admin: me.principal === 'admin' });
-  const nameEl = document.getElementById('userName');
-  if (nameEl && me.user) nameEl.textContent = me.user.username;
+  renderAccountNav({ user: me.user, admin: me.principal === 'admin' });
   return me;
 }
 

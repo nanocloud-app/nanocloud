@@ -35,6 +35,7 @@ import { isSearchActive, resetSearch } from './ui/filterSort.js';
 import { setHideSearchModalCallback, setToastCallbacks } from './ui/filterSort.js';
 import { initInputHandlers } from './ui/inputHandlers.js';
 import { initTheme } from './ui/theme.js';
+import { initNav, renderAccountNav } from './ui/nav.js';
 import { adoptServerPrefs } from './prefs.js';
 import { initStaleBuildBanner } from './banners.js';
 
@@ -79,19 +80,17 @@ const DOM = {
   storageBar: document.getElementById('storageBar'),
 
   // User menu (header)
-  userMenu: document.getElementById('userMenu'),
-  userName: document.getElementById('userName'),
   logoutBtn: document.getElementById('logoutBtn'),
   loginLink: document.getElementById('loginLink'),
   adminLink: document.getElementById('adminLink'),
   accountLink: document.getElementById('accountLink'),
 
-  // Hidden items option (admins only, in the View Options modal)
+  // Hidden items option (admins only, in the View group of the header)
   hiddenItemsSection: document.getElementById('hiddenItemsSection'),
   showHiddenCheckbox: document.getElementById('showHiddenCheckbox'),
 
   // Info modal
-  infoBtn: document.getElementById('infoBtn'),
+  helpGuideBtn: document.getElementById('helpGuideBtn'),
   infoModal: document.getElementById('infoModal'),
   infoModalClose: document.getElementById('infoModalClose'),
 
@@ -102,11 +101,6 @@ const DOM = {
   searchInput: document.getElementById('searchInput'),
   clearSearchBtn: document.getElementById('clearSearchBtn'),
   deepSearchCheckbox: document.getElementById('deepSearchCheckbox'),
-
-  // View Options modal
-  viewOptionsTriggerBtn: document.getElementById('viewOptionsTriggerBtn'),
-  viewOptionsModal: document.getElementById('viewOptionsModal'),
-  viewOptionsModalClose: document.getElementById('viewOptionsModalClose'),
 };
 
 // =====================================
@@ -116,6 +110,7 @@ function initializeModules() {
   // Initialize theme system (must be first so the correct theme is
   // applied before any other UI module renders content)
   initTheme();
+  initNav();
 
   // Initialize toast notification system
   initToast({
@@ -245,9 +240,6 @@ function setupModalEventHandlers() {
 
   // Search modal handlers
   setupSearchModalHandlers();
-
-  // View Options modal handlers
-  setupViewOptionsModalHandlers();
 }
 
 // =====================================
@@ -296,44 +288,6 @@ function setupSearchModalHandlers() {
 }
 
 // =====================================
-// EVENT HANDLERS - VIEW OPTIONS MODAL
-// =====================================
-function showViewOptionsModal() {
-  if (DOM.viewOptionsModal) {
-    DOM.viewOptionsModal.classList.remove(MODAL_HIDDEN_CLASS);
-    DOM.viewOptionsModal.setAttribute(MODAL_ARIA_HIDDEN, 'false');
-  }
-}
-
-function hideViewOptionsModal() {
-  if (DOM.viewOptionsModal) {
-    DOM.viewOptionsModal.classList.add(MODAL_HIDDEN_CLASS);
-    DOM.viewOptionsModal.setAttribute(MODAL_ARIA_HIDDEN, 'true');
-  }
-}
-
-function setupViewOptionsModalHandlers() {
-  // View Options trigger button
-  if (DOM.viewOptionsTriggerBtn) {
-    DOM.viewOptionsTriggerBtn.addEventListener('click', showViewOptionsModal);
-  }
-
-  // View Options modal close button
-  if (DOM.viewOptionsModalClose) {
-    DOM.viewOptionsModalClose.addEventListener('click', hideViewOptionsModal);
-  }
-
-  // Close view options modal when clicking outside
-  if (DOM.viewOptionsModal) {
-    DOM.viewOptionsModal.addEventListener('click', (e) => {
-      if (e.target === DOM.viewOptionsModal) {
-        hideViewOptionsModal();
-      }
-    });
-  }
-}
-
-// =====================================
 // EVENT HANDLERS - INFO MODAL
 // =====================================
 function showInfoModal() {
@@ -350,16 +304,16 @@ function hideInfoModal() {
   }
 }
 
+/** Opens the guide (Help item, F1) and looks up the update status. */
+function openGuide() {
+  showInfoModal();
+  // The update status is only looked up while the dialog is open.
+  const container = document.getElementById('updateSectionContainer');
+  if (container) renderUpdateSection(container);
+}
+
 function setupInfoModalHandlers() {
-  // Info button -> open info modal and initialize update checker
-  if (DOM.infoBtn) {
-    DOM.infoBtn.addEventListener('click', () => {
-      showInfoModal();
-      // The update status is only looked up while the dialog is open.
-      const container = document.getElementById('updateSectionContainer');
-      if (container) renderUpdateSection(container);
-    });
-  }
+  DOM.helpGuideBtn?.addEventListener('click', openGuide);
 
   // Info modal close button
   if (DOM.infoModalClose) {
@@ -533,12 +487,11 @@ async function initializeApp() {
       // Global / navigation callbacks
       onUpload:      showModal,
       onRefresh:     () => stateRequestRefresh(true),
-      onHelp:        showInfoModal,
+      onHelp:        openGuide,
       onCloseModals: () => {
         hideModal();
         hideInfoModal();
         hideSearchModal();
-        hideViewOptionsModal();
         // Close rename modal if open — triggers existing handleCancel + cleanup in itemActions.js
         document.getElementById('renameCancelBtn')?.click();
         // Close move modal if open — triggers existing handleCancel + cleanup in itemActions.js
@@ -584,13 +537,6 @@ async function initializeApp() {
 
     // Ensure FAB is visible on first load
     showFab();
-
-    // Show welcome message
-    const greeting = getSession().user ? `Welcome, ${getSession().user.username}!` : 'Welcome to NanoCloud!';
-    const hint = isOperationAllowed('upload').allowed
-      ? ' Upload files using the + button or drag and drop.'
-      : '';
-    showInfo(greeting + hint);
 
   } catch (error) {
     console.error('Failed to initialize app:', error);
@@ -782,23 +728,12 @@ function setupUserMenu() {
 }
 
 /**
- * Shows who is logged in (with Account and Log out, and Admin for
- * admins), or a Log in link for public visitors. Admins also get the
- * hidden-items option.
+ * Fills the Account group of the header (who is logged in, Account and
+ * Admin links, Log out or Log in). Admins also get the hidden-items option.
  */
 function renderUserMenu() {
-  if (!DOM.userMenu) return;
   const { user } = getSession();
-
-  if (DOM.userName) {
-    DOM.userName.textContent = user ? user.username : 'Guest';
-    DOM.userName.title = user ? (isAdmin() ? 'Administrator' : 'User') : 'Not logged in';
-  }
-  if (DOM.logoutBtn) DOM.logoutBtn.hidden = !user;
-  if (DOM.loginLink) DOM.loginLink.hidden = !!user;
-  if (DOM.accountLink) DOM.accountLink.hidden = !user;
-  if (DOM.adminLink) DOM.adminLink.hidden = !isAdmin();
-  DOM.userMenu.hidden = false;
+  renderAccountNav({ user, admin: isAdmin() });
 
   if (DOM.hiddenItemsSection) DOM.hiddenItemsSection.hidden = !isAdmin();
   if (DOM.showHiddenCheckbox) DOM.showHiddenCheckbox.checked = showHiddenItems();

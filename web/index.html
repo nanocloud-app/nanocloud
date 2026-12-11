@@ -32,40 +32,104 @@
     <link rel="stylesheet" href="assets/css/responsive.css?v={{BUILD}}">
 </head>
 <body>
-    <!-- Header Section -->
-    <header class="header-section">
-        <div class="container">
-            <div class="header-content">
-                <div class="header-info">
-                    <div class="header-title-row">
-                        <img src="assets/images/logo.png?v={{BUILD}}" alt="NanoCloud Logo" class="header-logo">
-                        <h1>NanoCloud</h1>
-                        <button class="theme-toggle-btn" id="themeToggleBtn"
-                                title="Switch to Dark Mode"
-                                aria-label="Switch to Dark Mode"
-                                aria-pressed="false">🌙</button>
-                        <button class="info-btn" id="infoBtn" title="User Guide & Info">ℹ</button>
-                        <!-- Filled in from api/v1/me (main.js renderUserMenu) -->
-                        <div class="user-menu" id="userMenu" hidden>
-                            <span class="user-name" id="userName"></span>
-                            <button class="user-menu-btn" id="logoutBtn" type="button" hidden>Log out</button>
-                            <a class="user-menu-btn" id="adminLink" href="admin" hidden>Admin</a>
-                            <a class="user-menu-btn" id="accountLink" href="account" hidden>Account</a>
-                            <a class="user-menu-btn" id="loginLink" href="login" hidden>Log in</a>
+    <!-- Site header: brand, navigation (see ui/nav.js), storage -->
+    <header class="site-header">
+        <a class="site-brand" href="./" title="Back to the files">
+            <img src="assets/images/logo.png?v={{BUILD}}" alt="" class="site-logo">
+            <span>NanoCloud</span>
+        </a>
+        <button class="nav-toggle" id="navToggle" type="button"
+                aria-expanded="false" aria-controls="siteNav" aria-label="Menu">
+            <span class="menu-bars" aria-hidden="true"></span>
+        </button>
+        <nav class="site-nav" id="siteNav" aria-label="Main">
+            <div class="nav-user-heading" id="navUserHeading"></div>
+                <div class="nav-group">
+                    <button class="nav-group-btn" type="button" aria-expanded="false" aria-controls="navViewPanel">
+                        <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-layout-grid"/></svg><span>View</span><svg class="icon nav-chevron" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-chevron-down"/></svg>
+                    </button>
+                    <div class="nav-panel" id="navViewPanel">
+                        <div class="nav-section-label" id="navLayoutLabel">Layout</div>
+                        <div role="group" aria-labelledby="navLayoutLabel">
+                            <button class="nav-item" type="button" id="gridViewBtn" data-view="grid" aria-pressed="false">
+                                <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-layout-grid"/></svg><span>Grid</span><svg class="icon nav-check" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-check"/></svg>
+                            </button>
+                            <button class="nav-item" type="button" id="listViewBtn" data-view="list" aria-pressed="true">
+                                <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-list"/></svg><span>List</span><svg class="icon nav-check" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-check"/></svg>
+                            </button>
                         </div>
+                        <div class="nav-section-label" id="navSortLabel">Sort by</div>
+                        <div role="group" aria-labelledby="navSortLabel">
+                            <button class="nav-item" type="button" data-sort="name-asc" aria-pressed="false">
+                                <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-arrow-down-a-z"/></svg><span>Name A–Z</span><svg class="icon nav-check" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-check"/></svg>
+                            </button>
+                            <button class="nav-item" type="button" data-sort="name-desc" aria-pressed="false">
+                                <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-arrow-down-z-a"/></svg><span>Name Z–A</span><svg class="icon nav-check" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-check"/></svg>
+                            </button>
+                            <button class="nav-item" type="button" data-sort="date-desc" aria-pressed="false">
+                                <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-calendar-arrow-down"/></svg><span>Newest first</span><svg class="icon nav-check" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-check"/></svg>
+                            </button>
+                            <button class="nav-item" type="button" data-sort="date-asc" aria-pressed="false">
+                                <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-calendar-arrow-up"/></svg><span>Oldest first</span><svg class="icon nav-check" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-check"/></svg>
+                            </button>
+                            <button class="nav-item" type="button" data-sort="size-desc" aria-pressed="false">
+                                <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-arrow-down-wide-narrow"/></svg><span>Largest first</span><svg class="icon nav-check" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-check"/></svg>
+                            </button>
+                            <button class="nav-item" type="button" data-sort="size-asc" aria-pressed="false">
+                                <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-arrow-down-narrow-wide"/></svg><span>Smallest first</span><svg class="icon nav-check" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-check"/></svg>
+                            </button>
+                        </div>
+                        <div class="nav-section-label" id="navThemeLabel">Theme</div>
+                        <div role="group" aria-labelledby="navThemeLabel">
+                            <button class="nav-item" type="button" data-theme-choice="light" aria-pressed="false">
+                                <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-sun"/></svg><span>Light</span><svg class="icon nav-check" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-check"/></svg>
+                            </button>
+                            <button class="nav-item" type="button" data-theme-choice="dark" aria-pressed="false">
+                                <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-moon"/></svg><span>Dark</span><svg class="icon nav-check" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-check"/></svg>
+                            </button>
+                            <button class="nav-item" type="button" data-theme-choice="system" aria-pressed="false">
+                                <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-monitor"/></svg><span>System</span><svg class="icon nav-check" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-check"/></svg>
+                            </button>
+                        </div>
+                        <div class="nav-separator" role="separator"></div>
+                        <label class="nav-item" id="hiddenItemsSection" hidden>
+                            <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-eye"/></svg><span>Show hidden items</span>
+                            <input type="checkbox" class="nav-switch" id="showHiddenCheckbox">
+                        </label>
                     </div>
-                    <p class="subtitle">
-                        A minimal, fast, self-hosted cloud server.
-                        Click on files to stream or download.
-                    </p>
                 </div>
-                <div class="storage-card">
-                    <div class="storage-title">Storage</div>
-                    <div class="storage-text" id="storageText">Used — of —</div>
-                    <div class="storage-bar-wrap">
-                        <div class="storage-bar bar-green" id="storageBar"></div>
+                <div class="nav-group">
+                    <button class="nav-group-btn" type="button" aria-expanded="false" aria-controls="navHelpPanel">
+                        <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-circle-help"/></svg><span>Help</span><svg class="icon nav-chevron" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-chevron-down"/></svg>
+                    </button>
+                    <div class="nav-panel" id="navHelpPanel">
+                        <button class="nav-item" id="helpGuideBtn" type="button">
+                            <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-circle-help"/></svg><span>Guide &amp; shortcuts (F1)</span>
+                        </button>
+                        <a class="nav-item" href="https://github.com/souvikranju/nanocloud" target="_blank" rel="noopener noreferrer">
+                            <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-external-link"/></svg><span>NanoCloud on GitHub</span>
+                        </a>
                     </div>
                 </div>
+                <div class="nav-group nav-group-end" id="accountGroup" hidden>
+                    <button class="nav-group-btn" type="button" aria-expanded="false" aria-controls="navAccountPanel">
+                        <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-circle-user"/></svg><span class="nav-user-name" id="userName"></span><svg class="icon nav-chevron" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-chevron-down"/></svg>
+                    </button>
+                    <div class="nav-panel" id="navAccountPanel">
+                        <div class="nav-panel-heading" id="navPanelHeading" hidden></div>
+                        <a class="nav-item" id="accountLink" href="account" hidden><svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-settings"/></svg><span>Account settings</span></a>
+                        <a class="nav-item" id="adminLink" href="admin" hidden><svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-shield"/></svg><span>Admin console</span></a>
+                        <div class="nav-separator" id="navAccountSeparator" role="separator" hidden></div>
+                        <button class="nav-item" id="logoutBtn" type="button" hidden><svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-log-out"/></svg><span>Log out</span></button>
+                        <a class="nav-item" id="loginLink" href="login" hidden><svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-log-in"/></svg><span>Log in</span></a>
+                    </div>
+                </div>
+        </nav>
+        <div class="storage-card">
+            <div class="storage-title sr-only">Storage</div>
+            <div class="storage-text" id="storageText">— of —</div>
+            <div class="storage-bar-wrap">
+                <div class="storage-bar bar-green" id="storageBar"></div>
             </div>
         </div>
     </header>
@@ -83,9 +147,6 @@
                     <!-- Icon-based Action Buttons -->
                     <button class="btn-icon-action" id="searchTriggerBtn" title="Search">
                         <span>🔍</span>
-                    </button>
-                    <button class="btn-icon-action" id="viewOptionsTriggerBtn" title="View & Sort Options">
-                        <span>⚙️</span>
                     </button>
                     <button class="btn btn-secondary" id="upBtn" title="Go Up">
                         <span>↑</span> Up
@@ -207,91 +268,6 @@
             <span id="searchProgressText">Searching... (0 items found)</span>
         </div>
         <button class="btn btn-secondary btn-sm" id="cancelSearchBtn">Cancel</button>
-    </div>
-
-    <!-- View Options Modal -->
-    <div id="viewOptionsModal" class="modal hidden" aria-hidden="true">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h2 class="modal-title">⚙️ View & Sort Options</h2>
-                <button class="btn btn-secondary" id="viewOptionsModalClose">Close</button>
-            </div>
-            <div class="modal-body">
-                <!-- View Mode Section -->
-                <div class="options-section">
-                    <h3 class="options-section-title">View Mode</h3>
-                    <div class="view-mode-buttons">
-                        <button class="view-mode-btn" id="gridViewBtn" data-view="grid" title="Grid View">
-                            <span class="view-icon">⊞</span>
-                            <span class="view-label">Grid</span>
-                        </button>
-                        <button class="view-mode-btn active" id="listViewBtn" data-view="list" title="List View">
-                            <span class="view-icon">☰</span>
-                            <span class="view-label">List</span>
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Sorting Section -->
-                <div class="options-section">
-                    <h3 class="options-section-title">Sorting</h3>
-                    <div class="sort-options-grid">
-                        <button class="sort-option-btn active" data-sort="name-asc" title="Name (A-Z)">
-                            <span class="sort-icon">🔤</span>
-                            <span class="sort-label">Name (A-Z)</span>
-                        </button>
-                        <button class="sort-option-btn" data-sort="name-desc" title="Name (Z-A)">
-                            <span class="sort-icon">🔤</span>
-                            <span class="sort-label">Name (Z-A)</span>
-                        </button>
-                        <button class="sort-option-btn" data-sort="date-desc" title="Date (Newest First)">
-                            <span class="sort-icon">📅</span>
-                            <span class="sort-label">Date (Newest)</span>
-                        </button>
-                        <button class="sort-option-btn" data-sort="date-asc" title="Date (Oldest First)">
-                            <span class="sort-icon">📅</span>
-                            <span class="sort-label">Date (Oldest)</span>
-                        </button>
-                        <button class="sort-option-btn" data-sort="size-desc" title="Size (Largest First)">
-                            <span class="sort-icon">📊</span>
-                            <span class="sort-label">Size (Largest)</span>
-                        </button>
-                        <button class="sort-option-btn" data-sort="size-asc" title="Size (Smallest First)">
-                            <span class="sort-icon">📊</span>
-                            <span class="sort-label">Size (Smallest)</span>
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Theme Section (see ui/theme.js) -->
-                <div class="options-section">
-                    <h3 class="options-section-title">Theme</h3>
-                    <div class="sort-options-grid theme-options">
-                        <button class="sort-option-btn" type="button" data-theme-choice="light" title="Always light">
-                            <span class="sort-icon">☀️</span>
-                            <span class="sort-label">Light</span>
-                        </button>
-                        <button class="sort-option-btn" type="button" data-theme-choice="dark" title="Always dark">
-                            <span class="sort-icon">🌙</span>
-                            <span class="sort-label">Dark</span>
-                        </button>
-                        <button class="sort-option-btn" type="button" data-theme-choice="system" title="Follow the device setting">
-                            <span class="sort-icon">🖥️</span>
-                            <span class="sort-label">System</span>
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Hidden Items Section (admins only, see main.js) -->
-                <div class="options-section" id="hiddenItemsSection" hidden>
-                    <h3 class="options-section-title">Hidden Items</h3>
-                    <label class="checkbox-label">
-                        <input type="checkbox" id="showHiddenCheckbox">
-                        <span>Show hidden items (names starting with a dot)</span>
-                    </label>
-                </div>
-            </div>
-        </div>
     </div>
 
     <!-- Move Modal -->

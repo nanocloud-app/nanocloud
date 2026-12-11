@@ -8,64 +8,6 @@
     padding: var(--space-3);
   }
 
-  .header-section {
-    padding: var(--space-3) 0;
-    margin-bottom: var(--space-4);
-  }
-
-  .header-content {
-    flex-direction: column;
-    align-items: stretch;
-    text-align: center;
-    gap: var(--space-3);
-  }
-
-  .header-logo {
-    height: 2rem;
-  }
-
-  .header-title-row,
-  .user-menu {
-    justify-content: center;
-  }
-
-  .user-menu {
-    width: 100%;
-    margin-left: 0;
-    padding-left: 0;
-  }
-
-  .header-info h1 {
-    font-size: var(--font-size-lg);
-    margin-bottom: var(--space-1);
-  }
-
-  .header-info .subtitle {
-    font-size: var(--font-size-xs);
-    line-height: var(--line-height-tight);
-  }
-
-  .storage-card {
-    min-width: auto;
-    max-width: none;
-    padding: var(--space-2) var(--space-3);
-    background: rgba(255, 255, 255, 0.1);
-  }
-
-  /* Hide text labels on mobile for slim storage bar */
-  .storage-title {
-    display: none;
-  }
-
-  .storage-text {
-    display: none;
-  }
-
-  .storage-bar-wrap {
-    height: 6px;
-    margin: 0;
-  }
-
   .file-list-controls-section {
     padding: var(--space-4) var(--space-4) var(--space-3);
   }
@@ -148,10 +90,6 @@
   .breadcrumb-link {
     font-size: var(--font-size-xs);
     padding: 2px var(--space-1);
-  }
-
-  .view-toggle {
-    order: -1;
   }
 
   .btn {
@@ -340,42 +278,6 @@
 
 /* Small mobile (480px and below) */
 @media (max-width: 480px) {
-  .header-section {
-    padding: var(--space-2) 0;
-    margin-bottom: var(--space-3);
-  }
-
-  .header-logo {
-    height: 1.5rem;
-  }
-
-  .header-info h1 {
-    font-size: var(--font-size-base);
-    margin-bottom: 0;
-  }
-
-  .header-info .subtitle {
-    font-size: 11px;
-  }
-
-  .storage-card {
-    padding: var(--space-2) var(--space-3);
-  }
-
-  .storage-title {
-    font-size: 10px;
-    margin-bottom: var(--space-1);
-  }
-
-  .storage-text {
-    font-size: 11px;
-    margin-bottom: var(--space-1);
-  }
-
-  .storage-bar-wrap {
-    height: 3px;
-  }
-
   .file-grid {
     grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
     gap: var(--space-2);
@@ -515,27 +417,6 @@
 
 /* Landscape mobile optimizations */
 @media (max-width: 768px) and (orientation: landscape) {
-  .header-section {
-    padding: var(--space-2) 0;
-    margin-bottom: var(--space-3);
-  }
-
-  .header-logo {
-    height: 1.5rem;
-  }
-
-  .header-info h1 {
-    font-size: var(--font-size-base);
-  }
-
-  .header-info .subtitle {
-    font-size: var(--font-size-xs);
-  }
-
-  .storage-card {
-    padding: var(--space-2) var(--space-3);
-  }
-
   .file-list-container {
     padding: var(--space-3);
   }

@@ -76,9 +76,6 @@ export const VISIBLE_CLASS = 'visible';
 /** CSS class for selected items */
 export const SELECTED_CLASS = 'selected';
 
-/** CSS class for active view mode */
-export const ACTIVE_CLASS = 'active';
-
 // =====================================
 // VIEW MODES
 // =====================================

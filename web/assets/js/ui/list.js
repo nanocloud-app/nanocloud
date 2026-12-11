@@ -20,7 +20,6 @@ import { getPref, setPref, onPrefsChange } from '../prefs.js';
 import {
   VIEW_MODE_GRID,
   VIEW_MODE_LIST,
-  ACTIVE_CLASS
 } from '../constants.js';
 import { joinPath } from '../utils.js';
 import { listFolder, contentUrl } from '../api.js';
@@ -579,8 +578,8 @@ function switchView(mode) {
   currentViewMode = mode;
 
   if (gridViewBtn && listViewBtn) {
-    gridViewBtn.classList.toggle(ACTIVE_CLASS, mode === VIEW_MODE_GRID);
-    listViewBtn.classList.toggle(ACTIVE_CLASS, mode === VIEW_MODE_LIST);
+    gridViewBtn.setAttribute('aria-pressed', String(mode === VIEW_MODE_GRID));
+    listViewBtn.setAttribute('aria-pressed', String(mode === VIEW_MODE_LIST));
   }
 
   if (fileListEl) {
@@ -644,7 +643,7 @@ export function updateStorage(storage) {
   const used    = storage.usedBytes   ?? Math.max(0, total - free);
   const percent = storage.usedPercent ?? (total > 0 ? (used / total) * 100 : 0);
 
-  storageTextEl.textContent = `Used ${formatBytes(used)} of ${formatBytes(total)}`;
+  storageTextEl.textContent = `${formatBytes(used)} of ${formatBytes(total)}`;
 
   const pct = Math.max(0, Math.min(100, percent));
   storageBarEl.style.width = pct.toFixed(1) + '%';

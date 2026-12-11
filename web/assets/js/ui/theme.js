@@ -102,7 +102,7 @@ function applyTheme(theme) {
   document.documentElement.setAttribute(THEME_ATTR, theme);
   const preference = getPref('theme');
   for (const choice of document.querySelectorAll('[data-theme-choice]')) {
-    choice.classList.toggle('active', choice.dataset.themeChoice === preference);
+    choice.setAttribute('aria-pressed', String(choice.dataset.themeChoice === preference));
   }
   const btn = document.getElementById('themeToggleBtn');
   if (!btn) return;

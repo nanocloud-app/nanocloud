@@ -432,7 +432,7 @@ export function applySortAndFilter(items) {
  * Setup sort button handlers
  */
 function setupSortButtonHandlers() {
-  const sortButtons = document.querySelectorAll('.sort-option-btn[data-sort]');
+  const sortButtons = document.querySelectorAll('[data-sort]');
   sortButtons.forEach(btn => {
     btn.addEventListener('click', () => {
       const sortMode = btn.dataset.sort;
@@ -451,16 +451,12 @@ function setupSortButtonHandlers() {
 }
 
 /**
- * Update sort button active states
+ * Update sort button pressed states
  */
 function updateSortButtonStates() {
-  const sortButtons = document.querySelectorAll('.sort-option-btn[data-sort]');
+  const sortButtons = document.querySelectorAll('[data-sort]');
   sortButtons.forEach(btn => {
-    if (btn.dataset.sort === currentSortMode) {
-      btn.classList.add('active');
-    } else {
-      btn.classList.remove('active');
-    }
+    btn.setAttribute('aria-pressed', String(btn.dataset.sort === currentSortMode));
   });
 }
 
