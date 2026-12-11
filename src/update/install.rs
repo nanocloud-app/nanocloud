@@ -106,7 +106,7 @@ pub fn verify_file(file: &Path, expected: &[u8; 32]) -> Result<(), UpdateError> 
 
 /// File name of the executable inside the archive for `platform`.
 pub fn binary_name(platform: &str) -> &'static str {
-    if platform.starts_with("windows-") {
+    if platform.starts_with("win") {
         "nanocloud.exe"
     } else {
         "nanocloud"
@@ -407,8 +407,8 @@ mod tests {
     use super::*;
 
     const SUMS: &str = "\
-        0000000000000000000000000000000000000000000000000000000000000001  nanocloud-4.1.0-linux-arm64.tar.gz\n\
-        00000000000000000000000000000000000000000000000000000000000000FF *nanocloud-4.1.0-windows-x86_64.zip\n\
+        0000000000000000000000000000000000000000000000000000000000000001  nanocloud-99.0.0-linux-arm64.tar.gz\n\
+        00000000000000000000000000000000000000000000000000000000000000FF *nanocloud-99.0.0-win-x64.zip\n\
         not-a-digest  broken.tar.gz\n\
         \n";
 
@@ -416,9 +416,9 @@ mod tests {
     fn reads_sha256sum_output() {
         let sums = parse_checksums(SUMS);
         assert_eq!(sums.len(), 2);
-        assert_eq!(sums["nanocloud-4.1.0-linux-arm64.tar.gz"][31], 1);
+        assert_eq!(sums["nanocloud-99.0.0-linux-arm64.tar.gz"][31], 1);
         // Binary-mode marker `*` and upper-case hex.
-        assert_eq!(sums["nanocloud-4.1.0-windows-x86_64.zip"][31], 0xff);
+        assert_eq!(sums["nanocloud-99.0.0-win-x64.zip"][31], 0xff);
     }
 
     #[test]
@@ -469,17 +469,17 @@ mod tests {
     fn extracts_only_the_executable() {
         let dir = tempfile::tempdir().unwrap();
         let entries: &[(&str, &[u8])] = &[
-            ("nanocloud-4.1.0/README.md", b"readme"),
-            ("nanocloud-4.1.0/nanocloud", b"new binary"),
+            ("nanocloud-99.0.0/README.md", b"readme"),
+            ("nanocloud-99.0.0/nanocloud", b"new binary"),
         ];
 
-        let archive = dir.path().join("nanocloud-4.1.0-linux-arm64.tar.gz");
+        let archive = dir.path().join("nanocloud-99.0.0-linux-arm64.tar.gz");
         tar_gz(&archive, entries);
         let out = dir.path().join("from-tar");
         extract_binary(&archive, "nanocloud", &out).unwrap();
         assert_eq!(fs::read(&out).unwrap(), b"new binary");
 
-        let archive = dir.path().join("nanocloud-4.1.0-windows-x86_64.zip");
+        let archive = dir.path().join("nanocloud-99.0.0-win-x64.zip");
         zip(
             &archive,
             &[("nanocloud.exe", b"new exe"), ("LICENSE", b"MIT")],
@@ -500,7 +500,7 @@ mod tests {
     #[test]
     fn archive_without_the_executable_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
-        let archive = dir.path().join("nanocloud-4.1.0-linux-arm64.tar.gz");
+        let archive = dir.path().join("nanocloud-99.0.0-linux-arm64.tar.gz");
         tar_gz(&archive, &[("nanocloud-helper", b"x")]);
         let err = extract_binary(&archive, "nanocloud", &dir.path().join("out")).unwrap_err();
         assert!(matches!(err, UpdateError::BadArchive(_)), "{err}");
@@ -534,12 +534,12 @@ mod tests {
         let installation = Installation::at(dir.path().join("nanocloud"));
         fake_binary(installation.exe(), "4.0.0");
         let new = dir.path().join("extracted");
-        fake_binary(&new, "4.1.0");
+        fake_binary(&new, "99.0.0");
 
-        let v410 = Version::new(4, 1, 0);
-        let staged = installation.stage(&new, &v410).unwrap();
+        let fake_new = Version::new(99, 0, 0);
+        let staged = installation.stage(&new, &fake_new).unwrap();
         installation.install(staged).unwrap();
-        assert_eq!(binary_version(installation.exe()).unwrap(), v410);
+        assert_eq!(binary_version(installation.exe()).unwrap(), fake_new);
         assert_eq!(
             binary_version(&installation.previous()).unwrap(),
             Version::new(4, 0, 0)
@@ -551,10 +551,10 @@ mod tests {
             binary_version(installation.exe()).unwrap(),
             Version::new(4, 0, 0)
         );
-        assert_eq!(binary_version(&installation.previous()).unwrap(), v410);
+        assert_eq!(binary_version(&installation.previous()).unwrap(), fake_new);
 
         // And forward again.
-        assert_eq!(installation.rollback().unwrap(), v410);
+        assert_eq!(installation.rollback().unwrap(), fake_new);
         assert!(!dir.path().join("nanocloud.rollback").exists());
     }
 
@@ -568,7 +568,7 @@ mod tests {
         fake_binary(&new, "4.0.5");
 
         let err = installation
-            .stage(&new, &Version::new(4, 1, 0))
+            .stage(&new, &Version::new(99, 0, 0))
             .unwrap_err();
         assert!(matches!(err, UpdateError::BrokenBinary { .. }), "{err}");
         // The staged copy is cleaned up, the installed binary untouched.
@@ -590,7 +590,7 @@ mod tests {
         fs::write(&new, b"\x7fELF garbage").unwrap();
 
         let err = installation
-            .stage(&new, &Version::new(4, 1, 0))
+            .stage(&new, &Version::new(99, 0, 0))
             .unwrap_err();
         assert!(matches!(err, UpdateError::BrokenBinary { .. }), "{err}");
         assert!(!dir.path().join("nanocloud.new").exists());

@@ -165,8 +165,8 @@ New in v4:
 
 - Accounts with permissions, an admin console, an audit log, and
   optional public access.
-- One binary for Linux (x86_64, 64-bit and 32-bit ARM), macOS and
-  Windows, plus a Docker image. No PHP, no web server.
+- One binary for Linux (x64 and 64-bit ARM), macOS (Apple silicon) and
+  Windows (x64 and ARM64), plus a Docker image. No PHP, no web server.
 - Uploads go straight to their place on the disk, without a merge step.
   They can be resumed from any device, and never overwrite an existing
   file.

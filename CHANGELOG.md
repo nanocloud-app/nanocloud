@@ -25,8 +25,8 @@ are. See [docs/UPGRADING_FROM_V3.md](docs/UPGRADING_FROM_V3.md).
   check.
 - **Preferences follow the account.** Theme, view, sort order and hidden
   items are the same on every device.
-- **Single binary** for Linux (x86_64, 64-bit and 32-bit ARM, static),
-  macOS (Apple Silicon and Intel) and Windows (x86_64 and ARM64). There is also a minimal
+- **Single binary** for Linux (x64 and 64-bit ARM, static),
+  macOS (Apple silicon) and Windows (x64 and ARM64). There is also a minimal
   Docker image, an installer script that sets up a hardened systemd
   service, and `nanocloud health` for health checks.
 - **`nanocloud update`:** a guided update that checks the download

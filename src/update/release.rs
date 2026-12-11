@@ -20,7 +20,7 @@ pub const CHECKSUMS_ASSET: &str = "SHA256SUMS";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
     pub version: Version,
-    /// The git tag, e.g. `v4.1.0`.
+    /// The git tag, e.g. `v99.0.0`.
     pub tag: String,
     /// The release page (notes and downloads).
     pub url: String,
@@ -127,13 +127,13 @@ impl Release {
     /// Whether this release is newer than `current`.
     ///
     /// Semantic-version precedence: build metadata (`+…`) is ignored, and a
-    /// pre-release is older than its final version (`4.1.0-rc.1 < 4.1.0`).
+    /// pre-release is older than its final version (`99.0.0-rc.1 < 99.0.0`).
     pub fn is_newer_than(&self, current: &Version) -> bool {
         self.version.cmp_precedence(current) == Ordering::Greater
     }
 }
 
-/// The version in a tag: `v4.1.0` or `4.1.0`. `None` for other tags.
+/// The version in a tag: `v99.0.0` or `99.0.0`. `None` for other tags.
 pub fn parse_tag(tag: &str) -> Option<Version> {
     let number = tag.strip_prefix(['v', 'V']).unwrap_or(tag);
     Version::parse(number).ok()
@@ -141,7 +141,7 @@ pub fn parse_tag(tag: &str) -> Option<Version> {
 
 /// File name of the release archive for `platform`.
 pub fn archive_name(version: &Version, platform: &str) -> String {
-    let extension = if platform.starts_with("windows-") {
+    let extension = if platform.starts_with("win") {
         "zip"
     } else {
         "tar.gz"
@@ -174,26 +174,26 @@ mod tests {
     /// A trimmed copy of a real GitHub API response.
     const RELEASE: &str = r#"{
         "url": "https://api.github.com/repos/o/nanocloud/releases/1",
-        "html_url": "https://github.com/o/nanocloud/releases/tag/v4.1.0",
-        "tag_name": "v4.1.0",
-        "name": "NanoCloud 4.1.0",
+        "html_url": "https://github.com/o/nanocloud/releases/tag/v99.0.0",
+        "tag_name": "v99.0.0",
+        "name": "NanoCloud 99.0.0",
         "draft": false,
         "prerelease": false,
         "published_at": "2027-01-15T10:12:00Z",
         "body": "  - Faster thumbnails\r\n- Fixes\n",
         "assets": [
             {"name": "SHA256SUMS", "size": 712,
-             "browser_download_url": "https://github.com/o/nanocloud/releases/download/v4.1.0/SHA256SUMS"},
-            {"name": "nanocloud-4.1.0-linux-arm64.tar.gz", "size": 4100000,
-             "browser_download_url": "https://github.com/o/nanocloud/releases/download/v4.1.0/nanocloud-4.1.0-linux-arm64.tar.gz"},
-            {"name": "nanocloud-4.1.0-linux-armv6.tar.gz", "size": 3900000,
-             "browser_download_url": "https://github.com/o/nanocloud/releases/download/v4.1.0/nanocloud-4.1.0-linux-armv6.tar.gz"},
-            {"name": "nanocloud-4.1.0-linux-armv7.tar.gz", "size": 3950000,
-             "browser_download_url": "https://github.com/o/nanocloud/releases/download/v4.1.0/nanocloud-4.1.0-linux-armv7.tar.gz"},
-            {"name": "nanocloud-4.1.0-windows-arm64.zip", "size": 4300000,
-             "browser_download_url": "https://github.com/o/nanocloud/releases/download/v4.1.0/nanocloud-4.1.0-windows-arm64.zip"},
-            {"name": "nanocloud-4.1.0-windows-x86_64.zip", "size": 4500000,
-             "browser_download_url": "https://github.com/o/nanocloud/releases/download/v4.1.0/nanocloud-4.1.0-windows-x86_64.zip"}
+             "browser_download_url": "https://github.com/o/nanocloud/releases/download/v99.0.0/SHA256SUMS"},
+            {"name": "nanocloud-99.0.0-linux-arm64.tar.gz", "size": 4100000,
+             "browser_download_url": "https://github.com/o/nanocloud/releases/download/v99.0.0/nanocloud-99.0.0-linux-arm64.tar.gz"},
+            {"name": "nanocloud-99.0.0-linux-x64.tar.gz", "size": 3900000,
+             "browser_download_url": "https://github.com/o/nanocloud/releases/download/v99.0.0/nanocloud-99.0.0-linux-x64.tar.gz"},
+            {"name": "nanocloud-99.0.0-mac-arm64.tar.gz", "size": 3950000,
+             "browser_download_url": "https://github.com/o/nanocloud/releases/download/v99.0.0/nanocloud-99.0.0-mac-arm64.tar.gz"},
+            {"name": "nanocloud-99.0.0-win-arm64.zip", "size": 4300000,
+             "browser_download_url": "https://github.com/o/nanocloud/releases/download/v99.0.0/nanocloud-99.0.0-win-arm64.zip"},
+            {"name": "nanocloud-99.0.0-win-x64.zip", "size": 4500000,
+             "browser_download_url": "https://github.com/o/nanocloud/releases/download/v99.0.0/nanocloud-99.0.0-win-x64.zip"}
         ]
     }"#;
 
@@ -217,8 +217,8 @@ mod tests {
     #[test]
     fn parses_a_github_release() {
         let release = Release::from_json(RELEASE).unwrap();
-        assert_eq!(release.version, version("4.1.0"));
-        assert_eq!(release.tag, "v4.1.0");
+        assert_eq!(release.version, version("99.0.0"));
+        assert_eq!(release.tag, "v99.0.0");
         assert_eq!(release.notes, "- Faster thumbnails\r\n- Fixes");
         assert_eq!(release.published_on(), Some("2027-01-15"));
         assert_eq!(release.checksums().unwrap().size, 712);
@@ -232,26 +232,14 @@ mod tests {
 
         assert_eq!(
             name("linux-arm64"),
-            Some("nanocloud-4.1.0-linux-arm64.tar.gz")
+            Some("nanocloud-99.0.0-linux-arm64.tar.gz")
         );
-        assert_eq!(
-            name("linux-armv6"),
-            Some("nanocloud-4.1.0-linux-armv6.tar.gz")
-        );
-        assert_eq!(
-            name("linux-armv7"),
-            Some("nanocloud-4.1.0-linux-armv7.tar.gz")
-        );
-        assert_eq!(
-            name("windows-x86_64"),
-            Some("nanocloud-4.1.0-windows-x86_64.zip")
-        );
-        assert_eq!(
-            name("windows-arm64"),
-            Some("nanocloud-4.1.0-windows-arm64.zip")
-        );
+        assert_eq!(name("linux-x64"), Some("nanocloud-99.0.0-linux-x64.tar.gz"));
+        assert_eq!(name("mac-arm64"), Some("nanocloud-99.0.0-mac-arm64.tar.gz"));
+        assert_eq!(name("win-x64"), Some("nanocloud-99.0.0-win-x64.zip"));
+        assert_eq!(name("win-arm64"), Some("nanocloud-99.0.0-win-arm64.zip"));
         // Not built for this release.
-        assert_eq!(name("macos-arm64"), None);
+        assert_eq!(name("linux-armv7"), None);
         // The checksum file is never mistaken for an archive.
         assert_eq!(name("SHA256SUMS"), None);
     }
@@ -273,7 +261,7 @@ mod tests {
         ));
         assert!(matches!(
             Release::from_json(
-                &RELEASE.replace("v4.1.0\",\n        \"name", "nightly\",\n        \"name")
+                &RELEASE.replace("v99.0.0\",\n        \"name", "nightly\",\n        \"name")
             ),
             Err(UpdateError::BadResponse(_))
         ));
@@ -283,7 +271,7 @@ mod tests {
     fn list_skips_tags_that_are_not_versions() {
         let list = format!(
             "[{RELEASE}, {}]",
-            RELEASE.replace("\"tag_name\": \"v4.1.0\"", "\"tag_name\": \"nightly\"")
+            RELEASE.replace("\"tag_name\": \"v99.0.0\"", "\"tag_name\": \"nightly\"")
         );
         let releases = Release::list_from_json(&list).unwrap();
         assert_eq!(releases.len(), 1);
@@ -301,7 +289,7 @@ mod tests {
         let newer =
             |tag: &str, current: &str| release(tag, false, false).is_newer_than(&version(current));
 
-        assert!(newer("v4.1.0", "4.0.0"));
+        assert!(newer("v99.0.0", "4.0.0"));
         assert!(newer("v4.0.0", "4.0.0-rc2"));
         assert!(newer("v4.0.0-rc2", "4.0.0-rc1"));
         assert!(newer("v4.0.0-rc.10", "4.0.0-rc.9"));
@@ -316,13 +304,13 @@ mod tests {
         let list = || {
             vec![
                 release("v4.0.0", false, false),
-                release("v4.1.0-rc.1", true, false),
+                release("v99.0.0-rc.1", true, false),
                 release("v4.0.1", false, false),
                 release("v4.2.0", false, true),
             ]
         };
         assert_eq!(newest(list(), false).unwrap().tag, "v4.0.1");
-        assert_eq!(newest(list(), true).unwrap().tag, "v4.1.0-rc.1");
+        assert_eq!(newest(list(), true).unwrap().tag, "v99.0.0-rc.1");
         assert_eq!(newest(Vec::new(), true), None);
     }
 }
