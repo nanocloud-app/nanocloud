@@ -17,7 +17,7 @@ is wrong. Most of them are listed below.
 ## NanoCloud does not start
 
 **`failed to listen on 0.0.0.0:8080 (is the port already in use?)`**
-Another program uses the port, often a second NanoCloud or v3's web
+Another program uses the port, often a second NanoCloud or another web
 server. Find it with `sudo ss -ltnp | grep 8080`, or choose another port
 (`--port 8081`, or `port = 8081` in `config.toml`).
 

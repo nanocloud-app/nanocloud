@@ -55,9 +55,7 @@ curl -fsSL …/install.sh | sudo sh -s -- --autostart --yes       # system servi
 Without a terminal the defaults are used. `--force` installs even when
 NanoCloud is already there.
 
-The setup link of the first start:
-
-The installer prints it. With a service it is also in the log
+**The setup link of the first start:** the installer prints it. With a service it is also in the log
 (`journalctl -u nanocloud`, or `journalctl --user -u nanocloud` for a user
 service; on macOS `<data>/nanocloud.log`).
 
@@ -108,6 +106,7 @@ Options need the script block form:
 the same way; it keeps your data and files unless you answer yes to the
 questions or pass `-RemoveData` and `-RemoveFiles`.
 
+## Docker
 
 ```sh
 docker run -d --name nanocloud --restart unless-stopped \
