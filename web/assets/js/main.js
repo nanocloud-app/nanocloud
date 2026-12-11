@@ -6,9 +6,8 @@
 
 import {
   DRAG_HOVER_CLASS,
-  MODAL_HIDDEN_CLASS,
-  MODAL_ARIA_HIDDEN,
 } from './constants.js';
+import { openModal, closeModal } from './ui/modal.js';
 import {
   getCurrentPath,
   setCurrentPath,
@@ -159,13 +158,11 @@ function showModal() {
     return;
   }
 
-  DOM.uploadModal.classList.remove(MODAL_HIDDEN_CLASS);
-  DOM.uploadModal.setAttribute(MODAL_ARIA_HIDDEN, 'false');
+  openModal(DOM.uploadModal);
 }
 
 function hideModal() {
-  DOM.uploadModal.classList.add(MODAL_HIDDEN_CLASS);
-  DOM.uploadModal.setAttribute(MODAL_ARIA_HIDDEN, 'true');
+  closeModal(DOM.uploadModal);
 }
 
 function setupModalEventHandlers() {
@@ -247,8 +244,7 @@ function setupModalEventHandlers() {
 // =====================================
 function showSearchModal() {
   if (DOM.searchModal) {
-    DOM.searchModal.classList.remove(MODAL_HIDDEN_CLASS);
-    DOM.searchModal.setAttribute(MODAL_ARIA_HIDDEN, 'false');
+    openModal(DOM.searchModal);
     // Focus the search input
     if (DOM.searchInput) {
       setTimeout(() => DOM.searchInput.focus(), 100);
@@ -258,8 +254,7 @@ function showSearchModal() {
 
 function hideSearchModal() {
   if (DOM.searchModal) {
-    DOM.searchModal.classList.add(MODAL_HIDDEN_CLASS);
-    DOM.searchModal.setAttribute(MODAL_ARIA_HIDDEN, 'true');
+    closeModal(DOM.searchModal);
   }
 }
 
@@ -292,15 +287,13 @@ function setupSearchModalHandlers() {
 // =====================================
 function showInfoModal() {
   if (DOM.infoModal) {
-    DOM.infoModal.classList.remove(MODAL_HIDDEN_CLASS);
-    DOM.infoModal.setAttribute(MODAL_ARIA_HIDDEN, 'false');
+    openModal(DOM.infoModal);
   }
 }
 
 function hideInfoModal() {
   if (DOM.infoModal) {
-    DOM.infoModal.classList.add(MODAL_HIDDEN_CLASS);
-    DOM.infoModal.setAttribute(MODAL_ARIA_HIDDEN, 'true');
+    closeModal(DOM.infoModal);
   }
 }
 

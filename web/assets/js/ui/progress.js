@@ -2,6 +2,8 @@
 // Modern upload progress tracking and UI management with enhanced visual feedback
 // Integrates with the new design system and toast notifications
 
+import { closeModal } from './modal.js';
+
 /** @type {HTMLElement|null} */ let uploadSection = null;
 /** @type {HTMLElement|null} */ let uploadProgressList = null;
 /** @type {HTMLElement|null} */ let fabBtn = null;
@@ -62,10 +64,7 @@ export function hidePanel() {
  * Hide the upload modal
  */
 export function hideModal() {
-  if (uploadModal) {
-    uploadModal.classList.add('hidden');
-    uploadModal.setAttribute('aria-hidden', 'true');
-  }
+  closeModal(uploadModal);
 }
 
 /**
