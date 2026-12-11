@@ -290,8 +290,8 @@
 
   /* ── Borders ── */
   --color-border-primary:   #30363d; /* prominent borders               */
-  --color-border-secondary: #21262d; /* standard dividers               */
-  --color-border-subtle:    #161b22; /* very faint separators           */
+  --color-border-secondary: #2a3038; /* standard dividers               */
+  --color-border-subtle:    #21262d; /* faint separators (visible on cards: cards are #161b22) */
   --color-border-focus:     #388bfd; /* focus rings — bright blue       */
 
   /* ── Interactive / brand ──────────────────────────────

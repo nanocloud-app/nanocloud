@@ -95,33 +95,6 @@
   transform: translateY(0);
 }
 
-.info-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  color: white;
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-bold);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-  padding: 0;
-  flex-shrink: 0;
-}
-
-.info-btn:hover {
-  background: rgba(255, 255, 255, 0.3);
-  transform: scale(1.05);
-}
-
-.info-btn:active {
-  transform: scale(0.95);
-}
-
 /* ===== THEME TOGGLE BUTTON ===== */
 .theme-toggle-btn {
   width: 32px;
@@ -150,103 +123,523 @@
   transform: scale(0.95);
 }
 
-/* ===== USER MENU (header) ===== */
-.user-menu {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  min-width: 0;
-  margin-left: auto;
-  padding-left: var(--space-2);
+/* Three bars that turn into a cross while their menu is open (☰). */
+.menu-bars,
+.menu-bars::before,
+.menu-bars::after {
+  display: block;
+  width: 18px;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+  transition: transform var(--transition-fast), background var(--transition-fast);
 }
 
-.user-menu[hidden],
-.user-menu [hidden] {
+.menu-bars {
+  position: relative;
+}
+
+.menu-bars::before,
+.menu-bars::after {
+  content: "";
+  position: absolute;
+  left: 0;
+}
+
+.menu-bars::before {
+  top: -6px;
+}
+
+.menu-bars::after {
+  top: 6px;
+}
+
+[aria-expanded="true"] > .menu-bars {
+  background: transparent;
+}
+
+[aria-expanded="true"] > .menu-bars::before {
+  transform: translateY(6px) rotate(45deg);
+}
+
+[aria-expanded="true"] > .menu-bars::after {
+  transform: translateY(-6px) rotate(-45deg);
+}
+
+.theme-toggle-btn:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+
+/* ===== SITE HEADER =====
+   One header for every page (index, admin, account). The same markup is a
+   slim row of dropdown groups on wide screens and, at 840px and below, a
+   brand row with a ☰ button that opens the nav as a full-width panel with
+   the groups as an accordion. Behaviour: js/ui/nav.js. */
+.icon {
+  width: 1.125em;
+  height: 1.125em;
+  flex-shrink: 0;
+}
+
+.site-header {
+  position: relative;
+  z-index: var(--z-dropdown);
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 56px;
+  /* The contents line up with the page content below: every page uses the
+     same 1200px column (see .container); the background stays full width. */
+  --site-w: 1200px;
+  --site-pad: var(--space-4);
+  padding: var(--space-2)
+    max(var(--space-4), calc((100% - var(--site-w)) / 2 + var(--site-pad)));
+  background: var(--gradient-primary-alt);
+  color: white;
+  box-shadow: var(--shadow-md);
+}
+
+.site-brand {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--space-2);
+  color: inherit;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+  text-decoration: none;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+}
+
+.site-logo {
+  display: block;
+  height: 2rem;
+  width: auto;
+}
+
+.site-page-title {
+  margin: 0 0 0 calc(-1 * var(--space-1));
+  padding-left: var(--space-3);
+  border-left: 1px solid rgba(255, 255, 255, 0.4);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-medium);
+}
+
+.site-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.nav-toggle,
+.nav-user-heading {
   display: none;
 }
 
-.user-name {
+.site-nav [hidden] {
+  display: none !important;
+}
+
+.nav-group {
+  position: relative;
+  min-width: 0;
+}
+
+/* Group buttons and plain links: ghost style on the header gradient. */
+.nav-group-btn,
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: none;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: white;
+  font: inherit;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
-  max-width: min(12rem, 40vw);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.nav-group-btn:hover,
+.nav-group.open > .nav-group-btn,
+.nav-link:hover,
+.nav-link[aria-current="page"] {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.site-brand:focus-visible,
+.nav-toggle:focus-visible,
+.nav-group-btn:focus-visible,
+.nav-link:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+
+.nav-user-name {
+  min-width: 0;
+  max-width: 10rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.user-menu-btn {
-  height: 32px;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-full);
-  background: rgba(255, 255, 255, 0.2);
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  color: white;
-  font-size: var(--font-size-sm);
-  display: inline-flex;
-  align-items: center;
-  cursor: pointer;
-  text-decoration: none;
-  transition: all var(--transition-fast);
-  flex-shrink: 0;
+.nav-chevron {
+  transition: transform var(--transition-fast);
 }
 
-.user-menu-btn:hover {
-  background: rgba(255, 255, 255, 0.3);
+.nav-group.open > .nav-group-btn .nav-chevron {
+  transform: rotate(180deg);
 }
 
-.user-menu-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-/* ===== VIEW TOGGLE ===== */
-.view-toggle {
+/* The panel under a group button. */
+.nav-panel {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 0;
+  z-index: 1;
   display: flex;
-  background: var(--color-bg-tertiary);
-  border-radius: var(--radius-lg);
+  flex-direction: column;
+  min-width: 13rem;
+  max-width: 20rem;
   padding: var(--space-1);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-border-secondary);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: opacity var(--transition-fast), transform var(--transition-fast),
+    visibility var(--transition-fast);
 }
 
-.view-toggle-btn {
+.nav-group.open > .nav-panel {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+
+.nav-group-end > .nav-panel,
+.nav-group.align-end > .nav-panel {
+  left: auto;
+  right: 0;
+}
+
+.nav-section-label {
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 36px;
   padding: var(--space-2) var(--space-3);
   border: none;
-  background: transparent;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
+  background: none;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.nav-item > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.nav-item:hover,
+.nav-item:focus-visible {
+  background: var(--color-bg-tertiary);
+}
+
+.nav-item:focus-visible,
+.nav-item:focus-within {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: -2px;
+}
+
+.nav-item[aria-pressed="true"],
+.nav-item[aria-current="page"] {
+  background: var(--color-accent-subtle);
+  color: var(--color-interactive);
+}
+
+/* The check mark of a choice, shown for the chosen one. */
+.nav-check {
+  margin-left: auto;
+  visibility: hidden;
+}
+
+.nav-item[aria-pressed="true"] .nav-check {
+  visibility: visible;
+}
+
+.nav-separator {
+  height: 1px;
+  margin: var(--space-1) var(--space-2);
+  background: var(--color-border-subtle);
+}
+
+/* Full username and role: the button may cut a long name short. */
+.nav-panel-heading,
+.nav-user-heading {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border-subtle);
+  margin-bottom: var(--space-1);
   color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.nav-panel-heading strong,
+.nav-user-heading strong {
+  display: block;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+}
+
+/* The "show hidden items" checkbox, drawn as a switch. */
+.nav-switch {
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 2rem;
+  height: 1.125rem;
+  margin: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-border-primary);
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.nav-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(1.125rem - 4px);
+  height: calc(1.125rem - 4px);
+  border-radius: var(--radius-full);
+  background: white;
+  transition: transform var(--transition-fast);
+}
+
+.nav-switch:checked {
+  background: var(--color-interactive);
+}
+
+.nav-switch:checked::after {
+  transform: translateX(0.875rem);
+}
+
+/* Storage meter: compact, at the right edge of the header. */
+.storage-card {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: var(--space-1) var(--space-3);
+  background: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: var(--radius-lg);
+}
+
+.storage-text {
+  margin-bottom: 2px;
   font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
-  transition: all var(--transition-fast);
-  cursor: pointer;
-  user-select: none;
-  outline: none;
-  position: relative;
+  white-space: nowrap;
 }
 
-.view-toggle-btn * {
-  pointer-events: none;
-  user-select: none;
+.storage-bar-wrap {
+  height: 4px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: rgba(255, 255, 255, 0.2);
 }
 
-.view-toggle-btn.active {
-  background: var(--color-bg-elevated);
-  color: var(--color-interactive);
-  box-shadow: var(--shadow-sm);
+.storage-bar {
+  height: 100%;
+  width: 0%;
+  border-radius: var(--radius-full);
+  transition: width var(--transition-normal);
 }
 
-.view-toggle-btn:hover:not(.active) {
-  color: var(--color-text-primary);
-}
+.bar-green  { background: var(--success-500); }
+.bar-orange { background: var(--warning-500); }
+.bar-red    { background: var(--error-500); }
 
-.view-toggle-btn:focus {
-  outline: 2px solid var(--color-border-focus);
-  outline-offset: 2px;
-}
+/* Narrow: brand row with ☰, then the storage bar; the nav is a panel. */
+@media (max-width: 840px) {
+  .site-header {
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-3);
+  }
 
-.view-toggle-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  pointer-events: none;
+  .site-brand {
+    font-size: var(--font-size-lg);
+  }
+
+  .site-logo {
+    height: 1.75rem;
+  }
+
+  .nav-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    margin-left: auto;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: var(--radius-full);
+    background: rgba(255, 255, 255, 0.2);
+    color: white;
+    cursor: pointer;
+  }
+
+  .nav-toggle:hover {
+    background: rgba(255, 255, 255, 0.3);
+  }
+
+  /* Full width under the header; it does not push the page down. */
+  .site-nav {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    max-height: calc(100dvh - var(--site-header-h, 56px));
+    padding: var(--space-2) var(--space-3) var(--space-3);
+    overflow-y: auto;
+    background: var(--color-bg-primary);
+    color: var(--color-text-primary);
+    box-shadow: var(--shadow-lg);
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(-4px);
+    transition: opacity var(--transition-fast), transform var(--transition-fast),
+      visibility var(--transition-fast);
+  }
+
+  .site-nav.open {
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+  }
+
+  .nav-user-heading {
+    display: block;
+  }
+
+  .nav-panel-heading {
+    display: none;
+  }
+
+  .nav-group {
+    width: 100%;
+  }
+
+  .nav-group-btn,
+  .nav-link {
+    width: 100%;
+    height: 48px;
+    color: var(--color-text-primary);
+  }
+
+  .nav-group-btn:hover,
+  .nav-group.open > .nav-group-btn,
+  .nav-link:hover {
+    background: var(--color-bg-tertiary);
+  }
+
+  .nav-link[aria-current="page"] {
+    background: var(--color-accent-subtle);
+    color: var(--color-interactive);
+  }
+
+  .nav-group-btn:focus-visible,
+  .nav-link:focus-visible {
+    outline-color: var(--color-border-focus);
+  }
+
+  .nav-user-name {
+    flex: 1;
+    max-width: none;
+    text-align: left;
+  }
+
+  .nav-chevron {
+    margin-left: auto;
+  }
+
+  /* Accordion: the panel is part of the flow, indented one step. */
+  .nav-panel {
+    position: static;
+    display: none;
+    min-width: 0;
+    max-width: none;
+    padding: 0 0 0 var(--space-4);
+    border: none;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition: none;
+  }
+
+  .nav-group.open > .nav-panel {
+    display: flex;
+  }
+
+  .nav-item {
+    min-height: 48px;
+  }
+
+  /* Storage: a slim bar with the numbers beside it, on its own row. */
+  .storage-card {
+    flex: 1 0 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin-left: 0;
+    padding: 0;
+    background: none;
+    border: none;
+  }
+
+  .storage-bar-wrap {
+    flex: 1;
+    order: -1;
+    height: 6px;
+  }
+
+  .storage-text {
+    margin: 0;
+    font-size: var(--font-size-xs);
+  }
 }
 
 /* ===== BREADCRUMBS ===== */
@@ -1642,124 +2035,6 @@ body.drag-active::after {
 }
 
 .checkbox-label span {
-  font-weight: var(--font-weight-medium);
-}
-
-/* ===== VIEW OPTIONS MODAL SPECIFIC ===== */
-.options-section {
-  margin-bottom: var(--space-6);
-}
-
-.options-section:last-child {
-  margin-bottom: 0;
-}
-
-.options-section-title {
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-semibold);
-  color: var(--color-text-primary);
-  margin-bottom: var(--space-3);
-  padding-bottom: var(--space-2);
-  border-bottom: 2px solid var(--color-border-secondary);
-}
-
-.view-mode-buttons {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-3);
-}
-
-.view-mode-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  padding: var(--space-4);
-  border: 2px solid var(--color-border-primary);
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-elevated);
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  transition: all var(--transition-fast);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-}
-
-.view-mode-btn:hover {
-  border-color: var(--color-border-focus);
-  background: var(--color-accent-subtle);
-  color: var(--color-interactive-hover);
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-md);
-}
-
-.view-mode-btn.active {
-  border-color: var(--color-interactive);
-  background: var(--color-accent-subtle);
-  color: var(--color-interactive);
-  box-shadow: var(--shadow-md);
-}
-
-.view-icon {
-  font-size: 28px;
-}
-
-.view-label {
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-semibold);
-}
-
-.sort-options-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-3);
-}
-
-.sort-option-btn {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: 2px solid var(--color-border-primary);
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-elevated);
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  transition: all var(--transition-fast);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  text-align: left;
-}
-
-.sort-option-btn:hover {
-  border-color: var(--color-border-focus);
-  background: var(--color-accent-subtle);
-  color: var(--color-interactive-hover);
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-sm);
-}
-
-/* Three theme choices fit on one row. */
-.theme-options {
-  grid-template-columns: repeat(3, 1fr);
-}
-
-.sort-option-btn.active {
-  border-color: var(--color-interactive);
-  background: var(--color-accent-subtle);
-  color: var(--color-interactive);
-  box-shadow: var(--shadow-sm);
-}
-
-.sort-icon {
-  font-size: 20px;
-  flex-shrink: 0;
-}
-
-.sort-label {
-  flex: 1;
-  font-size: var(--font-size-sm);
   font-weight: var(--font-weight-medium);
 }
 

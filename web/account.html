@@ -25,23 +25,36 @@
     <link rel="stylesheet" href="assets/css/console.css?v={{BUILD}}">
 </head>
 <body class="console-page">
-    <header class="console-header">
-        <a class="console-brand" href="./" title="Back to the files">
-            <img src="assets/images/logo.png?v={{BUILD}}" alt="" class="console-logo">
+    <header class="site-header">
+        <a class="site-brand" href="./" title="Back to the files">
+            <img src="assets/images/logo.png?v={{BUILD}}" alt="" class="site-logo">
             <span>NanoCloud</span>
         </a>
-        <h1 class="console-title">Account</h1>
-        <nav class="console-header-actions">
-            <a class="user-menu-btn" href="./">Files</a>
-            <span class="user-name" id="userName"></span>
-            <button class="user-menu-btn" id="logoutBtn" type="button">Log out</button>
-            <button class="theme-toggle-btn" id="themeToggleBtn" type="button"
-                    title="Switch to Dark Mode" aria-label="Switch to Dark Mode"
-                    aria-pressed="false">🌙</button>
+        <h1 class="site-page-title">Account</h1>
+        <button class="nav-toggle" id="navToggle" type="button"
+                aria-expanded="false" aria-controls="siteNav" aria-label="Menu">
+            <span class="menu-bars" aria-hidden="true"></span>
+        </button>
+        <nav class="site-nav" id="siteNav" aria-label="Main">
+            <div class="nav-user-heading" id="navUserHeading"></div>
+            <a class="nav-link" href="./"><svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-folder"/></svg>Files</a>
+                <div class="nav-group nav-group-end" id="accountGroup" hidden>
+                    <button class="nav-group-btn" type="button" aria-expanded="false" aria-controls="navAccountPanel">
+                        <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-circle-user"/></svg><span class="nav-user-name" id="userName"></span><svg class="icon nav-chevron" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-chevron-down"/></svg>
+                    </button>
+                    <div class="nav-panel" id="navAccountPanel">
+                        <div class="nav-panel-heading" id="navPanelHeading" hidden></div>
+                        <a class="nav-item" id="accountLink" href="account" aria-current="page" hidden><svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-settings"/></svg><span>Account settings</span></a>
+                        <a class="nav-item" id="adminLink" href="admin" hidden><svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-shield"/></svg><span>Admin console</span></a>
+                        <div class="nav-separator" id="navAccountSeparator" role="separator" hidden></div>
+                        <button class="nav-item" id="logoutBtn" type="button" hidden><svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-log-out"/></svg><span>Log out</span></button>
+                        <a class="nav-item" id="loginLink" href="login" hidden><svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-log-in"/></svg><span>Log in</span></a>
+                    </div>
+                </div>
         </nav>
     </header>
 
-    <main class="console-main">
+    <main class="console-main console-main-split">
         <section class="console-card" aria-labelledby="passwordTitle">
             <h2 id="passwordTitle">Change password</h2>
             <p class="console-hint">
@@ -51,15 +64,24 @@
                 <!-- Lets password managers tie the new password to the account. -->
                 <input type="text" name="username" id="accountUsername"
                        autocomplete="username" hidden>
-                <label for="currentPassword">Current password</label>
-                <input id="currentPassword" name="current" type="password"
-                       autocomplete="current-password" required>
-                <label for="newPassword">New password</label>
-                <input id="newPassword" name="new" type="password"
-                       autocomplete="new-password" minlength="8" required>
-                <label for="confirmPassword">Repeat the new password</label>
-                <input id="confirmPassword" name="confirm" type="password"
-                       autocomplete="new-password" minlength="8" required>
+                <div class="console-field">
+                    <label for="currentPassword">Current password</label>
+                    <input id="currentPassword" name="current" type="password"
+                           autocomplete="current-password" required>
+                </div>
+                <hr class="console-rule">
+                <div class="console-field">
+                    <label for="newPassword">New password</label>
+                    <input id="newPassword" name="new" type="password"
+                           autocomplete="new-password" minlength="8" required
+                           aria-describedby="newPasswordHint">
+                    <small class="console-field-hint" id="newPasswordHint">At least 8 characters.</small>
+                </div>
+                <div class="console-field">
+                    <label for="confirmPassword">Repeat the new password</label>
+                    <input id="confirmPassword" name="confirm" type="password"
+                           autocomplete="new-password" minlength="8" required>
+                </div>
                 <p class="console-error" id="passwordError" role="alert" hidden></p>
                 <div class="console-form-actions">
                     <button class="btn btn-primary" id="passwordSubmit" type="submit">Change password</button>

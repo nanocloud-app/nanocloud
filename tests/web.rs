@@ -61,7 +61,8 @@ fn local_urls(html: &str) -> Vec<&str> {
         while let Some(pos) = rest.find(attr) {
             rest = &rest[pos + attr.len()..];
             let end = rest.find('"').unwrap();
-            let url = &rest[..end];
+            // A `#fragment` (an icon in the sprite) is not part of the request.
+            let url = rest[..end].split('#').next().unwrap();
             if url.starts_with("assets/") {
                 urls.push(url);
             }
