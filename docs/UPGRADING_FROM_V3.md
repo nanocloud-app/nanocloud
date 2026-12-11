@@ -27,7 +27,7 @@ Use any method from [QUICK_START.md](QUICK_START.md). The installer
 script is the simplest on a Raspberry Pi or a Linux server:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/packaging/install.sh | sh
 ```
 
 v4 listens on port 8080. If v3's web server already uses that port, set

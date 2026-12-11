@@ -15,7 +15,7 @@ Then [finish the setup](#first-start-create-the-administrator) in the browser.
 ## Linux or macOS: installer
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/packaging/install.sh | sh
 ```
 
 No `sudo` is needed. The script asks, and Enter accepts the default shown:
@@ -67,7 +67,7 @@ Your files go in `<data>/storage` unless you choose another folder. To keep them
 ### Uninstalling
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/uninstall.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/packaging/uninstall.sh | sh
 ```
 
 (with `sudo` for a system-wide installation). It reads the installer's record
@@ -82,7 +82,7 @@ given.
 In PowerShell (no Administrator rights needed):
 
 ```powershell
-irm https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/install.ps1 | iex
+irm https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/packaging/install.ps1 | iex
 ```
 
 It asks the same questions as the Linux installer (Enter accepts the
@@ -100,7 +100,7 @@ The server's output, including the first-start setup link, is in
 Options need the script block form:
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/install.ps1))) -Yes -Port 9000 -NoAutostart
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/packaging/install.ps1))) -Yes -Port 9000 -NoAutostart
 ```
 
 (`-Version`, `-BinDir`, `-DataDir`, `-StorageDir`, `-Port`, `-Autostart`,
@@ -147,7 +147,7 @@ image's user `10001`, and the server could not write to it as you.)
 ## Plain binary
 
 Download the archive for your platform from the
-[releases page](https://github.com/souvikranju/nanocloud/releases): a
+[releases page](https://github.com/nanocloud-app/nanocloud/releases): a
 `.tar.gz`, or a `.zip` for Windows. Unpack it and run:
 
 ```sh

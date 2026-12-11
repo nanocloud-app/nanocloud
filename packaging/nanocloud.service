@@ -12,7 +12,7 @@
 
 [Unit]
 Description=NanoCloud file manager
-Documentation=https://github.com/souvikranju/nanocloud
+Documentation=https://github.com/nanocloud-app/nanocloud
 Wants=network-online.target
 After=network-online.target
 # Files on a disk that is mounted at boot? Wait for it (in `systemctl edit`):

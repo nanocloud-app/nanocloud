@@ -167,6 +167,6 @@ sudo nanocloud update --rollback
 
 ## Still stuck?
 
-Open an issue at https://github.com/souvikranju/nanocloud/issues with the
+Open an issue at https://github.com/nanocloud-app/nanocloud/issues with the
 output of `nanocloud --version`, how you installed it, and the log lines
 around the problem. Remove the setup link from the log before you share it.

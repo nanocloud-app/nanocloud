@@ -14,11 +14,11 @@
       data directory   database, accounts, config.toml, backups
       storage          the files NanoCloud manages (may be a separate folder)
 
-      irm https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/uninstall.ps1 | iex
+      irm https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/packaging/uninstall.ps1 | iex
 
     With options:
 
-      & ([scriptblock]::Create((irm https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/uninstall.ps1))) -Yes -RemoveData
+      & ([scriptblock]::Create((irm https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/packaging/uninstall.ps1))) -Yes -RemoveData
 
 .PARAMETER RemoveData   Also delete the data directory.
 .PARAMETER RemoveFiles  Also delete the storage directory (your files!).

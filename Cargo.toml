@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.97"
 description = "A minimal, fast, self-hosted file manager for Raspberry Pi and home servers"
 license = "MIT"
-repository = "https://github.com/souvikranju/nanocloud"
+repository = "https://github.com/nanocloud-app/nanocloud"
 readme = "README.md"
 # The v3 PHP snapshot and planning docs are not part of the crate.
 exclude = ["legacy/", "*.md"]

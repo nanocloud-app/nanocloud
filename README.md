@@ -43,7 +43,7 @@ keeps your files as ordinary files in a folder you choose.
 On a Raspberry Pi or a Linux server:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/packaging/install.sh | sh
 # it asks a few questions (paths, port, autostart) and prints the setup link
 ```
 

@@ -11,7 +11,7 @@
 declare(strict_types=1);
 
 // GitHub repository
-define('GITHUB_REPO', 'souvikranju/nanocloud');
+define('GITHUB_REPO', 'nanocloud-app/nanocloud');
 
 // Shared version helper (defines VERSION_FILE + get_current_version())
 require dirname(__DIR__) . '/src/version.php';

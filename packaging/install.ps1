@@ -19,11 +19,11 @@
 
     Run it from a PowerShell prompt:
 
-      irm https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/install.ps1 | iex
+      irm https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/packaging/install.ps1 | iex
 
     With options (a downloaded script block takes parameters):
 
-      & ([scriptblock]::Create((irm https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/install.ps1))) -Yes -Port 9000
+      & ([scriptblock]::Create((irm https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/packaging/install.ps1))) -Yes -Port 9000
 
     NANOCLOUD_RELEASES_URL points at another repository's API, like it does
     for `nanocloud update` (forks, mirrors, testing).
@@ -58,8 +58,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-$InstallUrl = 'https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/install.ps1'
-$RepoApi = if ($env:NANOCLOUD_RELEASES_URL) { $env:NANOCLOUD_RELEASES_URL } else { 'https://api.github.com/repos/souvikranju/nanocloud' }
+$InstallUrl = 'https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/packaging/install.ps1'
+$RepoApi = if ($env:NANOCLOUD_RELEASES_URL) { $env:NANOCLOUD_RELEASES_URL } else { 'https://api.github.com/repos/nanocloud-app/nanocloud' }
 $TaskName = 'NanoCloud'
 
 $script:Cfg = @{

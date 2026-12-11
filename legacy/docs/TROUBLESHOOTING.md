@@ -515,7 +515,7 @@ When reporting issues, include:
 - Steps to reproduce
 - Screenshots if applicable
 
-**GitHub Issues:** https://github.com/souvikranju/nanocloud/issues
+**GitHub Issues:** https://github.com/nanocloud-app/nanocloud/issues
 
 ## See Also
 
