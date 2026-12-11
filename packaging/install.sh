@@ -2,7 +2,7 @@
 # NanoCloud installer for Linux and macOS. It asks a few questions and does not
 # need root unless you want the system-wide autostart.
 #
-#   curl -fsSL https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/packaging/install.sh | sh
 #
 # It checks for an existing installation, asks where to put the binary, the
 # data and the files, which port to use and whether to start NanoCloud
@@ -40,8 +40,8 @@
 
 set -eu
 
-INSTALL_URL=https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/install.sh
-REPO_API="${NANOCLOUD_RELEASES_URL:-https://api.github.com/repos/souvikranju/nanocloud}"
+INSTALL_URL=https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/packaging/install.sh
+REPO_API="${NANOCLOUD_RELEASES_URL:-https://api.github.com/repos/nanocloud-app/nanocloud}"
 SERVICE=nanocloud
 LAUNCHD_LABEL=com.nanocloud.server
 
@@ -563,7 +563,7 @@ service_systemd_system_write() {
 # \`sudo systemctl edit nanocloud\` (kept across reinstalls).
 [Unit]
 Description=NanoCloud file manager
-Documentation=https://github.com/souvikranju/nanocloud
+Documentation=https://github.com/nanocloud-app/nanocloud
 Wants=network-online.target
 After=network-online.target
 
@@ -619,7 +619,7 @@ service_systemd_user_write() {
 # $DATA_DIR/config.toml.
 [Unit]
 Description=NanoCloud file manager
-Documentation=https://github.com/souvikranju/nanocloud
+Documentation=https://github.com/nanocloud-app/nanocloud
 
 [Service]
 Type=simple

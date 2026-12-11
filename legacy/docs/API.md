@@ -946,9 +946,9 @@ const result = await apiCallWithRetry(() =>
 ## Support
 
 For API questions or issues:
-- **Documentation**: [GitHub Wiki](https://github.com/souvikranju/nanocloud/wiki)
-- **Issues**: [GitHub Issues](https://github.com/souvikranju/nanocloud/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/souvikranju/nanocloud/discussions)
+- **Documentation**: [GitHub Wiki](https://github.com/nanocloud-app/nanocloud/wiki)
+- **Issues**: [GitHub Issues](https://github.com/nanocloud-app/nanocloud/issues)
+- **Discussions**: [GitHub Discussions](https://github.com/nanocloud-app/nanocloud/discussions)
 
 ---
 

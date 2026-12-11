@@ -202,7 +202,7 @@ rm /path/to/nanocloud/.temp/update.lock
 **Solution:**
 ```bash
 # Test GitHub connectivity
-curl -I https://api.github.com/repos/souvikranju/nanocloud/releases/latest
+curl -I https://api.github.com/repos/nanocloud-app/nanocloud/releases/latest
 
 # Check PHP can access internet
 php -r "echo file_get_contents('https://api.github.com');"
@@ -274,7 +274,7 @@ ls -la .temp/backup/nanocloud_backup.zip
 cp -r /path/to/your/backup/* /path/to/nanocloud/
 
 # Or reinstall from GitHub
-git clone https://github.com/souvikranju/nanocloud.git
+git clone https://github.com/nanocloud-app/nanocloud.git
 ```
 
 ## Manual Update
@@ -307,7 +307,7 @@ cp -r /path/to/nanocloud /path/to/nanocloud.backup
 
 # Download latest release (example: replace tag with the real release tag)
 cd /tmp
-wget https://github.com/souvikranju/nanocloud/archive/refs/tags/vX.X.X.zip -O nanocloud-vX.X.X.zip
+wget https://github.com/nanocloud-app/nanocloud/archive/refs/tags/vX.X.X.zip -O nanocloud-vX.X.X.zip
 unzip nanocloud-vX.X.X.zip
 
 # Copy files (preserving config and storage)

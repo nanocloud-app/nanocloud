@@ -14,11 +14,11 @@ Get NanoCloud up and running quickly.
 
 ```bash
 # Clone from GitHub
-git clone https://github.com/souvikranju/nanocloud.git
+git clone https://github.com/nanocloud-app/nanocloud.git
 cd nanocloud
 
 # Or download and extract ZIP
-wget https://github.com/souvikranju/nanocloud/archive/main.zip
+wget https://github.com/nanocloud-app/nanocloud/archive/main.zip
 unzip main.zip
 cd nanocloud-main
 ```

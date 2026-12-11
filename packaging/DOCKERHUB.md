@@ -8,7 +8,7 @@ NanoCloud is **one static program** with no other dependencies: no web server,
 no PHP, no database server. It uses a few megabytes of memory and keeps your
 files as ordinary files in a folder you choose.
 
-![NanoCloud](https://raw.githubusercontent.com/souvikranju/nanocloud/main/docs/images/desktop-grid-view.png)
+![NanoCloud](https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/docs/images/desktop-grid-view.png)
 
 ## Quick start
 
@@ -83,13 +83,13 @@ later on a 64-bit OS). Docker picks the right one for your machine.
 - **Update:** `docker compose pull && docker compose up -d`, or pull the new
   tag and recreate the container. Your data volume survives.
 - **HTTPS:** put a reverse proxy such as Caddy in front of it; see the
-  [HTTPS guide](https://github.com/souvikranju/nanocloud/blob/main/docs/HTTPS.md).
+  [HTTPS guide](https://github.com/nanocloud-app/nanocloud/blob/main/docs/HTTPS.md).
 
 ## Links
 
-- Source code, issues and releases: <https://github.com/souvikranju/nanocloud>
-- [Quick start](https://github.com/souvikranju/nanocloud/blob/main/docs/QUICK_START.md)
-  and [configuration](https://github.com/souvikranju/nanocloud/blob/main/docs/CONFIGURATION.md)
-- [Troubleshooting](https://github.com/souvikranju/nanocloud/blob/main/docs/TROUBLESHOOTING.md)
+- Source code, issues and releases: <https://github.com/nanocloud-app/nanocloud>
+- [Quick start](https://github.com/nanocloud-app/nanocloud/blob/main/docs/QUICK_START.md)
+  and [configuration](https://github.com/nanocloud-app/nanocloud/blob/main/docs/CONFIGURATION.md)
+- [Troubleshooting](https://github.com/nanocloud-app/nanocloud/blob/main/docs/TROUBLESHOOTING.md)
 
 License: MIT

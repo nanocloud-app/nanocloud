@@ -1,7 +1,7 @@
 #!/bin/sh
 # NanoCloud uninstaller for Linux and macOS.
 #
-#   curl -fsSL https://raw.githubusercontent.com/souvikranju/nanocloud/main/packaging/uninstall.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/packaging/uninstall.sh | sh
 #
 # Removes what install.sh set up: the service (stopped and disabled), the
 # binary and the install record. It reads that record, install.env, from

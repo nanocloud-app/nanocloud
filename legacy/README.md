@@ -258,8 +258,8 @@ MIT License - Feel free to use and modify for your needs.
 
 ## 📧 Support
 
-- **Issues**: [GitHub Issues](https://github.com/souvikranju/nanocloud/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/souvikranju/nanocloud/discussions)
+- **Issues**: [GitHub Issues](https://github.com/nanocloud-app/nanocloud/issues)
+- **Discussions**: [GitHub Discussions](https://github.com/nanocloud-app/nanocloud/discussions)
 - **Documentation**: [docs/](docs/)
 
 ## 🙏 Acknowledgments

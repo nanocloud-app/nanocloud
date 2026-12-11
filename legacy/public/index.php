@@ -440,7 +440,7 @@ $importMapJson = json_encode(
                 <!-- GitHub Project Section -->
                 <div class="info-section">
                     <h3 class="info-section-title">🔗 GitHub Project</h3>
-                    <a href="https://github.com/souvikranju/nanocloud" target="_blank" rel="noopener noreferrer" class="github-link">
+                    <a href="https://github.com/nanocloud-app/nanocloud" target="_blank" rel="noopener noreferrer" class="github-link">
                         <span class="github-icon">⚡</span>
                         <span>View on GitHub</span>
                         <span class="external-icon">→</span>
