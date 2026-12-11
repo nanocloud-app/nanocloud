@@ -9,6 +9,7 @@ import { listFolder, renameItem, moveItems, deleteItems, contentUrl } from '../a
 import { folderLink } from '../nav.js';
 import { getCurrentPath, requestRefresh, showHiddenItems } from '../state.js';
 import { joinPath } from '../utils.js';
+import { openModal, closeModal } from './modal.js';
 import { showSuccess, showError, showWarning } from './toast.js';
 import { getSelectedItems, deselectAll } from './selection.js';
 import { getSearchMode, removeSearchResult, renameSearchResult, moveSearchResult } from './filterSort.js';
@@ -273,7 +274,7 @@ export async function renameSelectedItem(targetItem = null) {
   
   // Set current name
   renameInput.value = itemName;
-  renameModal.classList.remove('hidden');
+  openModal(renameModal);
   renameInput.focus();
   renameInput.select();
   
@@ -311,7 +312,7 @@ export async function renameSelectedItem(targetItem = null) {
         renameSearchResult(itemId, newName);
       }
       
-      renameModal.classList.add('hidden');
+      closeModal(renameModal);
       deselectAll();
       requestRefresh(true);
     } catch (err) {
@@ -326,7 +327,7 @@ export async function renameSelectedItem(targetItem = null) {
   
   // Handle cancel
   const handleCancel = () => {
-    renameModal.classList.add('hidden');
+    closeModal(renameModal);
     cleanup();
   };
   
@@ -387,7 +388,7 @@ export async function moveSelectedItems(targetItems = null) {
   moveModalMessages.replaceChildren();
   folderTree.innerHTML = '<div class="list-loading">Loading folders...</div>';
 
-  moveModal.classList.remove('hidden');
+  openModal(moveModal);
 
   // null until the user picks a folder ('' is the root, a valid choice).
   let selectedPath = null;
@@ -431,7 +432,7 @@ export async function moveSelectedItems(targetItems = null) {
           .forEach(item => moveSearchResult(item.fullPath || item.name, selectedPath));
       }
 
-      moveModal.classList.add('hidden');
+      closeModal(moveModal);
       cleanup();
       deselectAll();
       requestRefresh(true);
@@ -446,7 +447,7 @@ export async function moveSelectedItems(targetItems = null) {
 
   // Handle cancel
   const handleCancel = () => {
-    moveModal.classList.add('hidden');
+    closeModal(moveModal);
     cleanup();
   };
 
