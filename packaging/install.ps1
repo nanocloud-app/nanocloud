@@ -127,8 +127,8 @@ function Ui-AskPath([string]$Question, [string]$Default) {
 function Detect-Platform {
     $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
     switch ($arch) {
-        'AMD64' { return 'windows-x86_64' }
-        'ARM64' { return 'windows-arm64' }
+        'AMD64' { return 'win-x64' }
+        'ARM64' { return 'win-arm64' }
         default { throw "no release for the $arch processor" }
     }
 }

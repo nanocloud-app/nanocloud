@@ -35,8 +35,8 @@ No `sudo` is needed. The script asks, and Enter accepts the default shown:
 6. The port. Port 80 is the default if this user can listen on it;
    otherwise the installer says so and suggests 8080, 9000 and so on.
 
-It then downloads the release for your machine (64-bit and 32-bit ARM,
-x86_64, Apple Silicon and Intel Macs), checks it against the release's
+It then downloads the release for your machine (64-bit ARM and x64 on
+Linux, Apple silicon Macs), checks it against the release's
 `SHA256SUMS`, installs it, writes `config.toml` with your answers, sets up
 the service and starts it. A record of what it did is kept in
 `~/.config/nanocloud/install.env` (`/etc/nanocloud/install.env` as root).
@@ -123,7 +123,7 @@ docker compose up -d
 docker compose logs nanocloud
 ```
 
-- **Images:** linux/amd64, linux/arm64 and linux/arm/v7 (Raspberry Pi 2 and later).
+- **Images:** linux/amd64 and linux/arm64 (Raspberry Pi 3 and later on a 64-bit OS).
 - **Size:** about 9 MB. The image holds only the static binary.
 - **User:** the server runs as user `10001`.
 - **Data:** everything NanoCloud keeps is in the `/data` volume: the

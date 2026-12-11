@@ -1,0 +1,88 @@
+# Docker Hub image: builds linux/amd64 and linux/arm64 (packaging/Dockerfile)
+# from the Linux binaries of a published GitHub release and pushes it as
+# <user>/nanocloud:<version>, plus `latest` for final versions (never for a
+# pre-release such as v4.0.0-rc.1).
+#
+# Called by release.yml once the release is published. It can also be run by
+# hand (Actions -> Docker image -> Run workflow) for an existing tag, e.g. to
+# retry a failed push.
+#
+# The binaries are downloaded from the release and checked against its
+# SHA256SUMS, so the image holds exactly what was released.
+
+name: Docker image
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag, e.g. v4.0.0
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, e.g. v4.0.0
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    name: Publish Docker image
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/nanocloud
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Version
+        id: version
+        run: |
+          version="${TAG#v}"
+          case "$version" in *-*) prerelease=true ;; *) prerelease=false ;; esac
+          tags="$IMAGE:$version"
+          # `latest` only follows final versions.
+          [ "$prerelease" = true ] || tags="$tags,$IMAGE:latest"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+
+      # packaging/Dockerfile copies <TARGETARCH>/nanocloud from the build
+      # context: amd64 is linux-x64, arm64 is linux-arm64.
+      - name: Download and unpack the release binaries
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir dl
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dl \
+            --pattern "nanocloud-$VERSION-linux-x64.tar.gz" \
+            --pattern "nanocloud-$VERSION-linux-arm64.tar.gz" \
+            --pattern SHA256SUMS
+          (cd dl && sha256sum --check --ignore-missing SHA256SUMS)
+          for pair in amd64:linux-x64 arm64:linux-arm64; do
+            arch=${pair%%:*}
+            name="nanocloud-$VERSION-${pair##*:}"
+            mkdir -p "dist/docker/$arch"
+            tar -xzf "dl/$name.tar.gz" -C "dist/docker/$arch" --strip-components=1 "$name/nanocloud"
+          done
+          ls -l dist/docker/*/nanocloud
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: dist/docker
+          file: packaging/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.version.outputs.tags }}
+          push: true

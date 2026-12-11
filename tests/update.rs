@@ -356,10 +356,10 @@ mod cli {
         let host = Host::new();
         let server = ReleaseServer::start();
 
-        let output = host.update(&server, &["--version", "4.1.0", "--yes"]);
+        let output = host.update(&server, &["--version", "98.0.0", "--yes"]);
         assert_eq!(code(&output), 1, "{output:?}");
         assert!(
-            stderr(&output).contains("there is no release 4.1.0"),
+            stderr(&output).contains("there is no release 98.0.0"),
             "{output:?}"
         );
     }

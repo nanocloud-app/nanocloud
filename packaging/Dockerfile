@@ -3,14 +3,14 @@
 # exactly the binary that was released, and building it needs no other
 # image.
 #
-# The image is built by hand and published on Docker Hub
-# (souvikranju/nanocloud). Unpack the Linux release archives (x86_64,
-# arm64, armv7) so that each binary is at dist/docker/<arch>/nanocloud,
-# with <arch> one of amd64, arm64, armv7, then build every architecture at
-# once:
+# The Docker workflow (.github/workflows/docker.yml) builds and pushes the
+# image to Docker Hub (souvikranju/nanocloud). To build it by hand, unpack
+# the Linux release archives (linux-x64, linux-arm64) so that each binary is
+# at dist/docker/<arch>/nanocloud, with <arch> one of amd64, arm64, then
+# build both architectures at once:
 #
 #   docker buildx build -f packaging/Dockerfile \
-#       --platform linux/amd64,linux/arm64,linux/arm/v7 \
+#       --platform linux/amd64,linux/arm64 \
 #       -t souvikranju/nanocloud:<version> -t souvikranju/nanocloud:latest \
 #       --push dist/docker
 #

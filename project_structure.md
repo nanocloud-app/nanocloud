@@ -1,7 +1,5 @@
 # NanoCloud v4 — Project Structure
 
-Status: **REVIEWED v2** — v3 code goes to `legacy/` (to be removed later), development on branch `v4_development`
-
 Principles:
 - **One crate, one binary.** A modular monolith: `src/lib.rs` holds all modules (so integration tests can drive the app in-process), and `src/main.rs` is a thin CLI entry point. No cargo workspace until something actually needs to be reused separately.
 - **Layering** (dependencies point downward only):
@@ -208,7 +206,7 @@ nanocloud/
 │   ├── ci.yml                    # fmt, clippy, test (linux/mac/windows), cargo-deny, packaging lint
 │   └── release.yml               # on tag v*: version check, 8-target build + smoke test, release
 │
-├── legacy/                       # v3.4.0 PHP snapshot — reference only (§5)
+├── legacy/                       # v3.4.0 PHP snapshot — reference only
 ├── project_structure.md
 └── README.md · LICENSE · CHANGELOG.md   # CHANGELOG starts at 4.0.0; release.yml extracts its section
 ```

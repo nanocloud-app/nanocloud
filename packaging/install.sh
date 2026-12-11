@@ -165,14 +165,14 @@ detect_platform() {
         *) fail "no release for $os; see the project page for other platforms" ;;
     esac
     case "$arch" in
-        x86_64|amd64) arch=x86_64 ;;
+        x86_64|amd64) arch=x64 ;;
         aarch64|arm64) arch=arm64 ;;
-        armv7*|armv8l) arch=armv7 ;;
-        armv6*) arch=armv6 ;;
-        *) fail "no release for the $arch processor" ;;
+        *) fail "no release for the $arch processor (64-bit x64 and ARM only)" ;;
     esac
-    PLATFORM="$os-$arch"
+    [ "$os-$arch" != macos-x64 ] || fail "no release for Intel Macs; Apple silicon only"
     OS=$os
+    # Release asset names say `mac`, not `macos`.
+    if [ "$os" = macos ]; then PLATFORM="mac-$arch"; else PLATFORM="$os-$arch"; fi
 }
 
 detect_root() { [ "$(id -u)" = 0 ]; }

@@ -11,22 +11,22 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const TARGET: &str = env!("NANOCLOUD_TARGET");
 
 /// Operating system and CPU architecture this binary was built for, in the
-/// form used by release asset names, e.g. `linux-arm64` or `windows-x86_64`.
+/// form used by release asset names, e.g. `linux-arm64`, `linux-x64` or `win-x64`.
 pub fn platform() -> String {
     platform_of(TARGET)
 }
 
 /// The release platform name for a target triple.
 ///
-/// The names follow what people call their hardware rather than the triple:
-/// `arm64` (Pi 3/4/5 on a 64-bit OS, Apple Silicon, Windows on ARM), `armv7` (32-bit Pi OS),
-/// `armv6` (Pi Zero / Pi 1), `x86_64`. The C library is not part of the
-/// name: Linux releases are static musl builds that run on any distribution.
+/// The released platforms are `linux-arm64` (Raspberry Pi and other 64-bit ARM
+/// boards), `linux-x64`, `mac-arm64` (Apple Silicon only), `win-arm64` and
+/// `win-x64`. The C library is not part of the name: Linux
+/// releases are static musl builds that run on any distribution.
 pub fn platform_of(triple: &str) -> String {
     let arch = triple.split('-').next().unwrap_or_default();
     let arch = match arch {
         "aarch64" | "arm64" => "arm64",
-        "x86_64" | "amd64" => "x86_64",
+        "x86_64" | "amd64" => "x64",
         "i586" | "i686" => "x86",
         // `arm-…` is the ARMv6 target (Raspberry Pi Zero and Pi 1).
         "arm" | "armv6" => "armv6",
@@ -36,9 +36,9 @@ pub fn platform_of(triple: &str) -> String {
     let os = if triple.contains("-linux") {
         "linux"
     } else if triple.contains("-darwin") {
-        "macos"
+        "mac"
     } else if triple.contains("-windows") {
-        "windows"
+        "win"
     } else {
         std::env::consts::OS
     };
@@ -106,14 +106,11 @@ mod tests {
     fn release_targets_have_the_documented_platform_names() {
         let cases = [
             ("aarch64-unknown-linux-musl", "linux-arm64"),
-            ("x86_64-unknown-linux-musl", "linux-x86_64"),
-            ("x86_64-unknown-linux-gnu", "linux-x86_64"),
-            ("armv7-unknown-linux-musleabihf", "linux-armv7"),
-            ("arm-unknown-linux-musleabihf", "linux-armv6"),
-            ("aarch64-apple-darwin", "macos-arm64"),
-            ("x86_64-apple-darwin", "macos-x86_64"),
-            ("x86_64-pc-windows-msvc", "windows-x86_64"),
-            ("aarch64-pc-windows-msvc", "windows-arm64"),
+            ("x86_64-unknown-linux-musl", "linux-x64"),
+            ("x86_64-unknown-linux-gnu", "linux-x64"),
+            ("aarch64-apple-darwin", "mac-arm64"),
+            ("x86_64-pc-windows-msvc", "win-x64"),
+            ("aarch64-pc-windows-msvc", "win-arm64"),
         ];
         for (triple, expected) in cases {
             assert_eq!(platform_of(triple), expected, "{triple}");

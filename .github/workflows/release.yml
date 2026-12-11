@@ -1,9 +1,13 @@
 # Release pipeline: pushing a tag `vX.Y.Z` (or `vX.Y.Z-rc.N`) builds every
 # platform, smoke-tests each binary and publishes the GitHub release with
-# SHA256SUMS. The container image is built by hand and published on Docker
-# Hub (see packaging/Dockerfile); this workflow does nothing for it.
+# SHA256SUMS. Then docker.yml builds the container image from the published
+# Linux binaries and pushes it to Docker Hub.
 #
-# The asset names are a contract with `nanocloud update` and install.sh:
+# Released platforms: linux-x64, linux-arm64, mac-arm64 (Apple silicon only),
+# win-x64 and win-arm64.
+#
+# The asset names are a contract with `nanocloud update`, install.sh and
+# install.ps1:
 #   nanocloud-<version>-<platform>.tar.gz   (.zip for Windows)
 #   SHA256SUMS                              (`sha256sum` format)
 # with the platform names of `version::platform()` in src/version.rs.
@@ -54,17 +58,14 @@ jobs:
       matrix:
         include:
           # Linux: static musl binaries, cross-compiled with cargo-zigbuild.
-          - { platform: linux-x86_64, target: x86_64-unknown-linux-musl, os: ubuntu-latest, zig: true }
+          - { platform: linux-x64, target: x86_64-unknown-linux-musl, os: ubuntu-latest, zig: true }
           - { platform: linux-arm64, target: aarch64-unknown-linux-musl, os: ubuntu-latest, zig: true }
-          - { platform: linux-armv7, target: armv7-unknown-linux-musleabihf, os: ubuntu-latest, zig: true }
-          - { platform: linux-armv6, target: arm-unknown-linux-musleabihf, os: ubuntu-latest, zig: true }
-          - { platform: macos-arm64, target: aarch64-apple-darwin, os: macos-latest }
-          - { platform: macos-x86_64, target: x86_64-apple-darwin, os: macos-latest }
-          - { platform: windows-x86_64, target: x86_64-pc-windows-msvc, os: windows-latest }
+          - { platform: mac-arm64, target: aarch64-apple-darwin, os: macos-latest }
+          - { platform: win-x64, target: x86_64-pc-windows-msvc, os: windows-latest }
           # Cross-compiled on the x86_64 runner, which has the MSVC ARM64
           # tools and clang (ring needs clang for this target). It cannot
-          # run there, so the smoke-test-windows-arm64 job tests it.
-          - { platform: windows-arm64, target: aarch64-pc-windows-msvc, os: windows-latest, cross: true }
+          # run there, so the smoke-test-win-arm64 job tests it.
+          - { platform: win-arm64, target: aarch64-pc-windows-msvc, os: windows-latest, cross: true }
     env:
       VERSION: ${{ needs.version.outputs.version }}
     defaults:
@@ -113,22 +114,13 @@ jobs:
           echo "binary=dist/$name/$exe" >> "$GITHUB_OUTPUT"
           ls -l "$name/$exe" "$name".*
 
-      # ARM Linux binaries run through QEMU on the x86_64 runner.
-      - if: startsWith(matrix.platform, 'linux-arm')
+      # The ARM Linux binary runs through QEMU on the x86_64 runner.
+      - if: matrix.platform == 'linux-arm64'
         uses: docker/setup-qemu-action@v3
       - name: Smoke test
         if: ${{ !matrix.cross }}
         run: |
-          binary="${{ steps.package.outputs.binary }}"
-          case "${{ matrix.platform }}" in
-            macos-x86_64)
-              # Runs on Apple silicon through Rosetta, when the runner has it.
-              if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
-                echo "::warning::Rosetta is not available; skipping the x86_64 macOS smoke test"
-                exit 0
-              fi ;;
-          esac
-          packaging/smoke-test.sh "$binary" "$VERSION"
+          packaging/smoke-test.sh "${{ steps.package.outputs.binary }}" "$VERSION"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -140,8 +132,8 @@ jobs:
           if-no-files-found: error
 
   # The cross-compiled Windows ARM64 binary, tested on an ARM64 runner.
-  smoke-test-windows-arm64:
-    name: Smoke test windows-arm64
+  smoke-test-win-arm64:
+    name: Smoke test win-arm64
     needs: [version, build]
     runs-on: windows-11-arm
     env:
@@ -150,18 +142,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: archive-windows-arm64
+          name: archive-win-arm64
           path: dist
       - name: Unpack
         shell: powershell
-        run: Expand-Archive "dist/nanocloud-$env:VERSION-windows-arm64.zip" -DestinationPath dist
+        run: Expand-Archive "dist/nanocloud-$env:VERSION-win-arm64.zip" -DestinationPath dist
       - name: Smoke test
         shell: bash
-        run: packaging/smoke-test.sh "dist/nanocloud-$VERSION-windows-arm64/nanocloud.exe" "$VERSION"
+        run: packaging/smoke-test.sh "dist/nanocloud-$VERSION-win-arm64/nanocloud.exe" "$VERSION"
 
   release:
     name: Publish release
-    needs: [version, build, smoke-test-windows-arm64]
+    needs: [version, build, smoke-test-win-arm64]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -212,3 +204,14 @@ jobs:
           files: |
             dist/nanocloud-*
             dist/SHA256SUMS
+
+  # The container image, built from the published release (docker.yml).
+  docker:
+    name: Docker image
+    needs: [version, release]
+    permissions:
+      contents: read
+    uses: ./.github/workflows/docker.yml
+    with:
+      tag: ${{ github.ref_name }}
+    secrets: inherit

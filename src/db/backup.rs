@@ -214,7 +214,7 @@ mod tests {
         // A backup of the other kind is not counted.
         std::fs::write(
             dir.path()
-                .join("pre-update-4.1.0-20250101T000000Z-schema0001.db"),
+                .join("pre-update-99.0.0-20250101T000000Z-schema0001.db"),
             b"",
         )
         .unwrap();
@@ -232,7 +232,7 @@ mod tests {
                 "manual.db",
                 "pre-migration-20260201T000000Z-schema0001.db",
                 "pre-migration-20260301T000000Z-schema0001.db",
-                "pre-update-4.1.0-20250101T000000Z-schema0001.db",
+                "pre-update-99.0.0-20250101T000000Z-schema0001.db",
             ]
         );
     }
@@ -244,7 +244,7 @@ mod tests {
             Some(3)
         );
         assert_eq!(
-            schema_of("pre-update-4.1.0-20260101T000000Z-schema0012.db"),
+            schema_of("pre-update-99.0.0-20260101T000000Z-schema0012.db"),
             Some(12)
         );
         assert_eq!(schema_of("manual.db"), None);
@@ -266,14 +266,14 @@ mod tests {
                 .unwrap();
         };
         touch("pre-migration-20260101T000000Z-schema0001.db", 300);
-        touch("pre-update-4.1.0-20260102T000000Z-schema0002.db", 200);
+        touch("pre-update-99.0.0-20260102T000000Z-schema0002.db", 200);
         touch("pre-migration-20260103T000000Z-schema0003.db", 100);
         touch("manual.db", 0);
 
         let pick = |max| newest_usable(dir.path(), max).map(|p| p.file_name().unwrap().to_owned());
         assert_eq!(
             pick(2).unwrap(),
-            "pre-update-4.1.0-20260102T000000Z-schema0002.db"
+            "pre-update-99.0.0-20260102T000000Z-schema0002.db"
         );
         assert_eq!(
             pick(9).unwrap(),
