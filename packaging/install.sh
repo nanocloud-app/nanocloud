@@ -120,6 +120,7 @@ ask_path() {
 # (they end up in unit files and TOML). The result is left in $REPLY.
 check_path() {
     p=$1
+    # shellcheck disable=SC2088  # literal "~/" is matched on purpose
     case "$p" in
         "~") p=$HOME ;;
         "~/"*) p="$HOME/${p#"~/"}" ;;
