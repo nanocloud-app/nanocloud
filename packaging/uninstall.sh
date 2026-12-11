@@ -89,7 +89,7 @@ manifest_load() {
         say "delete the binary and the data directory yourself."
         exit 0
     fi
-    MODE="" BIN_DIR="" DATA_DIR="" STORAGE_DIR="" PORT="" VERSION=""
+    MODE="" BIN_DIR="" DATA_DIR="" STORAGE_DIR="" VERSION=""
     SERVICE_KIND=none SERVICE_FILE="" SERVICE_NAME=nanocloud
     # shellcheck disable=SC1090
     . "$MANIFEST"
