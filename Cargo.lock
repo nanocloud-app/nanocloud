@@ -734,7 +734,7 @@ dependencies = [
 
 [[package]]
 name = "nanocloud"
-version = "4.0.0-dev"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "argon2",
