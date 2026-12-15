@@ -162,6 +162,26 @@ mod cli {
     use super::{NEWER, platform};
     use crate::common::release_server::{ReleaseServer, tar_gz};
 
+    /// Runs the command `build` makes and collects its output.
+    ///
+    /// Tests run in parallel threads. While one copies its binary, a process
+    /// another thread forks can briefly inherit the open write handle, and
+    /// executing the file then fails with ETXTBSY ("Text file busy", errno
+    /// 26). It clears as soon as that child execs, so retry for a moment.
+    fn output_retrying(build: impl Fn() -> Command) -> Output {
+        const ETXTBSY: i32 = 26;
+        let mut attempts = 0;
+        loop {
+            match build().output() {
+                Err(err) if err.raw_os_error() == Some(ETXTBSY) && attempts < 100 => {
+                    attempts += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                other => return other.expect("run the copied binary"),
+            }
+        }
+    }
+
     /// A binary install: the executable in `bin/`, data in `data/`.
     struct Host {
         _dir: tempfile::TempDir,
@@ -201,18 +221,20 @@ mod cli {
             args: &[&str],
             env: &[(&str, &str)],
         ) -> Output {
-            Command::new(&self.exe)
-                .arg("--data")
-                .arg(&self.data)
-                .arg("update")
-                .args(args)
-                .env(RELEASES_URL_ENV, server.api_url())
-                .env_remove("NANOCLOUD_DATA")
-                .env_remove(version::INSTALL_ENV)
-                .envs(env.iter().copied())
-                .stdin(Stdio::null())
-                .output()
-                .expect("run the copied binary")
+            output_retrying(|| {
+                let mut command = Command::new(&self.exe);
+                command
+                    .arg("--data")
+                    .arg(&self.data)
+                    .arg("update")
+                    .args(args)
+                    .env(RELEASES_URL_ENV, server.api_url())
+                    .env_remove("NANOCLOUD_DATA")
+                    .env_remove(version::INSTALL_ENV)
+                    .envs(env.iter().copied())
+                    .stdin(Stdio::null());
+                command
+            })
         }
 
         fn sibling(&self, name: &str) -> PathBuf {
@@ -386,16 +408,18 @@ mod cli {
     fn the_v3_update_flag_runs_the_update_command() {
         let host = Host::new();
         let run = |args: &[&str]| {
-            Command::new(&host.exe)
-                .arg("--data")
-                .arg(&host.data)
-                .args(args)
-                .env_remove("NANOCLOUD_DATA")
-                // A container install answers without asking GitHub.
-                .env(version::INSTALL_ENV, "docker")
-                .stdin(Stdio::null())
-                .output()
-                .unwrap()
+            output_retrying(|| {
+                let mut command = Command::new(&host.exe);
+                command
+                    .arg("--data")
+                    .arg(&host.data)
+                    .args(args)
+                    .env_remove("NANOCLOUD_DATA")
+                    // A container install answers without asking GitHub.
+                    .env(version::INSTALL_ENV, "docker")
+                    .stdin(Stdio::null());
+                command
+            })
         };
 
         let flag = run(&["--update"]);
