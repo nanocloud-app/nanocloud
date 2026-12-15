@@ -1,6 +1,6 @@
 [package]
 name = "nanocloud"
-version = "4.0.0-dev"
+version = "4.0.0"
 edition = "2024"
 rust-version = "1.97"
 description = "A minimal, fast, self-hosted file manager for Raspberry Pi and home servers"
