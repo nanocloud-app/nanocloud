@@ -14,7 +14,9 @@ Upload, browse, stream and share the files on your own disk, from any device, in
 
 </div>
 
-![Desktop list view](docs/images/desktop-list-view.png)
+<div align="center">
+  <img src="docs/images/hero-desktop-light.png" alt="NanoCloud file browser on desktop" width="900">
+</div>
 
 ## 🚀 Overview
 
@@ -69,9 +71,19 @@ perfect for a family gathering or a party.
 - **🔒 Secure by design:** every path and permission is checked on the
   server, and password guessing is throttled.
 
-| | |
-|---|---|
-| ![Grid view](docs/images/desktop-grid-view.png) | ![On a phone](docs/images/mobile-file-browser.png) |
+### A quick look
+
+<div align="center">
+  <img src="docs/images/upload-demo.gif" alt="Dragging a folder onto NanoCloud to upload it" width="800">
+</div>
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/desktop-grid-dark.png" alt="Grid view, dark theme"><br><sub><b>Grid view, dark theme</b></sub></td>
+    <td align="center"><img src="docs/images/mobile-file-browser.png" alt="On a phone"><br><sub><b>Made for phones too</b></sub></td>
+    <td align="center"><img src="docs/images/admin-console.png" alt="Admin console"><br><sub><b>Admin console</b></sub></td>
+  </tr>
+</table>
 
 ## 📦 Quick start
 
@@ -147,7 +159,8 @@ and the maintenance commands:** [docs/CONFIGURATION.md](docs/CONFIGURATION.md)
 
 ## 🎮 Usage
 
-### Keyboard shortcuts
+<details>
+<summary><b>Keyboard shortcuts</b></summary>
 
 | Shortcut | Action |
 |----------|--------|
@@ -162,7 +175,10 @@ and the maintenance commands:** [docs/CONFIGURATION.md](docs/CONFIGURATION.md)
 | `Escape` | Deselect all / close dialogs |
 | `F1` | Info and help |
 
-### Mouse and touch
+</details>
+
+<details>
+<summary><b>Mouse and touch</b></summary>
 
 | Action | Result |
 |--------|--------|
@@ -172,6 +188,8 @@ and the maintenance commands:** [docs/CONFIGURATION.md](docs/CONFIGURATION.md)
 | Press and hold an unselected item (500 ms) | Start selecting |
 | Tap while items are selected | Toggle the selection |
 | Drag files or folders onto the page | Upload them |
+
+</details>
 
 ## 🔒 Security
 
