@@ -8,7 +8,7 @@ NanoCloud is **one static program** with no other dependencies: no web server,
 no PHP, no database server. It uses a few megabytes of memory and keeps your
 files as ordinary files in a folder you choose.
 
-![NanoCloud](https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/docs/images/desktop-grid-view.png)
+![NanoCloud](https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/docs/images/hero-desktop-light.png)
 
 ## Quick start
 
