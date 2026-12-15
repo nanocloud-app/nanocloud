@@ -88,11 +88,14 @@ async fn a_repository_without_releases_is_up_to_date() {
 #[tokio::test]
 async fn a_failed_check_says_why() {
     let server = ReleaseServer::start();
-    server.serve(
+    // Stable builds ask for `/releases/latest`, pre-release builds for the
+    // list; fail both so the test does not depend on the crate's version.
+    for path in [
         "/repos/test/nanocloud/releases",
-        500,
-        br#"{"message":"Server Error"}"#.to_vec(),
-    );
+        "/repos/test/nanocloud/releases/latest",
+    ] {
+        server.serve(path, 500, br#"{"message":"Server Error"}"#.to_vec());
+    }
     let app = admin_app(&server).await;
 
     let info = app.get("/api/v1/info/update").await.json();
