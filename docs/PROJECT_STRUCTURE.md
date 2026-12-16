@@ -193,15 +193,19 @@ nanocloud/
 │   ├── DOCKERHUB.md              # Docker Hub description
 │   ├── install.sh / install.ps1  # installers: download, SHA256SUMS, version check, service setup
 │   ├── uninstall.sh / uninstall.ps1
-│   ├── smoke-test.sh             # CI check of a release binary: --version, serve, health, setup link
+│   ├── smoke-test.sh             # CI check of a binary: --version, serve, health, setup link
+│   ├── smoke-test-docker.sh      # CI check of the container image: version, user, health, port, clean stop
 │   └── Caddyfile.example         # HTTPS reverse proxy in 3 lines
 │
 ├── docs/                         # user and contributor documentation (this file included)
 │   └── images/                   # README screenshots (not embedded in the binary)
 ├── .github/workflows/
-│   ├── ci.yml                    # fmt, clippy, test (linux/mac/windows), cargo-deny, packaging lint
-│   ├── release.yml               # on tag v*: version check, multi-target build + smoke test, GitHub release
-│   └── docker.yml                # builds the container image from a published release
+│   ├── ci.yml                    # on pull requests: lockfile, fmt, clippy, tests, cargo-deny, packaging lint,
+│   │                             #   debug build + smoke test of all platforms, Docker image test
+│   ├── build.yml                 # reusable: build, package and smoke-test all platforms (debug or release)
+│   ├── docker-test.yml           # reusable: build and run the container image, push nothing
+│   ├── release.yml               # on tag v*: tag check, release build, image test, GitHub release
+│   └── docker.yml                # pushes the image to Docker Hub from a published release
 │
 └── README.md · LICENSE
 ```

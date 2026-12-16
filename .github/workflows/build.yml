@@ -1,0 +1,186 @@
+# Build, package and smoke-test NanoCloud for every released platform.
+#
+# This is a reusable workflow. It is the one place that knows how to build
+# the binaries, and two workflows call it:
+#
+#   ci.yml       profile: debug    on every pull request
+#   release.yml  profile: release  when a version tag is pushed
+#
+# So a pull request already proves that every platform builds (including the
+# cross-compiled ones, which are the usual source of surprises) and that the
+# result starts, before anything is tagged. The release then builds the
+# optimised flavour the same way.
+#
+# Platforms (the names are a contract with `nanocloud update`, install.sh and
+# install.ps1, see `version::platform()` in src/version.rs):
+#
+#   linux-x64    static musl binary, cross-compiled with cargo-zigbuild
+#   linux-arm64  static musl binary, cross-compiled with cargo-zigbuild
+#   mac-arm64    native build (Apple silicon only)
+#   win-x64      native build
+#   win-arm64    cross-compiled on the x64 runner, tested on an ARM64 runner
+#
+# Each platform becomes the archive nanocloud-<version>-<platform>.tar.gz
+# (.zip on Windows) and is uploaded as the artifact archive-<platform>. The
+# archives are the same files whether the profile is debug or release. Only
+# the profile of the binary inside differs.
+#
+# Every cargo command uses --locked: Cargo.lock must already match
+# Cargo.toml, so a forgotten lockfile update fails here instead of changing
+# dependency versions behind your back.
+
+name: Build
+
+on:
+  workflow_call:
+    inputs:
+      profile:
+        description: "Cargo profile: debug (pull requests) or release (tags)"
+        type: string
+        required: true
+    outputs:
+      version:
+        description: The version in Cargo.toml, which names the archives
+        value: ${{ jobs.meta.outputs.version }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # The version comes from Cargo.toml. The release workflow separately checks
+  # that the tag says the same.
+  meta:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        env:
+          PROFILE: ${{ inputs.profile }}
+        run: |
+          case "$PROFILE" in
+            debug | release) ;;
+            *) echo "::error::profile must be debug or release, not '$PROFILE'"; exit 1 ;;
+          esac
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          echo "Building $version ($PROFILE)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.platform }}
+    needs: meta
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # Let the other platforms finish, so one run shows every problem.
+      fail-fast: false
+      matrix:
+        include:
+          # Linux: static musl binaries, so they run on any distribution and
+          # in the empty (FROM scratch) container image.
+          - { platform: linux-x64, target: x86_64-unknown-linux-musl, os: ubuntu-latest, zig: true }
+          - { platform: linux-arm64, target: aarch64-unknown-linux-musl, os: ubuntu-latest, zig: true }
+          - { platform: mac-arm64, target: aarch64-apple-darwin, os: macos-latest }
+          - { platform: win-x64, target: x86_64-pc-windows-msvc, os: windows-latest }
+          # Cross-compiled on the x64 runner, which has the MSVC ARM64 tools
+          # and clang (ring needs clang for this target). It cannot run
+          # there, so the smoke-win-arm64 job tests it (`cross: true` skips
+          # the smoke test below).
+          - { platform: win-arm64, target: aarch64-pc-windows-msvc, os: windows-latest, cross: true }
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+      PROFILE: ${{ inputs.profile }}
+    defaults:
+      run:
+        # Git Bash on Windows, so one script serves every platform.
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      # rust-toolchain.toml pins the compiler; the target is added on top.
+      - run: rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}-${{ inputs.profile }}
+
+      - if: matrix.zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.14.1
+      - if: matrix.zig
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+
+      - name: Build
+        run: |
+          flag=""
+          [ "$PROFILE" = release ] && flag="--release"
+          if [ "${{ matrix.zig }}" = true ]; then
+            cargo zigbuild $flag --locked --target ${{ matrix.target }}
+          else
+            cargo build $flag --locked --target ${{ matrix.target }}
+          fi
+
+      # The archive holds the binary, the licence and readme, and on Linux
+      # the reference systemd unit (install.sh writes its own).
+      - name: Package
+        id: package
+        run: |
+          name="nanocloud-$VERSION-${{ matrix.platform }}"
+          exe=nanocloud
+          [ "${{ runner.os }}" = Windows ] && exe=nanocloud.exe
+          mkdir -p "dist/$name"
+          cp "target/${{ matrix.target }}/$PROFILE/$exe" LICENSE README.md "dist/$name/"
+          case "${{ matrix.platform }}" in linux-*) cp packaging/nanocloud.service "dist/$name/" ;; esac
+          cd dist
+          if [ "${{ runner.os }}" = Windows ]; then
+            7z a -tzip "$name.zip" "$name" > /dev/null
+          else
+            tar -czf "$name.tar.gz" "$name"
+          fi
+          echo "binary=dist/$name/$exe" >> "$GITHUB_OUTPUT"
+          ls -l "$name/$exe" "$name".*
+
+      # The ARM Linux binary runs through QEMU on the x64 runner, which is
+      # slow (a debug build even more so); the smoke test allows for it.
+      - if: matrix.platform == 'linux-arm64'
+        uses: docker/setup-qemu-action@v3
+      - name: Smoke test
+        if: ${{ !matrix.cross }}
+        run: packaging/smoke-test.sh "${{ steps.package.outputs.binary }}" "$VERSION"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-${{ matrix.platform }}
+          # Only the archive: the staging directory's name has dots, too.
+          path: |
+            dist/nanocloud-*.tar.gz
+            dist/nanocloud-*.zip
+          if-no-files-found: error
+          # Only the release job and the Docker test use these, within the
+          # same run. Keep release ones a little longer for troubleshooting.
+          retention-days: ${{ inputs.profile == 'release' && 7 || 1 }}
+
+  # The cross-compiled Windows ARM64 binary, run on a real ARM64 runner.
+  smoke-win-arm64:
+    name: Smoke test win-arm64
+    needs: [meta, build]
+    runs-on: windows-11-arm
+    env:
+      VERSION: ${{ needs.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: archive-win-arm64
+          path: dist
+      - name: Unpack
+        shell: powershell
+        run: Expand-Archive "dist/nanocloud-$env:VERSION-win-arm64.zip" -DestinationPath dist
+      - name: Smoke test
+        shell: bash
+        run: packaging/smoke-test.sh "dist/nanocloud-$VERSION-win-arm64/nanocloud.exe" "$VERSION"

@@ -1,46 +1,99 @@
-# Continuous integration for NanoCloud v4.
+# Continuous integration: everything that must pass before a change reaches
+# main.
 #
-# Runs formatting, lints and tests on Linux, macOS and Windows for every push
-# and pull request. The legacy/ v3 snapshot is not part of the Rust build and
-# is ignored here.
+# It runs on pull requests only, never on pushes. The repository requires a
+# pull request to change main, with these checks as required status checks,
+# so main only ever holds code that passed all of this. (Nothing is checked
+# again on main itself; a release only builds, see release.yml.)
+#
+# What runs, in the order a failure is cheapest to find:
+#
+#   lockfile   Cargo.lock matches Cargo.toml (seconds, no build)
+#   lint       cargo fmt, clippy
+#   deny       licences and known security advisories of the dependencies
+#   packaging  the installer scripts and the systemd unit
+#   test       cargo test on Linux (x64, ARM), macOS and Windows
+#   build      debug build, package and smoke test of every released
+#              platform, through build.yml (the release uses the same file)
+#   docker     the container image is built and run, through docker-test.yml
+#
+# Also runs for a merge queue (merge_group) and by hand (workflow_dispatch).
+# The legacy/ v3 snapshot is not part of the Rust build and is ignored here.
 
 name: CI
 
 on:
-  push:
-    branches: [main, v4_development]
   pull_request:
+  merge_group:
+  workflow_dispatch:
+
+# A new push to a pull request makes the run before it pointless.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  # Warnings are errors for the checks and tests below. (The environment does
+  # not reach the reusable workflows, which build with their own settings.)
   RUSTFLAGS: -D warnings
 
 jobs:
+  # After a version bump, `cargo check` (or `cargo update --workspace`)
+  # updates Cargo.lock. Without this job a forgotten update would pass here,
+  # because cargo quietly rewrites the lockfile on the runner, and only fail
+  # when the release builds with --locked. It is also why every cargo command
+  # in this workflow uses --locked.
+  lockfile:
+    name: Cargo.lock is up to date
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # rust-toolchain.toml selects the pinned version.
+      - run: rustup show
+      - name: Check the lockfile
+        run: |
+          if ! cargo metadata --locked --format-version 1 > /dev/null; then
+            echo "::error file=Cargo.lock::Cargo.lock does not match Cargo.toml. Run 'cargo check' and commit Cargo.lock."
+            exit 1
+          fi
+
   lint:
     name: Format & Clippy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # rust-toolchain.toml selects the pinned version and components.
       - run: rustup show
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
-      - run: cargo clippy --all-targets --all-features
+      - run: cargo clippy --locked --all-targets --all-features
 
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # An experimental platform may fail without failing the run (see below).
+    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
       matrix:
-        # The released platforms: linux-x64, linux-arm64, mac-arm64 (Apple
-        # silicon) and win-x64. win-arm64 is smoke-tested by the release.
+        # The released platforms with a native runner: linux-x64, linux-arm64,
+        # mac-arm64 (Apple silicon) and win-x64.
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+        experimental: [false]
+        include:
+          # win-arm64 is also released and gets a smoke test in build.yml.
+          # Running the whole test suite there is new, and the runner image
+          # may lack some tooling, so it cannot fail a pull request yet.
+          # Remove `experimental` once it has been stable for a while.
+          - { os: windows-11-arm, experimental: true }
     steps:
       - uses: actions/checkout@v4
       - run: rustup show
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --all-features
+      - run: cargo test --locked --all-features
 
   deny:
     name: Licences & advisories
@@ -58,6 +111,7 @@ jobs:
       - run: shellcheck --shell=sh packaging/install.sh
       - run: shellcheck --shell=sh packaging/uninstall.sh
       - run: shellcheck packaging/smoke-test.sh
+      - run: shellcheck packaging/smoke-test-docker.sh
       # The Windows installers cannot run here; at least they must parse.
       - name: Parse the PowerShell scripts
         shell: pwsh
@@ -71,3 +125,20 @@ jobs:
       - run: |
           sudo install -m 755 /bin/true /usr/local/bin/nanocloud
           systemd-analyze verify packaging/nanocloud.service
+
+  # Debug builds of all five platforms, packaged and started. This is what
+  # catches a cross-compile or packaging problem on the pull request instead
+  # of on the tag.
+  build:
+    name: Build
+    uses: ./.github/workflows/build.yml
+    with:
+      profile: debug
+
+  # The container image, from the Linux binaries of the build above.
+  docker:
+    name: Docker
+    needs: build
+    uses: ./.github/workflows/docker-test.yml
+    with:
+      version: ${{ needs.build.outputs.version }}
