@@ -1,18 +1,34 @@
-# Release pipeline: pushing a tag `vX.Y.Z` (or `vX.Y.Z-rc.N`) builds every
-# platform, smoke-tests each binary and publishes the GitHub release with
-# SHA256SUMS. Then docker.yml builds the container image from the published
-# Linux binaries and pushes it to Docker Hub.
+# Release pipeline: pushing a tag `vX.Y.Z` (or `vX.Y.Z-rc.N`) builds the
+# release flavour of every platform, tests the container image and publishes
+# the GitHub release, then pushes the image to Docker Hub.
+#
+# It deliberately does not run the test suite, clippy or cargo-deny. The pull
+# request that brought the code into main already did (ci.yml), and main
+# only accepts pull requests. The first job below makes sure the tag really is
+# on main, so that guarantee holds for every release.
+#
+#   gate         tag matches Cargo.toml, and the commit is on main
+#   build        release build, package and smoke test of all platforms
+#                (build.yml, the same file the pull requests use)
+#   docker-test  the container image is built and run, nothing is pushed
+#                (docker-test.yml)
+#   release      checksums, notes, GitHub release       (needs all of the above)
+#   docker       multi-architecture image to Docker Hub (docker.yml)
+#
+# Nothing is published unless the build and every smoke test passed.
 #
 # Released platforms: linux-x64, linux-arm64, mac-arm64 (Apple silicon only),
-# win-x64 and win-arm64.
-#
-# The asset names are a contract with `nanocloud update`, install.sh and
-# install.ps1:
+# win-x64 and win-arm64. The asset names are a contract with
+# `nanocloud update`, install.sh and install.ps1:
 #   nanocloud-<version>-<platform>.tar.gz   (.zip for Windows)
 #   SHA256SUMS                              (`sha256sum` format)
 # with the platform names of `version::platform()` in src/version.rs.
 #
-# Nothing is published unless every build and smoke test passed.
+# The repository uses immutable releases: once a release is published, its
+# files and its tag can never change, and the tag name cannot be used again.
+# So a failure after the release is published costs a version number. That is
+# why everything that can fail is tested before the release step, and why a
+# problem is fixed with a new tag (rc.2, 4.0.1), never by moving a tag.
 
 name: Release
 
@@ -27,16 +43,22 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  version:
-    name: Check version
+  # Stops a bad tag before anything is built.
+  gate:
+    name: Check the tag
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # All branches are needed to see whether the commit is on main.
+          fetch-depth: 0
+
       # The updater checks that a new binary reports the version of its
-      # release, so the tag and Cargo.toml must agree.
+      # release, so the tag and Cargo.toml must agree. A version with a
+      # `-` (such as 4.0.0-rc.1) is published as a pre-release.
       - id: version
         run: |
           version="${GITHUB_REF_NAME#v}"
@@ -49,119 +71,41 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
 
+      # Changes only reach main through a pull request that passed ci.yml.
+      # A tag on any other commit would release code nobody tested.
+      - name: The commit is on main
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::$GITHUB_REF_NAME points at $GITHUB_SHA, which is not on main. Merge the pull request first, then tag the commit on main."
+            exit 1
+          fi
+
   build:
-    name: Build ${{ matrix.platform }}
-    needs: version
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Linux: static musl binaries, cross-compiled with cargo-zigbuild.
-          - { platform: linux-x64, target: x86_64-unknown-linux-musl, os: ubuntu-latest, zig: true }
-          - { platform: linux-arm64, target: aarch64-unknown-linux-musl, os: ubuntu-latest, zig: true }
-          - { platform: mac-arm64, target: aarch64-apple-darwin, os: macos-latest }
-          - { platform: win-x64, target: x86_64-pc-windows-msvc, os: windows-latest }
-          # Cross-compiled on the x86_64 runner, which has the MSVC ARM64
-          # tools and clang (ring needs clang for this target). It cannot
-          # run there, so the smoke-test-win-arm64 job tests it.
-          - { platform: win-arm64, target: aarch64-pc-windows-msvc, os: windows-latest, cross: true }
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup target add ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: ${{ matrix.target }}
+    name: Build
+    needs: gate
+    uses: ./.github/workflows/build.yml
+    with:
+      profile: release
 
-      - if: matrix.zig
-        uses: mlugg/setup-zig@v2
-        with:
-          version: 0.14.1
-      - if: matrix.zig
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-zigbuild
-
-      - name: Build
-        run: |
-          if [ "${{ matrix.zig }}" = true ]; then
-            cargo zigbuild --release --locked --target ${{ matrix.target }}
-          else
-            cargo build --release --locked --target ${{ matrix.target }}
-          fi
-
-      - name: Package
-        id: package
-        run: |
-          name="nanocloud-$VERSION-${{ matrix.platform }}"
-          exe=nanocloud
-          [ "${{ runner.os }}" = Windows ] && exe=nanocloud.exe
-          mkdir -p "dist/$name"
-          cp "target/${{ matrix.target }}/release/$exe" LICENSE README.md "dist/$name/"
-          # packaging/nanocloud.service is the reference unit; install.sh writes its own.
-          case "${{ matrix.platform }}" in linux-*) cp packaging/nanocloud.service "dist/$name/" ;; esac
-          cd dist
-          if [ "${{ runner.os }}" = Windows ]; then
-            7z a -tzip "$name.zip" "$name" > /dev/null
-          else
-            tar -czf "$name.tar.gz" "$name"
-          fi
-          echo "binary=dist/$name/$exe" >> "$GITHUB_OUTPUT"
-          ls -l "$name/$exe" "$name".*
-
-      # The ARM Linux binary runs through QEMU on the x86_64 runner.
-      - if: matrix.platform == 'linux-arm64'
-        uses: docker/setup-qemu-action@v3
-      - name: Smoke test
-        if: ${{ !matrix.cross }}
-        run: |
-          packaging/smoke-test.sh "${{ steps.package.outputs.binary }}" "$VERSION"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: archive-${{ matrix.platform }}
-          # Only the archive: the staging directory's name has dots, too.
-          path: |
-            dist/nanocloud-*.tar.gz
-            dist/nanocloud-*.zip
-          if-no-files-found: error
-
-  # The cross-compiled Windows ARM64 binary, tested on an ARM64 runner.
-  smoke-test-win-arm64:
-    name: Smoke test win-arm64
-    needs: [version, build]
-    runs-on: windows-11-arm
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: archive-win-arm64
-          path: dist
-      - name: Unpack
-        shell: powershell
-        run: Expand-Archive "dist/nanocloud-$env:VERSION-win-arm64.zip" -DestinationPath dist
-      - name: Smoke test
-        shell: bash
-        run: packaging/smoke-test.sh "dist/nanocloud-$VERSION-win-arm64/nanocloud.exe" "$VERSION"
+  docker-test:
+    name: Docker
+    needs: [gate, build]
+    uses: ./.github/workflows/docker-test.yml
+    with:
+      version: ${{ needs.gate.outputs.version }}
 
   release:
     name: Publish release
-    needs: [version, build, smoke-test-win-arm64]
+    needs: [gate, build, docker-test]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      VERSION: ${{ needs.version.outputs.version }}
+      VERSION: ${{ needs.gate.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
+          # The notes list the commits since the previous tag.
           fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
@@ -175,7 +119,6 @@ jobs:
           sha256sum nanocloud-* > SHA256SUMS
           cat SHA256SUMS
 
-      # The notes are the commits since the previous tag.
       - name: Release notes
         run: |
           previous=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
@@ -188,21 +131,32 @@ jobs:
           } >> notes.md
           cat notes.md
 
+      # Immutable releases accept files only before they are published, so
+      # the release is created as a draft, gets all its files, and is
+      # published in the next step.
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_name }}
           name: NanoCloud ${{ env.VERSION }}
           body_path: notes.md
-          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
-          make_latest: ${{ needs.version.outputs.prerelease == 'false' }}
+          draft: true
+          prerelease: ${{ needs.gate.outputs.prerelease == 'true' }}
+          make_latest: ${{ needs.gate.outputs.prerelease == 'false' }}
           files: |
             dist/nanocloud-*
             dist/SHA256SUMS
 
-  # The container image, built from the published release (docker.yml).
+      # From here on the release, its files and its tag can no longer change.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release edit "$GITHUB_REF_NAME" --draft=false
+
+  # The multi-architecture image, built from the published release (see
+  # docker.yml). `latest` only follows final versions, not release candidates.
   docker:
-    name: Docker image
-    needs: [version, release]
+    name: Docker Hub
+    needs: [gate, release]
     permissions:
       contents: read
     uses: ./.github/workflows/docker.yml

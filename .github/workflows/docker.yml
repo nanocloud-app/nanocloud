@@ -9,6 +9,12 @@
 #
 # The binaries are downloaded from the release and checked against its
 # SHA256SUMS, so the image holds exactly what was released.
+#
+# This workflow only pushes. The image was already built and run from the
+# same binaries before the release was published (docker-test.yml), so a
+# broken image stops the release instead of being found afterwards.
+#
+# Needs the repository secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN.
 
 name: Docker image
 

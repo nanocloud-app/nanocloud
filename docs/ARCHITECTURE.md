@@ -283,10 +283,19 @@ answer for an hour.
   and send it real HTTP requests. `tests/cli.rs` and `tests/update.rs` run
   the built binary as a separate process. Updates are tested against a
   local stand-in for GitHub.
-- **CI** (`.github/workflows/ci.yml`) runs `cargo fmt`, `clippy -D
-  warnings` and the tests on Linux, macOS and Windows, then `cargo deny`
-  and the packaging checks. A release builds eight targets and smoke-tests
-  each binary (`packaging/smoke-test.sh`).
+- **CI** (`.github/workflows/ci.yml`) runs on pull requests only; `main`
+  accepts changes only through a pull request that passed it. It checks
+  that `Cargo.lock` matches `Cargo.toml`, runs `cargo fmt`, `clippy -D
+  warnings` and the tests on Linux (x64 and ARM), macOS and Windows, then
+  `cargo deny` and the packaging checks. It also builds a debug flavour of
+  every released platform and smoke-tests it (`packaging/smoke-test.sh`),
+  and builds and runs the container image
+  (`packaging/smoke-test-docker.sh`).
+- **Releases** (`.github/workflows/release.yml`) run when a `v*` tag is
+  pushed. They check that the tag matches `Cargo.toml` and is on `main`,
+  then build the release flavour with the same `build.yml` the pull
+  requests use, test the image, publish the GitHub release and push the
+  image. They do not run the tests again.
 
 Before a change is done:
 

@@ -1,0 +1,73 @@
+# Smoke test of the container image, without publishing anything.
+#
+# This is a reusable workflow. It is called right after build.yml, by:
+#
+#   ci.yml       on every pull request (images from the debug binaries)
+#   release.yml  before the release is published (release binaries)
+#
+# It builds the image from the Linux archives that build.yml uploaded in the
+# same run and runs packaging/smoke-test-docker.sh on it: right version,
+# unprivileged user, starts and answers /healthz through the published port,
+# prints the setup link and stops cleanly. Nothing is pushed and no
+# credentials are used, so it also works for pull requests from forks.
+#
+# One image per architecture, each on a runner of that architecture, so
+# nothing is emulated:
+#
+#   amd64  ubuntu-latest      with the linux-x64 binary
+#   arm64  ubuntu-24.04-arm   with the linux-arm64 binary
+#
+# Pushing the real multi-architecture image to Docker Hub is docker.yml's
+# job, after the release is published. It builds from the same binaries, so
+# what is tested here is what gets pushed.
+
+name: Docker image test
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: Version of the archives, as in nanocloud-<version>-linux-x64.tar.gz
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Docker image (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, platform: linux-x64, os: ubuntu-latest }
+          - { arch: arm64, platform: linux-arm64, os: ubuntu-24.04-arm }
+    env:
+      VERSION: ${{ inputs.version }}
+      ARCH: ${{ matrix.arch }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: archive-${{ matrix.platform }}
+          path: dist
+
+      # packaging/Dockerfile copies <arch>/nanocloud from its build context.
+      - name: Unpack the binary
+        run: |
+          name="nanocloud-$VERSION-$PLATFORM"
+          mkdir -p "dist/docker/$ARCH"
+          tar -xzf "dist/$name.tar.gz" -C "dist/docker/$ARCH" --strip-components=1 "$name/nanocloud"
+          ls -l "dist/docker/$ARCH/nanocloud"
+
+      # --load keeps the image on this runner (single platform only).
+      - name: Build the image
+        run: |
+          docker buildx build --load --platform "linux/$ARCH" \
+            -f packaging/Dockerfile -t "nanocloud-test:$ARCH" dist/docker
+
+      - name: Smoke test
+        run: packaging/smoke-test-docker.sh "nanocloud-test:$ARCH" "$VERSION"
