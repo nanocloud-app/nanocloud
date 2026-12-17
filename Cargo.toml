@@ -1,6 +1,6 @@
 [package]
 name = "nanocloud"
-version = "4.0.0-rc.2"
+version = "4.0.0-rc.3"
 edition = "2024"
 rust-version = "1.97"
 description = "A minimal, fast, self-hosted file manager for Raspberry Pi and home servers"
@@ -69,7 +69,6 @@ crc32c = "0.6"
 # Updater (`nanocloud update`, `GET /api/v1/info/update`): GitHub releases
 # over HTTPS, version comparison, and unpacking the release archives
 # (.tar.gz everywhere, .zip for Windows).
-ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 # The TLS backend for ureq: ring, which cross-compiles to every release
 # target with a plain C compiler (aws-lc-rs would need cmake).
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
@@ -78,11 +77,25 @@ tar = { version = "0.4", default-features = false }
 flate2 = "1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 
-# Atomic no-overwrite rename (renameat2 / renamex_np). See fs::platform.
+# The updater's HTTP client (ureq, above) is declared per platform: Mozilla's
+# bundled roots everywhere but Windows, the Windows certificate store there.
+[target.'cfg(not(windows))'.dependencies]
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+
+# Atomic no-overwrite rename (renameat2 / renamex_np), see fs::platform;
+# access(2) and the process identity for the storage checks, see fs::access
+# and `nanocloud doctor`.
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "process"] }
+# User and group names for `nanocloud doctor` (getpwuid_r, getgrgid_r: also
+# LDAP/NIS accounts and macOS Directory Services).
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+# Trust the Windows certificate store instead of the bundled roots, so
+# networks that re-sign HTTPS with a corporate root installed in Windows
+# don't fail the updater.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
