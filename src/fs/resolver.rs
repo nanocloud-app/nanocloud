@@ -13,7 +13,7 @@ use std::{
 
 use serde::{Serialize, Serializer};
 
-use super::{FsError, disk::DiskCache, sanitize};
+use super::{FsError, disk::DiskCache, modes::NewItemModes, sanitize};
 use crate::config::INTERNAL_DIR_NAME;
 
 /// Longest accepted relative path, in bytes (Linux `PATH_MAX`).
@@ -148,6 +148,8 @@ pub struct Storage {
     root: PathBuf,
     /// Disk usage of the volume holding the storage, cached briefly.
     pub disk: DiskCache,
+    /// Permissions given to the files and folders NanoCloud creates.
+    modes: NewItemModes,
 }
 
 impl Storage {
@@ -157,7 +159,20 @@ impl Storage {
         Ok(Self {
             disk: DiskCache::new(root.clone()),
             root,
+            modes: NewItemModes::default(),
         })
+    }
+
+    /// Sets the permissions of new files and folders (see [`super::modes`]).
+    #[must_use]
+    pub fn with_modes(mut self, modes: NewItemModes) -> Self {
+        self.modes = modes;
+        self
+    }
+
+    /// The permissions of new files and folders.
+    pub fn modes(&self) -> &NewItemModes {
+        &self.modes
     }
 
     /// The canonical storage root.

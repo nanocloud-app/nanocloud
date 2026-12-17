@@ -33,6 +33,12 @@ NanoCloud runs as a user that may not write there. Check the owner with
 - Docker: the user is `10001`, or the one given with `--user`. A host
   folder must be writable by that user.
 
+**`Warning: NanoCloud cannot change N item(s) at the top of the storage`**
+Some folders or files in the storage belong to another user, or are not
+writable for NanoCloud's user. NanoCloud still starts. Run
+`sudo -u nanocloud nanocloud doctor` for the list and the fix, and see
+[STORAGE_PERMISSIONS.md](STORAGE_PERMISSIONS.md).
+
 **`cannot create directory …`**
 Usually the disk is not mounted yet, so its parent folder does not exist
 or is read-only. For a disk mounted at boot, add `RequiresMountsFor=` to
@@ -122,9 +128,19 @@ except administrators. Administrators also have to switch hidden items on
 in the view settings.
 
 **"The server's file permissions do not allow this" when renaming, moving or deleting files copied in by hand.**
-The NanoCloud user cannot write them. Give them to it
-(`sudo chown -R nanocloud:nanocloud <folder>`), or copy files in as that
-user.
+NanoCloud's user may not write to the folder that holds them.
+`sudo -u nanocloud nanocloud doctor` lists every such item. If only
+NanoCloud uses the files, give them to it
+(`sudo chown -R nanocloud:nanocloud <folder>`). If other programs (FTP, a
+downloader) use them too, share a group instead: see
+[STORAGE_PERMISSIONS.md](STORAGE_PERMISSIONS.md).
+
+**Other programs cannot rename or delete files uploaded through NanoCloud.**
+NanoCloud creates items with the system default permissions, which are
+not writable by the group (`0640` / `0750` for the systemd service). Set
+`new_file_mode = "0664"` and `new_dir_mode = "0775"` in `config.toml` and
+put the programs in one group. See
+[STORAGE_PERMISSIONS.md](STORAGE_PERMISSIONS.md).
 
 **A move fails with "Moving between different disks is not supported yet."**
 The two folders are on different disks: one of them is a separate mount

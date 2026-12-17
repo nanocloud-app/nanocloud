@@ -91,8 +91,13 @@ manifest_load() {
     fi
     MODE="" BIN_DIR="" DATA_DIR="" STORAGE_DIR="" VERSION=""
     SERVICE_KIND=none SERVICE_FILE="" SERVICE_NAME=nanocloud
+    SERVICE_USER="" SERVICE_USER_CREATED=""
     # shellcheck disable=SC1090
     . "$MANIFEST"
+    # Records from before SERVICE_USER: the service always ran as its own
+    # user, created by the installer.
+    [ -n "$SERVICE_USER" ] || SERVICE_USER=$SERVICE_NAME
+    [ -n "$SERVICE_USER_CREATED" ] || SERVICE_USER_CREATED=yes
 }
 
 # ------------------------------------------------------------ safety
@@ -136,14 +141,17 @@ service_stop_and_remove() {
     say "Removed the service."
 }
 
+# service_remove_system_user: only the user the installer created; a user
+# chosen with --service-user (www-data, an FTP user, ...) is kept.
 service_remove_system_user() {
-    id "$SERVICE_NAME" >/dev/null 2>&1 || return 0
+    [ "$SERVICE_USER_CREATED" = yes ] || return 0
+    id "$SERVICE_USER" >/dev/null 2>&1 || return 0
     if command -v userdel >/dev/null 2>&1; then
-        userdel "$SERVICE_NAME" 2>/dev/null || true
+        userdel "$SERVICE_USER" 2>/dev/null || true
     elif command -v deluser >/dev/null 2>&1; then
-        deluser "$SERVICE_NAME" >/dev/null 2>&1 || true
+        deluser "$SERVICE_USER" >/dev/null 2>&1 || true
     fi
-    say "Removed the system user '$SERVICE_NAME'."
+    say "Removed the system user '$SERVICE_USER'."
 }
 
 # ------------------------------------------------------------ remove

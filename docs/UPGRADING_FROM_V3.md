@@ -71,12 +71,32 @@ becomes 10 in "Each download (MB/s)".
 ## 3. Let v4 write to the files
 
 v3's files usually belong to the web server's user (`www-data`), and v4
-runs as `nanocloud`. Give the folder to v4, which from now on is the only
-program that writes to it:
+runs as `nanocloud`. v4 can read them, but it can rename, move or delete
+an item only in folders it may write to. Choose one way; the installer
+asks when the storage folder already has files, and changes nothing
+unless you tell it to:
 
-```sh
-sudo chown -R nanocloud:nanocloud /var/www/nanocloud/storage
-```
+- **v4 is the only program that uses the files from now on.** Give the
+  folder to v4:
+
+  ```sh
+  sudo chown -R nanocloud:nanocloud /var/www/nanocloud/storage
+  ```
+
+  (Or install with `--fix-permissions`, which keeps the owners and makes
+  everything writable by the `nanocloud` group.)
+
+- **Other programs still use the files** (v3 during the move, an FTP
+  server, a downloader). Share a group instead of changing the owners,
+  and let v4 create group-writable items: install with `--shared`, or see
+  [STORAGE_PERMISSIONS.md](STORAGE_PERMISSIONS.md#2-sharing-with-an-ftp-server-and-a-downloader-group).
+
+- **Keep the files as they are and run v4 as `www-data`**: install with
+  `--service-user www-data`
+  ([details](STORAGE_PERMISSIONS.md#4-running-as-the-user-who-owns-the-files)).
+
+Afterwards, `sudo -u nanocloud nanocloud doctor` (or `-u www-data`) lists
+anything v4 still cannot change.
 
 The systemd service may write only to its own data directory. Allow the
 folder as well:
@@ -155,8 +175,8 @@ The names in quotes are fields under ☰ → Admin → Access & settings.
 | `$CHUNK_STALE_HOURS` | "Remove unfinished uploads after (hours)": 1 to 720. v4's default is 24, v3's was 2. |
 | `$READ_ONLY = true` | Tick "Read-only". Administrators can still make changes. |
 | `$UPLOAD_ENABLED`, `$DELETE_ENABLED`, `$RENAME_ENABLED`, `$MOVE_ENABLED` | Permissions per account, and for public visitors (see [step 5](#5-decide-who-may-do-what)). |
-| `$DIR_PERMISSIONS`, `$FILE_PERMISSIONS` | Not needed: new files get the default permissions of the user NanoCloud runs as. Set `UMask=` in the systemd unit to change them (the service uses `0027`). |
-| `$FILE_OWNER`, `$FILE_GROUP` | Not needed: files belong to the user NanoCloud runs as. |
+| `$DIR_PERMISSIONS`, `$FILE_PERMISSIONS` | `new_dir_mode` and `new_file_mode` in `config.toml`, as strings: `new_dir_mode = "0775"`, `new_file_mode = "0664"`. The default, `"system"`, uses the umask (the service has `UMask=0027`). See [STORAGE_PERMISSIONS.md](STORAGE_PERMISSIONS.md). |
+| `$FILE_OWNER`, `$FILE_GROUP` | Files belong to the user and group NanoCloud runs as (`User=` and `Group=` of the service), or to the folder's group when it is setgid. See [STORAGE_PERMISSIONS.md](STORAGE_PERMISSIONS.md). |
 | `$CHUNK_TEMP_DIR` | Not needed: unfinished uploads are kept in `.nanocloud/` inside the storage folder, on the same disk, so finishing an upload never copies the file. |
 
 ## What changed

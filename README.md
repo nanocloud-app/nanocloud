@@ -209,7 +209,8 @@ trusted home network it can run as it is.
 |---|---|
 | [Quick start](docs/QUICK_START.md) | Installing and the first start. |
 | [Configuration](docs/CONFIGURATION.md) | Settings, the storage folder, another disk, maintenance commands. |
-| [Command-line reference](docs/CLI.md) | Every command and option: `serve`, `update`, `backup`, `admin`, ... |
+| [Command-line reference](docs/CLI.md) | Every command and option: `serve`, `update`, `backup`, `doctor`, `admin`, ... |
+| [Storage permissions](docs/STORAGE_PERMISSIONS.md) | Sharing the files with others: owners, groups, `new_file_mode`, `new_dir_mode`. |
 | [HTTPS](docs/HTTPS.md) | Running behind Caddy or nginx. |
 | [Upgrading from v3](docs/UPGRADING_FROM_V3.md) | Moving from the PHP version. Your files stay where they are. |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Common problems and their fixes. |

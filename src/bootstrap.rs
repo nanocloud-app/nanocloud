@@ -4,7 +4,7 @@
 //! 2. load the configuration,
 //! 3. create the storage directories,
 //! 4. open the database and bring its schema up to date,
-//! 5. open the shared storage,
+//! 5. open the shared storage and check its top level (see [`access`]),
 //! 6. render the frontend's page templates,
 //! 7. issue a first-run setup token if no administrator exists yet.
 //!
@@ -25,7 +25,7 @@ use crate::{
     config::{Config, Overrides},
     data_dir,
     db::{self, Db, OpenMode, migrate},
-    fs::Storage,
+    fs::{Storage, access},
     state::AppState,
     stream::DownloadThrottle,
     update::{check::UpdateCheck, github::Releases},
@@ -37,6 +37,9 @@ use crate::{
 #[derive(Debug, Clone)]
 pub struct StartupReport {
     pub storage_created: bool,
+    /// Items at the top of the storage NanoCloud cannot work with (see
+    /// [`access::scan`]). Only a warning: `nanocloud doctor` has details.
+    pub storage_problems: u64,
     pub migration: migrate::Outcome,
     /// Set while no admin exists: the token that authorizes `/setup`.
     pub setup_token: Option<String>,
@@ -69,12 +72,15 @@ pub fn bootstrap(
         Err(err) => return Err(anyhow::Error::new(err).context("database upgrade failed")),
     };
 
-    let storage = Storage::open(&config.storage_dir).with_context(|| {
-        format!(
-            "cannot open the storage folder {}",
-            config.storage_dir.display()
-        )
-    })?;
+    let storage = Storage::open(&config.storage_dir)
+        .with_context(|| {
+            format!(
+                "cannot open the storage folder {}",
+                config.storage_dir.display()
+            )
+        })?
+        .with_modes(config.new_items);
+    let storage_problems = top_level_problems(storage.root());
 
     let frontend =
         Frontend::new(web::Mode::for_this_build()).context("the embedded frontend is broken")?;
@@ -98,8 +104,21 @@ pub fn bootstrap(
     };
     let report = StartupReport {
         storage_created: prepared.storage_created,
+        storage_problems,
         migration,
         setup_token,
     };
     Ok((state, report))
+}
+
+/// How many items at the top of the storage NanoCloud cannot work with.
+/// Cheap (one folder), so it runs on every start; a failure counts as none
+/// (the storage itself was checked to be writable already).
+fn top_level_problems(root: &Path) -> u64 {
+    let limits = access::Limits {
+        max_depth: Some(0),
+        max_items: 10_000,
+        keep: 0,
+    };
+    access::scan(root, limits).map_or(0, |scan| scan.problem_count)
 }

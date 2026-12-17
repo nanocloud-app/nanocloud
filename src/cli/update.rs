@@ -304,7 +304,7 @@ fn database_dir(data_dir: &Path) -> Option<PathBuf> {
 }
 
 /// `NANOCLOUD_DATA` of the systemd service, when it is installed and sets one.
-fn service_data_dir() -> Option<PathBuf> {
+pub(super) fn service_data_dir() -> Option<PathBuf> {
     if !Path::new("/run/systemd/system").exists() {
         return None;
     }

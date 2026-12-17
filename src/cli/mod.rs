@@ -6,6 +6,7 @@
 
 mod admin;
 mod backup;
+mod doctor;
 mod health;
 mod migrate;
 mod serve;
@@ -62,12 +63,15 @@ pub enum Command {
     Update(update::UpdateArgs),
     /// Check that the server on this machine answers (exit code 0 if so).
     Health(health::HealthArgs),
+    /// Check that NanoCloud can work with the files in the storage (owner,
+    /// permissions); changes nothing.
+    Doctor(doctor::DoctorArgs),
 }
 
 /// Executes the parsed command line and returns the process exit code.
 ///
-/// Most commands exit with 0 or, on error, 1; `update` has more codes for
-/// scripts (see `cli/update.rs`).
+/// Most commands exit with 0 or, on error, 1; `update` and `doctor` have
+/// more codes for scripts (see their modules).
 pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     // Absolute paths make every message unambiguous, whatever the working
     // directory was.
@@ -82,6 +86,7 @@ pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::User(args) => user::run(&data_dir, &args),
         Command::Health(args) => health::run(&data_dir, &args),
         Command::Update(args) => return update::run(&data_dir, &args),
+        Command::Doctor(args) => return doctor::run(&data_dir, &args),
     };
     done.map(|()| ExitCode::SUCCESS)
 }

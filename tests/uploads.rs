@@ -641,3 +641,52 @@ async fn stale_sessions_and_orphaned_files_are_cleaned_up() {
     assert!(!orphan.exists());
     assert!(young.exists());
 }
+
+// ---------------------------------------------------------------- modes ---
+
+/// `new_file_mode` and `new_dir_mode` apply to uploads and new folders,
+/// whatever the umask; existing items are left alone.
+#[cfg(unix)]
+#[tokio::test]
+async fn new_items_get_the_configured_modes() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let data_dir = tmp.path().join("data");
+    fs::create_dir_all(data_dir.join("storage/Photos")).unwrap();
+    fs::write(data_dir.join("storage/old.txt"), "old").unwrap();
+    fs::set_permissions(
+        data_dir.join("storage/old.txt"),
+        fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    fs::write(
+        data_dir.join("config.toml"),
+        "new_file_mode = \"0660\"\nnew_dir_mode = \"0770\"\n",
+    )
+    .unwrap();
+    let app = TestApp::start(tmp).with_admin().await;
+    let mode = |path: &str| {
+        fs::metadata(storage(&app).join(path))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777
+    };
+
+    let response = upload_whole(&app, "path=Photos&name=new.txt", b"hi").await;
+    assert_eq!(response.status, StatusCode::CREATED, "{}", response.text());
+    assert_eq!(mode("Photos/new.txt"), 0o660);
+
+    let response = app
+        .post_json(
+            "/api/v1/fs/mkdir",
+            json!({"path": "Photos", "name": "Trip"}),
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::CREATED, "{}", response.text());
+    assert_eq!(mode("Photos/Trip"), 0o770);
+
+    // Untouched: the folder that existed, and the file copied in by hand.
+    assert_eq!(mode("old.txt"), 0o600);
+}

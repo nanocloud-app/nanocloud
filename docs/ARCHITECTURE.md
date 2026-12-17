@@ -51,7 +51,7 @@ A reviewer can check a rule in one place and know it holds everywhere.
 |---|---|
 | `src/main.rs` | Parses the command line and hands over to `cli`. |
 | `src/lib.rs` | The module tree. The integration tests use the library directly. |
-| `src/cli/` | One file per command: `serve`, `admin`, `user`, `migrate`, `backup`, `health`, `update`. |
+| `src/cli/` | One file per command: `serve`, `admin`, `user`, `migrate`, `backup`, `health`, `update`, `doctor`. |
 | `src/bootstrap.rs` | Startup, shared by `serve` and the tests: data directory, config, storage, database and migrations, page templates, setup token. |
 | `src/config.rs`, `src/data_dir.rs` | `config.toml`, environment, flags; the data directory layout. |
 | `src/server/` | The accept loop (`conn.rs`: header and idle timeouts), background jobs, graceful shutdown. |
@@ -59,7 +59,7 @@ A reviewer can check a rule in one place and know it holds everywhere.
 | `src/web/` | The embedded frontend, page access rules, cache headers, CSP. |
 | `src/auth/` | Passwords, sessions, cookies, the setup token, the login throttle, CSRF, account rules. |
 | `src/perms.rs` | Permissions, read-only mode, hidden items. |
-| `src/fs/` | Path validation, names, listing, changes, search, disk usage, OS-specific calls. |
+| `src/fs/` | Path validation, names, listing, changes, search, disk usage, permissions of new items (`modes`), the access scan behind `nanocloud doctor` (`access`), OS-specific calls. |
 | `src/upload/` | Upload sessions, the chunk bitmap, writing bodies, putting finished files in place. |
 | `src/stream/` | Ranges, conditional requests, content types, rate limits. |
 | `src/update/` | GitHub releases, the update check, installing and rolling back. |

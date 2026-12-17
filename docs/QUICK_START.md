@@ -34,6 +34,11 @@ No `sudo` is needed. The script asks, and Enter accepts the default shown:
 5. The storage directory for your files (`<data>/storage`).
 6. The port. Port 80 is the default if this user can listen on it;
    otherwise the installer says so and suggests 8080, 9000 and so on.
+7. Only for the system service, when the storage folder already has files
+   (from an FTP server, NanoCloud v3, ...): whether NanoCloud runs as its
+   own user, shares the folder's group, or runs as the folder's owner.
+   Existing files are not changed. See
+   [STORAGE_PERMISSIONS.md](STORAGE_PERMISSIONS.md#linux-installer-options).
 
 It then downloads the release for your machine (64-bit ARM and x64 on
 Linux, Apple silicon Macs), checks it against the release's
@@ -50,7 +55,12 @@ curl -fsSL …/install.sh | sh -s -- --version 4.0.0              # a given rele
 curl -fsSL …/install.sh | sh -s -- --port 9000 --no-autostart
 curl -fsSL …/install.sh | sh -s -- --bin-dir ~/bin --data-dir ~/nc --storage-dir /mnt/disk/files
 curl -fsSL …/install.sh | sudo sh -s -- --autostart --yes       # system service
+curl -fsSL …/install.sh | sudo sh -s -- --autostart --storage-dir /srv/ftp --shared --service-group ftp
 ```
+
+`--shared`, `--service-user`, `--service-group` and `--fix-permissions`
+decide who owns the files; see
+[STORAGE_PERMISSIONS.md](STORAGE_PERMISSIONS.md#linux-installer-options).
 
 Without a terminal the defaults are used. `--force` installs even when
 NanoCloud is already there.

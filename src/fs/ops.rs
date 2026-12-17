@@ -78,10 +78,12 @@ pub fn list(storage: &Storage, dir: &Path, show_hidden: bool) -> Result<Vec<Entr
     Ok(entries)
 }
 
-/// Creates a folder. Fails if anything with that name exists.
+/// Creates a folder (with the configured mode). Fails if anything with
+/// that name exists.
 pub fn create_dir(storage: &Storage, path: &RelPath) -> Result<Entry, FsError> {
     let absolute = storage.entry(path)?;
     fs::create_dir(&absolute).map_err(|err| FsError::from_io(err, path))?;
+    storage.modes().apply_to_dir(&absolute);
     let metadata = fs::metadata(&absolute).map_err(|err| FsError::from_io(err, path))?;
     let name = path.name().unwrap_or_default().to_owned();
     Ok(entry(name, Kind::Dir, &metadata, Some(0)))
