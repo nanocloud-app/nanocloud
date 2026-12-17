@@ -60,6 +60,15 @@ UMask=0027
 #   ReadWritePaths=/mnt/usb/media
 # (for a directory under /home, also: ProtectHome=no)
 #
+# Storage shared with other programs through a group?
+# Run with the group, allow setgid folders, and set new_file_mode = "0664"
+# and new_dir_mode = "0775" in config.toml (docs/STORAGE_PERMISSIONS.md):
+#   [Service]
+#   SupplementaryGroups=media
+#   RestrictSUIDSGID=no
+# UMask= decides the permissions of new items while those two settings are
+# "system" (the default): 0027 gives files 0640 and folders 0750.
+#
 # A port below 1024 (e.g. 80):
 #   [Service]
 #   AmbientCapabilities=CAP_NET_BIND_SERVICE

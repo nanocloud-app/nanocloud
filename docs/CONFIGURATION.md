@@ -68,6 +68,8 @@ being ignored.
 | `backups_to_keep` | `3` | How many automatic database backups to keep (at least 1). |
 | `cookie_secure` | `"auto"` | When the login cookie gets the `Secure` flag: `"auto"` (when the browser connected over HTTPS), `"always"` or `"never"`. See [HTTPS.md](HTTPS.md). |
 | `trusted_proxies` | `["127.0.0.1", "::1"]` | Reverse proxies (addresses or CIDR ranges) whose `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` headers are believed. See [HTTPS.md](HTTPS.md). |
+| `new_file_mode` | `"system"` | Permissions of the files NanoCloud creates (uploads): `"system"` (the umask or the folder's default ACL decides, as for any program), or an octal mode in quotes such as `"0664"` (group-writable). Linux and macOS; ignored on Windows. See [STORAGE_PERMISSIONS.md](STORAGE_PERMISSIONS.md). |
+| `new_dir_mode` | `"system"` | Permissions of the folders NanoCloud creates: `"system"` or a mode such as `"0775"`. The setgid bit of a folder is kept. Linux and macOS; ignored on Windows. |
 
 An example:
 
@@ -98,6 +100,8 @@ storage_dir = "C:\\dropbox"
 | `serve --bind <ip>` | `NANOCLOUD_BIND` | `bind` |
 | `serve --port <n>`, `-p` | `NANOCLOUD_PORT` | `port` |
 | `serve --storage-dir <dir>` | `NANOCLOUD_STORAGE_DIR` | `storage_dir` |
+| `serve --new-file-mode <mode>` | `NANOCLOUD_NEW_FILE_MODE` | `new_file_mode` |
+| `serve --new-dir-mode <mode>` | `NANOCLOUD_NEW_DIR_MODE` | `new_dir_mode` |
 
 A relative `--storage-dir` is relative to the directory you run the command
 in, as you would expect on a command line. In `config.toml` it is relative
@@ -159,7 +163,10 @@ NanoCloud refuses to start that way.
 Files you add to the folder by other means (SMB, rsync, scp, a file
 manager) appear in NanoCloud right away; there is no index to rebuild.
 Copy them in as the NanoCloud user, or make sure that user can write
-them, so they can also be renamed and deleted through NanoCloud.
+them, so they can also be renamed and deleted through NanoCloud. To share
+the folder with other programs (an FTP server, a downloader, an older
+NanoCloud), see [STORAGE_PERMISSIONS.md](STORAGE_PERMISSIONS.md);
+`nanocloud doctor` lists the items NanoCloud cannot change.
 
 ### With the systemd service
 
@@ -189,8 +196,9 @@ sudo chown -R nanocloud:nanocloud /mnt/usb/media
 sudo systemctl restart nanocloud
 ```
 
-(Alternatively, add `nanocloud` to the folder's group and make the folder
-group-writable.) `systemctl edit` keeps the override in
+(Alternatively, when other programs use the folder too, share a group
+instead of changing the owner: see
+[STORAGE_PERMISSIONS.md](STORAGE_PERMISSIONS.md).) `systemctl edit` keeps the override in
 `/etc/systemd/system/nanocloud.service.d/`, so reinstalling or updating
 NanoCloud does not undo it.
 
@@ -226,6 +234,7 @@ instead: `-p 80:8080`.
 | `nanocloud migrate --status` | The schema version and its history. NanoCloud upgrades the schema by itself on start, after taking a backup. |
 | `nanocloud health` | Exit code 0 if the server on this machine answers (used by Docker's health check). |
 | `nanocloud update` | Updates the binary to the newest release. See `nanocloud update --help`. |
+| `nanocloud doctor` | Lists the items in the storage NanoCloud cannot change (owner, permissions), with advice; changes nothing. Run it as NanoCloud's user. See [CLI.md](CLI.md#doctor). |
 
 On a systemd install, give each command the data directory and run it
 with `sudo`:

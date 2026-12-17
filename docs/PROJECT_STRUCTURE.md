@@ -51,6 +51,7 @@ nanocloud/
 │   │   ├── migrate.rs            # migrate --status | --dry-run
 │   │   ├── backup.rs             # backup <file>
 │   │   ├── health.rs             # `nanocloud health`: GET /healthz on loopback (Docker HEALTHCHECK)
+│   │   ├── doctor.rs             # `nanocloud doctor`: process identity, storage owner/mode/ACL, items it cannot change
 │   │   └── update.rs             # `nanocloud update`: guided flow, --check/--yes/--version/--rollback, exit codes
 │   │
 │   ├── db/
@@ -88,6 +89,8 @@ nanocloud/
 │   │   ├── ops.rs                # list, mkdir, rename, move, delete (async, spawn_blocking where needed)
 │   │   ├── search.rs             # walkdir-based search with caps, hits via callback → NDJSON stream
 │   │   ├── disk.rs               # cached disk usage (total/free/used)
+│   │   ├── modes.rs              # new_file_mode / new_dir_mode: "system" or an exact mode, setgid kept
+│   │   ├── access.rs             # scan: items the process cannot list, write in or read (doctor, start-up)
 │   │   └── platform.rs           # rename_noreplace, preallocate, fsync_dir — per-OS with fallbacks
 │   │
 │   ├── upload/
@@ -181,9 +184,9 @@ nanocloud/
 │   ├── admin.rs                  # admin-only routes, last-admin guard, accounts, settings, sessions, audit
 │   ├── me.rs                     # preferences (incl. restart), password change, own sessions
 │   ├── update.rs                 # /info/update states and cache; `nanocloud update` end to end on a binary copy
-│   ├── cli.rs                    # admin/user/health commands run as a process against a live server
+│   ├── cli.rs                    # admin/user/health/doctor commands run as a process against a live server
 │   ├── fs.rs                     # list, hidden items, bad paths, symlinks, ops, audit, permission matrix, search
-│   ├── uploads.rs                # chunked and whole-file uploads, resume, limits
+│   ├── uploads.rs                # chunked and whole-file uploads, resume, limits, new item modes
 │   ├── streaming.rs              # ranges, 304/If-Range, types and disposition, access, rate limit
 │
 ├── packaging/

@@ -206,3 +206,43 @@ fn health_reports_whether_the_server_answers() {
         format!("ok (http://127.0.0.1:{port})")
     );
 }
+
+/// `nanocloud doctor` lists what NanoCloud cannot change, exits with 3
+/// while there is something, and with 0 once it is fixed. It changes
+/// nothing itself.
+#[cfg(unix)]
+#[test]
+fn doctor_reports_items_nanocloud_cannot_change() {
+    use std::os::unix::fs::PermissionsExt;
+
+    if rustix_is_root() {
+        return; // root passes every check
+    }
+    let data = tempfile::tempdir().unwrap();
+    std::fs::write(data.path().join("config.toml"), "new_dir_mode = \"0775\"\n").unwrap();
+    let locked = data.path().join("storage/Music/Locked");
+    std::fs::create_dir_all(&locked).unwrap();
+    std::fs::write(locked.join("song.mp3"), "la").unwrap();
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+    let output = nanocloud(data.path(), &["doctor"], None);
+    let text = stdout(&output);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(output.status.code(), Some(3), "{text}");
+    assert!(text.contains("Music/Locked/"), "{text}");
+    assert!(text.contains("read-only for NanoCloud"), "{text}");
+    assert!(text.contains("0775 (new_dir_mode)"), "{text}");
+
+    let output = nanocloud(data.path(), &["doctor"], None);
+    assert!(output.status.success(), "{}", stdout(&output));
+    assert!(stdout(&output).contains("Result: no problem found."));
+}
+
+#[cfg(unix)]
+fn rustix_is_root() -> bool {
+    // The test crate does not depend on rustix: ask `id`.
+    Command::new("id")
+        .arg("-u")
+        .output()
+        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "0")
+}

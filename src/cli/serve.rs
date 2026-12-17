@@ -12,6 +12,7 @@ use tokio::net::TcpListener;
 use crate::{
     bootstrap::{self, StartupReport},
     config::{Config, Overrides},
+    fs::modes::CreateMode,
     server, version,
 };
 
@@ -27,9 +28,42 @@ pub struct ServeArgs {
     #[arg(long, short, env = "NANOCLOUD_PORT")]
     pub port: Option<u16>,
 
+    #[command(flatten)]
+    pub storage: StorageArgs,
+}
+
+/// The storage settings, shared by `serve` and `doctor` (so the check sees
+/// what the server would use). Each one overrides `config.toml`.
+#[derive(Debug, Args)]
+pub struct StorageArgs {
     /// The shared storage directory [default: <data>/storage].
     #[arg(long, env = "NANOCLOUD_STORAGE_DIR")]
     pub storage_dir: Option<PathBuf>,
+
+    /// Permissions of new files, e.g. 0664, or "system" for the umask
+    /// [default: system]. Linux and macOS only.
+    #[arg(long, env = "NANOCLOUD_NEW_FILE_MODE", value_name = "MODE")]
+    pub new_file_mode: Option<CreateMode>,
+
+    /// Permissions of new folders, e.g. 0775, or "system" for the umask
+    /// [default: system]. Linux and macOS only.
+    #[arg(long, env = "NANOCLOUD_NEW_DIR_MODE", value_name = "MODE")]
+    pub new_dir_mode: Option<CreateMode>,
+}
+
+impl StorageArgs {
+    /// The overrides these arguments make.
+    pub fn overrides(&self) -> Overrides {
+        Overrides {
+            storage_dir: self
+                .storage_dir
+                .as_ref()
+                .map(|dir| std::path::absolute(dir).unwrap_or_else(|_| dir.clone())),
+            new_file_mode: self.new_file_mode,
+            new_dir_mode: self.new_dir_mode,
+            ..Overrides::default()
+        }
+    }
 }
 
 /// Prepares the data directory and database, then runs the server until
@@ -45,9 +79,7 @@ pub fn run(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
     let overrides = Overrides {
         bind: args.bind,
         port: args.port,
-        storage_dir: args
-            .storage_dir
-            .map(|dir| std::path::absolute(&dir).unwrap_or(dir)),
+        ..args.storage.overrides()
     };
     let (state, report) = bootstrap::bootstrap(data_dir, overrides)?;
     print_startup_report(&state.config, &report);
@@ -96,7 +128,32 @@ fn print_startup_report(config: &Config, report: &StartupReport) {
     } else {
         println!("Storage: {}", config.storage_dir.display());
     }
+    print_new_item_modes(config);
+    if report.storage_problems > 0 {
+        println!(
+            "Warning: NanoCloud cannot change {} item(s) at the top of the storage \
+             (owner or permissions).",
+            report.storage_problems
+        );
+        println!("  Run `nanocloud doctor` for the list and how to fix it.");
+    }
     println!();
+}
+
+/// Reports the configured permissions of new items, when there are any.
+fn print_new_item_modes(config: &Config) {
+    let modes = config.new_items;
+    if modes.is_system() {
+        return;
+    }
+    if cfg!(unix) {
+        println!("New files: {}, new folders: {}", modes.file, modes.dir);
+    } else {
+        println!(
+            "Note: new_file_mode and new_dir_mode are ignored on Windows; new items \
+             inherit the permissions of their folder."
+        );
+    }
 }
 
 /// Prints the URLs NanoCloud can be reached at.

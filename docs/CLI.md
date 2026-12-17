@@ -10,7 +10,7 @@ and `nanocloud --version` for the version.
 | Group | Commands |
 |-------|----------|
 | Run | [`serve`](#serve), [`health`](#health) |
-| Maintain | [`migrate`](#migrate), [`backup`](#backup), [`update`](#update) |
+| Maintain | [`migrate`](#migrate), [`backup`](#backup), [`update`](#update), [`doctor`](#doctor) |
 | Accounts | [`admin`](#admin), [`user`](#user) |
 
 ## Global option
@@ -40,14 +40,21 @@ database and a commented `config.toml`.
 | `--bind <IP>` | `NANOCLOUD_BIND` | `0.0.0.0` | Address to listen on. Use `127.0.0.1` for local connections only. |
 | `-p`, `--port <PORT>` | `NANOCLOUD_PORT` | `8080` | TCP port. |
 | `--storage-dir <DIR>` | `NANOCLOUD_STORAGE_DIR` | `<data>/storage` | The shared storage directory. |
+| `--new-file-mode <MODE>` | `NANOCLOUD_NEW_FILE_MODE` | `system` | Permissions of new files: an octal mode such as `0664`, or `system` (the umask or default ACL decides). Linux and macOS; ignored on Windows. |
+| `--new-dir-mode <MODE>` | `NANOCLOUD_NEW_DIR_MODE` | `system` | Permissions of new folders, such as `0775`, or `system`. Linux and macOS; ignored on Windows. |
 
 These override `config.toml` (see [CONFIGURATION.md](CONFIGURATION.md)).
+The two modes are explained, with examples, in
+[STORAGE_PERMISSIONS.md](STORAGE_PERMISSIONS.md). At start-up the server
+prints them, and warns when it cannot change some items at the top of the
+storage (run [`doctor`](#doctor) for the details).
 
 ```sh
 nanocloud serve                                    # defaults
 nanocloud serve --port 9000                        # another port
 nanocloud --data /srv/nc serve --bind 127.0.0.1    # behind a reverse proxy
 nanocloud serve --storage-dir /mnt/disk/files      # store files elsewhere
+nanocloud serve --new-file-mode 0664 --new-dir-mode 0775   # group-writable
 RUST_LOG=debug nanocloud serve                     # verbose logging
 ```
 
@@ -140,6 +147,69 @@ sudo nanocloud update --rollback
 The release source can be changed with `NANOCLOUD_RELEASES_URL` (see
 [CONFIGURATION.md](CONFIGURATION.md)).
 
+### doctor
+
+Check that NanoCloud can work with the files in the storage, and say why
+not when it cannot. It only reads; nothing is changed. It prints:
+
+- **Process**: the user, groups and umask it runs as.
+- **Storage**: the owner, group and mode of the storage folder, and notes
+  about setgid, sticky and default ACLs.
+- **New items**: the permissions new files and folders will get, from
+  `new_file_mode` and `new_dir_mode` (or the umask, for `system`).
+- **Existing items**: every file or folder NanoCloud cannot fully work with:
+  folders it cannot list or write in (so uploads, new folders, rename, move
+  and delete inside fail), sticky folders where it may only remove its own
+  items, files it cannot read, with the owner and mode of each and how to
+  fix it.
+
+The check is made for the user who runs it, so **run it as the user
+NanoCloud runs as**. Run as root, everything passes (the report says so).
+It reads the same `config.toml` and options as `serve`.
+
+| Option | Environment | Default | Description |
+|--------|-------------|---------|-------------|
+| `--storage-dir <DIR>` | `NANOCLOUD_STORAGE_DIR` | from `config.toml`, else `<data>/storage` | Storage to check. |
+| `--new-file-mode <MODE>` | `NANOCLOUD_NEW_FILE_MODE` | from `config.toml`, else `system` | Show the effect of this file mode. |
+| `--new-dir-mode <MODE>` | `NANOCLOUD_NEW_DIR_MODE` | from `config.toml`, else `system` | Show the effect of this folder mode. |
+| `--limit <N>` | | `200000` | Stop after checking this many items (the report says it stopped). |
+| `--show <N>` | | `20` | List at most this many problems; all are counted. |
+| `--top-level` | | | Check only the storage folder and the items directly in it (fast; the same check the server makes at start-up). |
+
+When there is no NanoCloud in the given `--data` directory, `doctor` checks
+the data directory of the installed systemd service, so `sudo -u nanocloud
+nanocloud doctor` works without `--data`.
+
+Exit codes (for scripts):
+
+| Code | Meaning |
+|------|---------|
+| `0` | No problem found |
+| `1` | The check failed (e.g. a bad `config.toml`) |
+| `3` | Problems found, or the storage folder does not exist |
+
+```sh
+sudo -u nanocloud nanocloud doctor               # as the systemd service's user
+sudo -u www-data -g ftpusers nanocloud doctor    # as a user and group of your choice
+nanocloud --data ~/.local/share/nanocloud doctor # a user installation
+nanocloud doctor --top-level                     # quick check
+nanocloud doctor --show 200 > report.txt         # list more problems
+docker exec nanocloud /nanocloud doctor          # inside the container
+```
+
+Example report (shortened):
+
+```
+Existing items
+  checked:  1284 items
+  result:   1 item(s) NanoCloud cannot fully work with:
+    Music/Old/  [ftpuser:ftpuser 0755]
+        folder is read-only for NanoCloud: uploads, new folders, rename, move and delete inside it fail
+```
+
+[STORAGE_PERMISSIONS.md](STORAGE_PERMISSIONS.md) explains each problem and
+how to fix it.
+
 ---
 
 ## Accounts
@@ -196,7 +266,8 @@ nanocloud user list
 | Variable | Used by | Purpose |
 |----------|---------|---------|
 | `NANOCLOUD_DATA` | all | Same as `--data` |
-| `NANOCLOUD_BIND`, `NANOCLOUD_PORT`, `NANOCLOUD_STORAGE_DIR` | `serve` (`NANOCLOUD_PORT` also `health`) | Same as the matching options |
+| `NANOCLOUD_BIND`, `NANOCLOUD_PORT`, `NANOCLOUD_STORAGE_DIR` | `serve` (`NANOCLOUD_PORT` also `health`, `NANOCLOUD_STORAGE_DIR` also `doctor`) | Same as the matching options |
+| `NANOCLOUD_NEW_FILE_MODE`, `NANOCLOUD_NEW_DIR_MODE` | `serve`, `doctor` | Same as `--new-file-mode`, `--new-dir-mode` |
 | `NANOCLOUD_RELEASES_URL` | `update` | Alternative release source |
 | `NANOCLOUD_INSTALL` | `update` | `docker` makes `update` print image-update instructions |
 | `RUST_LOG` | all | Log level, e.g. `debug` or `nanocloud=trace` |

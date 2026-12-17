@@ -61,6 +61,10 @@ pub fn init(data_dir: &Path) -> Result<(), DataDirError> {
 /// backups) and checks that the storage is writable.
 pub fn prepare(config: &Config) -> Result<Prepared, DataDirError> {
     let storage_created = ensure_dir(&config.storage_dir)?;
+    if storage_created {
+        // Only a folder NanoCloud made: an existing one is never changed.
+        config.new_items.apply_to_dir(&config.storage_dir);
+    }
     check_writable(&config.storage_dir)?;
     ensure_dir(&config.uploads_dir())?;
     ensure_dir(&config.backups_dir())?;

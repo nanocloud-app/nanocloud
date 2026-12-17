@@ -20,7 +20,10 @@ use std::{
 
 use serde::Deserialize;
 
-use crate::net::IpNet;
+use crate::{
+    fs::modes::{CreateMode, NewItemModes},
+    net::IpNet,
+};
 
 /// Name of the configuration file inside the data directory.
 pub const CONFIG_FILE_NAME: &str = "config.toml";
@@ -74,6 +77,9 @@ pub struct Config {
     /// Reverse proxies whose `X-Forwarded-For` / `X-Forwarded-Proto` headers
     /// are believed. Requests from anyone else are taken at face value.
     pub trusted_proxies: Vec<IpNet>,
+    /// Permissions of the files and folders NanoCloud creates in the
+    /// storage (Linux and macOS).
+    pub new_items: NewItemModes,
 }
 
 /// Values given on the command line or through environment variables.
@@ -86,6 +92,8 @@ pub struct Overrides {
     /// Resolved against the *working directory* (as users expect for a
     /// command-line path), unlike `storage_dir` in the config file.
     pub storage_dir: Option<PathBuf>,
+    pub new_file_mode: Option<CreateMode>,
+    pub new_dir_mode: Option<CreateMode>,
 }
 
 /// Errors while loading the configuration.
@@ -112,6 +120,8 @@ struct FileSettings {
     backups_to_keep: Option<usize>,
     cookie_secure: Option<CookieSecure>,
     trusted_proxies: Option<Vec<IpNet>>,
+    new_file_mode: Option<CreateMode>,
+    new_dir_mode: Option<CreateMode>,
 }
 
 impl Config {
@@ -149,6 +159,16 @@ impl Config {
             backups_to_keep: file.backups_to_keep.unwrap_or(DEFAULT_BACKUPS_TO_KEEP),
             cookie_secure: file.cookie_secure.unwrap_or(DEFAULT_COOKIE_SECURE),
             trusted_proxies: file.trusted_proxies.unwrap_or_else(default_trusted_proxies),
+            new_items: NewItemModes {
+                file: overrides
+                    .new_file_mode
+                    .or(file.new_file_mode)
+                    .unwrap_or_default(),
+                dir: overrides
+                    .new_dir_mode
+                    .or(file.new_dir_mode)
+                    .unwrap_or_default(),
+            },
         };
         config.validate()?;
         Ok(config)
@@ -160,6 +180,23 @@ impl Config {
             return Err(ConfigError::Invalid(
                 "backups_to_keep must be at least 1".into(),
             ));
+        }
+
+        // NanoCloud must be able to read and change what it creates: a
+        // mode without these bits would lock it out of its own uploads.
+        if let CreateMode::Exact(mode) = self.new_items.file
+            && mode & 0o600 != 0o600
+        {
+            return Err(ConfigError::Invalid(format!(
+                "new_file_mode {mode:04o} must let the owner read and write (at least 0600)"
+            )));
+        }
+        if let CreateMode::Exact(mode) = self.new_items.dir
+            && mode & 0o700 != 0o700
+        {
+            return Err(ConfigError::Invalid(format!(
+                "new_dir_mode {mode:04o} must give the owner full access (at least 0700)"
+            )));
         }
 
         // If the data dir were inside the storage dir, the database and its
@@ -276,8 +313,8 @@ mod tests {
 
         let overrides = Overrides {
             port: Some(7000),
-            bind: None,
             storage_dir: Some("/mnt/disk".into()),
+            ..Overrides::default()
         };
         let from_flags = load_str(text, overrides).unwrap();
         assert_eq!(from_flags.port, 7000);
@@ -319,6 +356,37 @@ mod tests {
     }
 
     #[test]
+    fn new_item_modes() {
+        let defaults = load_str("", Overrides::default()).unwrap();
+        assert!(defaults.new_items.is_system());
+
+        let text = "new_file_mode = \"0664\"\nnew_dir_mode = \"2775\"\n";
+        assert!(load_str(text, Overrides::default()).is_err(), "no setgid");
+
+        let text = "new_file_mode = \"0664\"\nnew_dir_mode = \"775\"\n";
+        let config = load_str(text, Overrides::default()).unwrap();
+        assert_eq!(config.new_items.file, CreateMode::Exact(0o664));
+        assert_eq!(config.new_items.dir, CreateMode::Exact(0o775));
+
+        // A flag (or environment variable) wins, "system" included.
+        let overrides = Overrides {
+            new_dir_mode: Some(CreateMode::System),
+            ..Overrides::default()
+        };
+        let config = load_str(text, overrides).unwrap();
+        assert_eq!(config.new_items.file, CreateMode::Exact(0o664));
+        assert_eq!(config.new_items.dir, CreateMode::System);
+
+        // Unquoted numbers are decimal in TOML: refused with a hint.
+        let err = load_str("new_file_mode = 664\n", Overrides::default()).unwrap_err();
+        assert!(err.to_string().contains("in quotes"), "{err}");
+        // NanoCloud must keep access to what it creates.
+        assert!(load_str("new_file_mode = \"0444\"\n", Overrides::default()).is_err());
+        assert!(load_str("new_dir_mode = \"0577\"\n", Overrides::default()).is_err());
+        assert!(load_str("new_dir_mode = \"0700\"\n", Overrides::default()).is_ok());
+    }
+
+    #[test]
     fn zero_backups_is_rejected() {
         let err = load_str("backups_to_keep = 0\n", Overrides::default()).unwrap_err();
         assert!(matches!(err, ConfigError::Invalid(_)), "{err}");
@@ -343,7 +411,8 @@ mod tests {
         assert_eq!(from_template.backups_to_keep, defaults.backups_to_keep);
         assert_eq!(from_template.cookie_secure, defaults.cookie_secure);
         assert_eq!(from_template.trusted_proxies, defaults.trusted_proxies);
+        assert_eq!(from_template.new_items, defaults.new_items);
         // Every key in FileSettings appears in the template.
-        assert_eq!(uncommented.lines().count(), 6, "{uncommented}");
+        assert_eq!(uncommented.lines().count(), 8, "{uncommented}");
     }
 }

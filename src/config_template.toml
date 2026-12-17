@@ -38,3 +38,13 @@
 # Add your proxy here if it runs on another machine or container,
 # e.g. ["127.0.0.1", "::1", "172.16.0.0/12"].
 # trusted_proxies = ["127.0.0.1", "::1"]
+
+# Permissions of the files and folders NanoCloud creates in the storage
+# (Linux and macOS; ignored on Windows, where new items inherit the
+# permissions of their folder). "system" leaves them to the operating
+# system: the umask of the process, or the folder's default ACL.
+# To share the storage with other programs in the same group (an FTP
+# server, a download client, Samba), use "0664" and "0775".
+# Existing files are never changed. See docs/STORAGE_PERMISSIONS.md.
+# new_file_mode = "system"
+# new_dir_mode = "system"

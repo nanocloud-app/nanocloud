@@ -8,12 +8,16 @@
 //! * [`ops`]: list, create, rename, move, delete;
 //! * [`search`]: recursive name search;
 //! * [`disk`]: the storage meter;
+//! * [`modes`]: the permissions of new files and folders;
+//! * [`access`]: whether NanoCloud can work with the existing items;
 //! * [`platform`]: OS-specific primitives (no-overwrite rename, space
 //!   reservation, folder fsync).
 //!
 //! Everything here is blocking; the API runs it on Tokio's blocking pool.
 
+pub mod access;
 pub mod disk;
+pub mod modes;
 pub mod ops;
 pub mod platform;
 pub mod resolver;

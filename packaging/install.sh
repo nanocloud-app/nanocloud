@@ -28,6 +28,30 @@
 #   -y, --yes          no questions: use the defaults and the options above
 #   --force            install even if NanoCloud is already installed
 #
+# Who owns the files (see docs/STORAGE_PERMISSIONS.md):
+#   --shared           new files and folders are writable by the group
+#                      (new_file_mode "0664", new_dir_mode "0775"), for a
+#                      storage shared with an FTP server, a downloader, ...
+#   --service-user U   system service only: run as this existing user
+#                      instead of the dedicated `nanocloud` user
+#   --service-group G  system service only: run with this group (default:
+#                      the user's own group; with --shared on an existing
+#                      storage, the storage folder's group)
+#   --fix-permissions  system service only: make the existing items in the
+#                      storage belong to the service's group and be writable
+#                      by it (chgrp -R, chmod -R g+rwX, setgid on folders).
+#                      Without it, existing files are never changed.
+#
+# An existing, non-empty storage folder is never chown'ed. In system mode
+# the installer shows who owns it and asks how NanoCloud should run.
+#
+# If the installation fails (or is interrupted) after the first change, the
+# installer undoes what this run did: the new binary (an earlier one is put
+# back), the directories it created, config.toml (an earlier one is put
+# back), the service and the service user. Existing data and storage are
+# never deleted. Not undone: ownership changes inside a data directory of an
+# earlier installation, and --fix-permissions on existing storage items.
+#
 # Questions are read from the terminal, so `curl ... | sh` works. Without a
 # terminal the defaults are used, as with --yes.
 #
@@ -35,8 +59,8 @@
 # for `nanocloud update` (forks, mirrors, testing).
 #
 # The script is organised in groups of functions (ui_*, detect_*, release_*,
-# config_*, service_*, manifest_*), each doing one job, so the same steps can
-# be written for other platforms.
+# config_*, service_*, manifest_*, rb_*), each doing one job, so the same
+# steps can be written for other platforms.
 
 set -eu
 
@@ -60,6 +84,29 @@ SERVICE_FILE=""
 INTERACTIVE=no
 ORIG_ARGS="$*"
 
+# Who the system service runs as, and how new items are created.
+SERVICE_USER=""          # default: $SERVICE (the dedicated user)
+SERVICE_GROUP=""         # default: the user's own group
+SERVICE_USER_CREATED=no  # yes if this installer created the user
+PREV_USER_CREATED=""     # from an earlier installation's record
+SHARED=""                # yes | no | "" (ask when the storage has files)
+FIX_PERMISSIONS=no
+STORAGE_EXISTED=no       # the storage folder existed with items in it
+
+# What this run changed, for rb_rollback (see the rollback section).
+RB_ACTIVE=no             # yes between the first change and the manifest
+RB_DIRS=""               # directories this run created (top-most of each), newest first
+RB_PERMS=""              # "dir|uid:gid|mode" of directories that already existed
+RB_BIN=no                # the binary was (about to be) replaced
+RB_BIN_PREV=no           # ... and an earlier one was saved in $WORK
+RB_USER_NOW=no           # this run created the service user
+RB_GROUP_ADDED=no        # this run added the service user to $SERVICE_GROUP
+RB_CONFIG=no             # config.toml was (about to be) written
+RB_CONFIG_BACKUP=""      # ... and the earlier one was moved here
+RB_SERVICE=no            # the service file was (about to be) written
+RB_SERVICE_PREV=no       # ... and an earlier one was saved in $WORK
+RB_SERVICE_WAS_ACTIVE=no # the service was running before
+
 # ------------------------------------------------------------ ui
 
 say() { printf '%s\n' "$*"; }
@@ -70,7 +117,8 @@ usage() {
     cat <<'EOF'
 Usage: install.sh [--version X.Y.Z] [--bin-dir DIR] [--data-dir DIR]
                   [--storage-dir DIR] [--port N] [--autostart | --no-autostart]
-                  [--yes] [--force]
+                  [--yes] [--force] [--shared] [--service-user USER]
+                  [--service-group GROUP] [--fix-permissions]
 EOF
     exit "${1:-0}"
 }
@@ -232,6 +280,14 @@ detect_existing() {
           say "  port:     ${PORT:-?}"
           say "  service:  ${SERVICE_KIND:-none}"
           say "  mode:     ${MODE:-?}" )
+        # USER:yes if an earlier installation created the service user.
+        # Records from before SERVICE_USER_CREATED: the dedicated user was
+        # always created by the installer.
+        # shellcheck disable=SC1090
+        PREV_USER_CREATED=$( . "$manifest"
+            if [ "${MODE:-}" = system ] && [ "${SERVICE_KIND:-}" = systemd_system ]; then
+                echo "${SERVICE_USER:-${SERVICE_NAME:-nanocloud}}:${SERVICE_USER_CREATED:-yes}"
+            fi )
     fi
     say ""
     if [ "$FORCE" = yes ]; then
@@ -422,6 +478,119 @@ choose_service_kind() {
     fi
 }
 
+# Owner, group and mode of a path (GNU and BusyBox stat, then BSD stat).
+path_owner() { stat -c %U "$1" 2>/dev/null || stat -f %Su "$1"; }
+path_group() { stat -c %G "$1" 2>/dev/null || stat -f %Sg "$1"; }
+path_mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+path_ids() { stat -c %u:%g "$1" 2>/dev/null || stat -f %u:%g "$1"; }
+
+group_exists() {
+    if command -v getent >/dev/null 2>&1; then
+        getent group "$1" >/dev/null 2>&1
+    else
+        grep -q "^$1:" /etc/group
+    fi
+}
+
+# User and group names end up in the unit file.
+check_name() {
+    case "$1" in
+        ''|-*|*[!A-Za-z0-9._-]*) fail "'$1' is not a user or group name this installer accepts" ;;
+    esac
+}
+
+# Step: who the system service runs as and how new items are created. It
+# asks only for a system service, when the storage already has items and no
+# option decided it. Existing items are never changed here.
+ask_ownership() {
+    if [ -d "$STORAGE_DIR" ] && [ -n "$(ls -A "$STORAGE_DIR" 2>/dev/null)" ]; then
+        STORAGE_EXISTED=yes
+    fi
+    if [ "$SERVICE_KIND" != systemd_system ]; then
+        [ -z "$SERVICE_USER$SERVICE_GROUP" ] \
+            || fail "--service-user and --service-group are for the system-wide service (sudo, with autostart)"
+        [ "$FIX_PERMISSIONS" = no ] \
+            || fail "--fix-permissions is for the system-wide service (sudo, with autostart); docs/STORAGE_PERMISSIONS.md shows the commands to run yourself"
+        [ -n "$SHARED" ] || SHARED=no
+        return 0
+    fi
+
+    if [ "$STORAGE_EXISTED" = yes ] && [ "$INTERACTIVE" = yes ] \
+        && [ -z "$SERVICE_USER$SERVICE_GROUP$SHARED" ]; then
+        owner=$(path_owner "$STORAGE_DIR")
+        group=$(path_group "$STORAGE_DIR")
+        say ""
+        say "The storage folder already has items in it:"
+        say "  $STORAGE_DIR  (owner $owner, group $group, mode $(path_mode "$STORAGE_DIR"))"
+        say "How should NanoCloud run? Existing items are not changed."
+        say "  1) as its own user '$SERVICE'; other programs keep their files"
+        say "     (NanoCloud may not be able to rename or delete their items)"
+        can_share=no
+        case "$group" in root|wheel|UNKNOWN) ;; *) can_share=yes ;; esac
+        if [ "$can_share" = yes ]; then
+            say "  2) as '$SERVICE' with the group '$group': new items are writable by"
+            say "     the group, for sharing with an FTP server, a downloader, ..."
+        fi
+        if [ "$owner" != root ] && [ "$owner" != UNKNOWN ]; then
+            say "  3) as the owner of the folder, '$owner'"
+        fi
+        while :; do
+            ask "Choose" 1
+            case "$REPLY" in
+                1) SHARED=no; break ;;
+                2) if [ "$can_share" = yes ]; then
+                       SHARED=yes; SERVICE_GROUP=$group; break
+                   fi ;;
+                3) if [ "$owner" != root ] && [ "$owner" != UNKNOWN ]; then
+                       SHARED=no; SERVICE_USER=$owner; break
+                   fi ;;
+            esac
+            warn "Please choose one of the numbers above."
+        done
+    fi
+
+    [ -n "$SHARED" ] || SHARED=no
+    [ -n "$SERVICE_USER" ] || SERVICE_USER=$SERVICE
+    check_name "$SERVICE_USER"
+    if [ "$SERVICE_USER" != "$SERVICE" ]; then
+        id "$SERVICE_USER" >/dev/null 2>&1 \
+            || fail "the user '$SERVICE_USER' does not exist; create it first, or leave out --service-user"
+    fi
+    if id "$SERVICE_USER" >/dev/null 2>&1 && [ "$(id -u "$SERVICE_USER")" = 0 ]; then
+        fail "NanoCloud does not run as root; choose another user"
+    fi
+    if [ -z "$SERVICE_GROUP" ]; then
+        if [ "$SHARED" = yes ] && [ "$STORAGE_EXISTED" = yes ]; then
+            SERVICE_GROUP=$(path_group "$STORAGE_DIR")
+        elif id "$SERVICE_USER" >/dev/null 2>&1; then
+            SERVICE_GROUP=$(id -gn "$SERVICE_USER")
+        else
+            SERVICE_GROUP=$SERVICE   # created with the user
+        fi
+    fi
+    check_name "$SERVICE_GROUP"
+    [ "$SERVICE_GROUP" != root ] && [ "$SERVICE_GROUP" != wheel ] \
+        || fail "NanoCloud does not run with the '$SERVICE_GROUP' group; choose another with --service-group"
+    if [ "$SERVICE_GROUP" != "$SERVICE" ] || [ "$SERVICE_USER" != "$SERVICE" ]; then
+        group_exists "$SERVICE_GROUP" \
+            || fail "the group '$SERVICE_GROUP' does not exist; create it first (groupadd $SERVICE_GROUP)"
+    fi
+    if [ "$FIX_PERMISSIONS" = yes ]; then fix_permissions_check; fi
+}
+
+# The storage folders --fix-permissions refuses to touch.
+fix_permissions_check() {
+    case "$STORAGE_DIR" in
+        /home/*/*) ;;
+        /|/bin|/boot|/dev|/etc|/home|/home/*|/lib|/lib32|/lib64|/media|/mnt|/opt|/proc|/root|/root/*|/run|/sbin|/srv|/sys|/tmp|/usr|/usr/*|/var|/var/lib|/var/tmp)
+            fail "--fix-permissions does not change $STORAGE_DIR; give NanoCloud a storage folder of its own" ;;
+    esac
+    case "$DATA_DIR/" in
+        "$STORAGE_DIR"/*)
+            fail "--fix-permissions: the data directory is inside the storage, and the database must stay private" ;;
+    esac
+}
+
 summary() {
     say ""
     say "NanoCloud will be installed like this:"
@@ -430,15 +599,159 @@ summary() {
     say "  storage:   $STORAGE_DIR"
     say "  port:      $PORT"
     case "$SERVICE_KIND" in
-        systemd_system) say "  autostart: systemd service (system-wide, user '$SERVICE')" ;;
+        systemd_system) say "  autostart: systemd service (system-wide)"
+                        say "  runs as:   user '$SERVICE_USER', group '$SERVICE_GROUP'" ;;
         systemd_user)   say "  autostart: systemd user service" ;;
         launchd)        say "  autostart: LaunchAgent (when you log in)" ;;
         none)           say "  autostart: no" ;;
     esac
+    if [ "$SHARED" = yes ]; then
+        say "  new items: writable by the group (files 0664, folders 0775)"
+    else
+        say "  new items: the system default (umask)"
+    fi
+    if [ "$STORAGE_EXISTED" = yes ]; then
+        if [ "$FIX_PERMISSIONS" = yes ]; then
+            say "  existing:  made group '$SERVICE_GROUP' and group-writable (--fix-permissions)"
+        else
+            say "  existing:  kept as they are (owner and permissions unchanged)"
+        fi
+    fi
     say ""
     if [ "$INTERACTIVE" = yes ]; then
         ask_yn "Continue?" y || { say "Nothing was changed."; exit 0; }
     fi
+}
+
+# ------------------------------------------------------------ rollback
+
+# The installer records what it changes (RB_* above) and, if it stops with
+# an error or is interrupted before the manifest is written, rb_rollback
+# undoes it in reverse order. Every step is best effort: one that fails is
+# skipped so the others still run.
+
+# rb_mkdir DIR: mkdir -p that remembers what to remove again. A new
+# directory is recorded by its top-most missing ancestor; for one that
+# exists, its owner and mode are recorded, as the installer may change them.
+rb_mkdir() {
+    rb_p=$1
+    if [ -d "$rb_p" ]; then
+        RB_PERMS="$RB_PERMS
+$rb_p|$(path_ids "$rb_p")|$(path_mode "$rb_p")"
+        return 0
+    fi
+    # Something else (a file, a dangling link) is in the way: never ours.
+    if [ -e "$rb_p" ] || [ -L "$rb_p" ]; then return 1; fi
+    rb_top=$rb_p
+    rb_parent=$(dirname "$rb_top")
+    while [ ! -e "$rb_parent" ] && [ ! -L "$rb_parent" ] && [ "$rb_parent" != "$rb_top" ]; do
+        rb_top=$rb_parent
+        rb_parent=$(dirname "$rb_top")
+    done
+    # Recorded first, so a half-made path is cleaned up as well.
+    RB_DIRS="$rb_top
+$RB_DIRS"
+    mkdir -p "$rb_p"
+}
+
+rb_rollback_service() {
+    [ "$RB_SERVICE" = yes ] || return 0
+    case "$SERVICE_KIND" in
+        systemd_system|systemd_user)
+            if [ "$SERVICE_KIND" = systemd_user ]; then sc="systemctl --user"; else sc="systemctl"; fi
+            if [ "$RB_SERVICE_PREV" = yes ]; then
+                cp -p "$WORK/service.prev" "$SERVICE_FILE" || true
+                $sc daemon-reload || true
+                if [ "$RB_SERVICE_WAS_ACTIVE" = yes ]; then $sc restart "$SERVICE" || true
+                else $sc stop "$SERVICE" || true; fi
+            else
+                $sc disable --now "$SERVICE" >/dev/null 2>&1 || true
+                rm -f "$SERVICE_FILE"
+                $sc daemon-reload || true
+            fi ;;
+        launchd)
+            uid=$(id -u)
+            launchctl bootout "gui/$uid/$LAUNCHD_LABEL" >/dev/null 2>&1 \
+                || launchctl unload "$SERVICE_FILE" >/dev/null 2>&1 || true
+            if [ "$RB_SERVICE_PREV" = yes ]; then
+                cp -p "$WORK/service.prev" "$SERVICE_FILE" || true
+                if [ "$RB_SERVICE_WAS_ACTIVE" = yes ]; then
+                    launchctl bootstrap "gui/$uid" "$SERVICE_FILE" >/dev/null 2>&1 \
+                        || launchctl load -w "$SERVICE_FILE" >/dev/null 2>&1 || true
+                fi
+            else
+                rm -f "$SERVICE_FILE"
+            fi ;;
+    esac
+}
+
+rb_rollback_user() {
+    if [ "$RB_USER_NOW" = yes ]; then
+        if command -v userdel >/dev/null 2>&1; then
+            userdel "$SERVICE" >/dev/null 2>&1 || true
+            if group_exists "$SERVICE"; then groupdel "$SERVICE" >/dev/null 2>&1 || true; fi
+        else
+            deluser "$SERVICE" >/dev/null 2>&1 || true
+            if group_exists "$SERVICE"; then delgroup "$SERVICE" >/dev/null 2>&1 || true; fi
+        fi
+    elif [ "$RB_GROUP_ADDED" = yes ]; then
+        if command -v gpasswd >/dev/null 2>&1; then
+            gpasswd -d "$SERVICE" "$SERVICE_GROUP" >/dev/null 2>&1 || true
+        else
+            deluser "$SERVICE" "$SERVICE_GROUP" >/dev/null 2>&1 || true
+        fi
+    fi
+}
+
+rb_rollback() {
+    set +e
+    warn ""
+    warn "The installation did not finish; undoing its changes ..."
+
+    rb_rollback_service
+
+    if [ "$RB_BIN" = yes ]; then
+        rm -f "$BIN_DIR/.nanocloud.new"
+        if [ "$RB_BIN_PREV" = yes ]; then
+            cp -p "$WORK/nanocloud.prev" "$BIN_DIR/.nanocloud.prev" \
+                && mv -f "$BIN_DIR/.nanocloud.prev" "$BIN_DIR/nanocloud"
+        else
+            rm -f "$BIN_DIR/nanocloud"
+        fi
+    fi
+
+    if [ "$RB_CONFIG" = yes ]; then
+        rm -f "$DATA_DIR/config.toml"
+        if [ -n "$RB_CONFIG_BACKUP" ] && [ -f "$RB_CONFIG_BACKUP" ]; then
+            mv -f "$RB_CONFIG_BACKUP" "$DATA_DIR/config.toml"
+        fi
+    fi
+
+    # Directories this run made (newest first, so a nested one goes first).
+    printf '%s\n' "$RB_DIRS" | while IFS= read -r d; do
+        case "$d" in /?*) rm -rf "$d" ;; esac
+    done
+    # Owner and mode of directories that were already there.
+    printf '%s\n' "$RB_PERMS" | while IFS='|' read -r d ids mode; do
+        [ -n "$d" ] && [ -d "$d" ] || continue
+        chown "$ids" "$d" 2>/dev/null
+        chmod "$mode" "$d" 2>/dev/null
+    done
+
+    rb_rollback_user
+    warn "Done: the changes of this run were undone."
+}
+
+# rb_exit: the EXIT trap. Rolls back when the script ends with an error
+# before the manifest was written, then removes the temporary files.
+rb_exit() {
+    rb_status=$?
+    trap - EXIT INT TERM
+    if [ "$RB_ACTIVE" = yes ] && [ "$rb_status" -ne 0 ]; then
+        rb_rollback
+    fi
+    if [ -n "${WORK:-}" ]; then rm -rf "$WORK"; fi
+    exit "$rb_status"
 }
 
 # ------------------------------------------------------------ release
@@ -492,8 +805,13 @@ release_asset_url() {
 # renamed, so a running server keeps its old file and the path is never
 # half-written.
 release_install_binary() {
-    mkdir -p "$BIN_DIR" 2>/dev/null || fail "cannot create $BIN_DIR (choose another folder, or run with sudo)"
+    rb_mkdir "$BIN_DIR" 2>/dev/null || fail "cannot create $BIN_DIR (choose another folder, or run with sudo)"
     [ -w "$BIN_DIR" ] || fail "$BIN_DIR is not writable (choose another folder, or run with sudo)"
+    # An earlier binary is saved, to be put back if the installation fails.
+    if [ -f "$BIN_DIR/nanocloud" ]; then
+        cp -p "$BIN_DIR/nanocloud" "$WORK/nanocloud.prev" && RB_BIN_PREV=yes
+    fi
+    RB_BIN=yes
     cp "$NEW_BINARY" "$BIN_DIR/.nanocloud.new"
     chmod 755 "$BIN_DIR/.nanocloud.new"
     mv -f "$BIN_DIR/.nanocloud.new" "$BIN_DIR/nanocloud"
@@ -502,23 +820,63 @@ release_install_binary() {
 
 # ------------------------------------------------------------ config
 
-# config_prepare_dirs: the data and storage directories, owned by the
-# service user in system mode.
+# config_prepare_dirs: the data and storage directories. For the system
+# service the data directory belongs to the service user; the storage
+# folder only when it is new or empty, so files shared with other programs
+# keep their owners.
 config_prepare_dirs() {
-    mkdir -p "$DATA_DIR" "$STORAGE_DIR" || fail "cannot create $DATA_DIR or $STORAGE_DIR"
-    chmod 750 "$DATA_DIR"
-    if [ "$MODE" = system ] && [ "$SERVICE_KIND" = systemd_system ]; then
-        chown "$SERVICE:$SERVICE" "$DATA_DIR" "$STORAGE_DIR"
+    rb_mkdir "$DATA_DIR" || fail "cannot create $DATA_DIR"
+    rb_mkdir "$STORAGE_DIR" || fail "cannot create $STORAGE_DIR"
+    # A shared group must not read the database.
+    if [ "$SHARED" = yes ] || { [ -n "$SERVICE_GROUP" ] && [ "$SERVICE_GROUP" != "$SERVICE" ]; }; then
+        chmod 700 "$DATA_DIR"
+    else
+        chmod 750 "$DATA_DIR"
     fi
+    [ "$SERVICE_KIND" = systemd_system ] || return 0
+
+    if [ -f "$DATA_DIR/nanocloud.db" ]; then
+        # An earlier installation, maybe for another user: all of NanoCloud's
+        # own data changes hands, the storage inside it does not.
+        find "$DATA_DIR" -xdev -path "$STORAGE_DIR" -prune -o ! -type l \
+            -exec chown "$SERVICE_USER:$SERVICE_GROUP" {} +
+    else
+        chown "$SERVICE_USER:$SERVICE_GROUP" "$DATA_DIR"
+    fi
+
+    if [ "$STORAGE_EXISTED" = no ]; then
+        chown "$SERVICE_USER:$SERVICE_GROUP" "$STORAGE_DIR"
+        # setgid: new items inside get the folder's group, whoever makes them.
+        if [ "$SHARED" = yes ]; then chmod 2775 "$STORAGE_DIR"; fi
+    elif [ "$FIX_PERMISSIONS" = yes ]; then
+        config_fix_permissions
+    else
+        say "Kept the owner and permissions of the items in $STORAGE_DIR"
+    fi
+}
+
+# config_fix_permissions (--fix-permissions): every item in the storage
+# belongs to the service's group and is writable by it; folders get setgid
+# so new items keep the group. Owners do not change. Symbolic links are not
+# followed and other filesystems mounted inside are left alone.
+config_fix_permissions() {
+    fix_permissions_check
+    say "Giving the items in $STORAGE_DIR to the group '$SERVICE_GROUP' ..."
+    find "$STORAGE_DIR/" -xdev ! -type l -exec chgrp "$SERVICE_GROUP" {} +
+    find "$STORAGE_DIR/" -xdev -type d -exec chmod g+rwxs {} +
+    find "$STORAGE_DIR/" -xdev -type f -exec chmod g+rw {} +
+    say "Done: the group '$SERVICE_GROUP' can change every item; owners are unchanged."
 }
 
 # config_write: config.toml with the answers. The server fills in the other
 # settings with their defaults. An existing file is kept as a backup.
 config_write() {
     file="$DATA_DIR/config.toml"
+    RB_CONFIG=yes
     if [ -f "$file" ]; then
         backup="$file.bak-$(date +%Y%m%d%H%M%S)"
         mv "$file" "$backup"
+        RB_CONFIG_BACKUP=$backup
         say "Kept the old config.toml as $backup"
     fi
     {
@@ -530,26 +888,55 @@ config_write() {
         if [ "$STORAGE_DIR" != "$DATA_DIR/storage" ]; then
             echo "storage_dir = '$STORAGE_DIR'"
         fi
+        if [ "$SHARED" = yes ]; then
+            echo
+            echo "# New files and folders are writable by the group, for sharing the"
+            echo "# storage with other programs; see docs/STORAGE_PERMISSIONS.md."
+            echo 'new_file_mode = "0664"'
+            echo 'new_dir_mode = "0775"'
+        fi
     } > "$file"
-    chmod 640 "$file"
+    if [ "$SHARED" = yes ]; then chmod 600 "$file"; else chmod 640 "$file"; fi
     if [ "$SERVICE_KIND" = systemd_system ]; then
-        chown "$SERVICE:$SERVICE" "$file"
+        chown "$SERVICE_USER:$SERVICE_GROUP" "$file"
     fi
 }
 
 # ------------------------------------------------------------ service
 
+# service_create_system_user: the dedicated user, unless the service runs
+# as another (existing) user. It runs before the directories are prepared,
+# which are given to this user.
 service_create_system_user() {
-    if id "$SERVICE" >/dev/null 2>&1; then return 0; fi
-    nologin=$(command -v nologin || echo /bin/false)
-    if command -v useradd >/dev/null 2>&1; then
-        useradd --system --user-group --home-dir "$DATA_DIR" --no-create-home \
-            --shell "$nologin" "$SERVICE"
+    [ "$SERVICE_KIND" = systemd_system ] || return 0
+    [ "$SERVICE_USER" = "$SERVICE" ] || return 0
+    if id "$SERVICE" >/dev/null 2>&1; then
+        [ "$PREV_USER_CREATED" != "$SERVICE:yes" ] || SERVICE_USER_CREATED=yes
     else
-        # BusyBox-style systems.
-        addgroup -S "$SERVICE" && adduser -S -D -H -h "$DATA_DIR" -s "$nologin" -G "$SERVICE" "$SERVICE"
+        nologin=$(command -v nologin || echo /bin/false)
+        if command -v useradd >/dev/null 2>&1; then
+            useradd --system --user-group --home-dir "$DATA_DIR" --no-create-home \
+                --shell "$nologin" "$SERVICE"
+        else
+            # BusyBox-style systems.
+            addgroup -S "$SERVICE" && adduser -S -D -H -h "$DATA_DIR" -s "$nologin" -G "$SERVICE" "$SERVICE"
+        fi
+        RB_USER_NOW=yes
+        SERVICE_USER_CREATED=yes
+        say "Created system user '$SERVICE'"
     fi
-    say "Created system user '$SERVICE'"
+    # With a shared group the user is also a member of it, so that
+    # `sudo -u nanocloud nanocloud doctor` sees what the service sees.
+    if [ "$SERVICE_GROUP" != "$SERVICE" ] \
+        && ! id -Gn "$SERVICE" | tr ' ' '\n' | grep -qxF "$SERVICE_GROUP"; then
+        if command -v usermod >/dev/null 2>&1; then
+            usermod -a -G "$SERVICE_GROUP" "$SERVICE"
+        else
+            addgroup "$SERVICE" "$SERVICE_GROUP"
+        fi
+        RB_GROUP_ADDED=yes
+        say "Added '$SERVICE' to the group '$SERVICE_GROUP'"
+    fi
 }
 
 service_systemd_system_write() {
@@ -557,6 +944,13 @@ service_systemd_system_write() {
         /home/*|/root/*|*" /home/"*|*" /root/"*) home_protection=read-only ;;
         *) home_protection=yes ;;
     esac
+    # A shared storage uses setgid folders; RestrictSUIDSGID=yes would stop
+    # NanoCloud from keeping that bit when it sets new_dir_mode.
+    if [ "$SHARED" = yes ]; then
+        suid_line="# RestrictSUIDSGID is off: the shared storage uses setgid folders."
+    else
+        suid_line="RestrictSUIDSGID=yes"
+    fi
     {
         cat <<EOF
 # systemd unit for NanoCloud, written by install.sh. Settings go in
@@ -570,8 +964,8 @@ After=network-online.target
 
 [Service]
 Type=simple
-User=$SERVICE
-Group=$SERVICE
+User=$SERVICE_USER
+Group=$SERVICE_GROUP
 Environment=NANOCLOUD_DATA=$DATA_DIR
 ExecStart=$BIN_DIR/nanocloud serve
 Restart=on-failure
@@ -591,12 +985,14 @@ ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 ProtectHostname=yes
-RestrictSUIDSGID=yes
+$suid_line
 RestrictRealtime=yes
 RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+# New items get 0640/0750 unless config.toml sets new_file_mode and
+# new_dir_mode (see docs/STORAGE_PERMISSIONS.md).
 UMask=0027
 EOF
         if [ "$PORT" -lt 1024 ]; then
@@ -663,10 +1059,15 @@ EOF
 
 # service_install: writes the service file and starts the service now.
 service_install() {
+    [ "$SERVICE_KIND" != none ] || return 0
+    # An earlier service file and state are kept, to be put back on failure.
+    if [ -f "$SERVICE_FILE" ]; then
+        cp -p "$SERVICE_FILE" "$WORK/service.prev" && RB_SERVICE_PREV=yes
+    fi
+    if service_is_active; then RB_SERVICE_WAS_ACTIVE=yes; fi
+    RB_SERVICE=yes
     case "$SERVICE_KIND" in
-        none) return 0 ;;
         systemd_system)
-            service_create_system_user
             service_systemd_system_write
             say "Installed $SERVICE_FILE"
             systemctl daemon-reload
@@ -746,10 +1147,45 @@ manifest_write() {
         echo "SERVICE_KIND='$SERVICE_KIND'"
         echo "SERVICE_FILE='$SERVICE_FILE'"
         echo "SERVICE_NAME='$SERVICE'"
+        if [ "$SERVICE_KIND" = systemd_system ]; then
+            echo "SERVICE_USER='$SERVICE_USER'"
+            echo "SERVICE_GROUP='$SERVICE_GROUP'"
+            echo "SERVICE_USER_CREATED='$SERVICE_USER_CREATED'"
+        fi
+        echo "SHARED='$SHARED'"
     } > "$dir/install.env"
 }
 
 # ------------------------------------------------------------ finish
+
+# finish_check_storage: for an existing storage, `nanocloud doctor` as the
+# service's user tells whether NanoCloud can change the items at its top.
+finish_check_storage() {
+    [ "$STORAGE_EXISTED" = yes ] || return 0
+    if [ "$SERVICE_KIND" = systemd_system ]; then
+        command -v setpriv >/dev/null 2>&1 || return 0
+        status=0
+        setpriv --reuid="$SERVICE_USER" --regid="$SERVICE_GROUP" --init-groups \
+            "$BIN_DIR/nanocloud" --data "$DATA_DIR" doctor --top-level >/dev/null 2>&1 \
+            || status=$?
+        if [ "$SERVICE_USER" = "$SERVICE" ]; then
+            how="sudo -u $SERVICE_USER $BIN_DIR/nanocloud --data $DATA_DIR doctor"
+        else
+            how="sudo -u $SERVICE_USER -g $SERVICE_GROUP $BIN_DIR/nanocloud --data $DATA_DIR doctor"
+        fi
+    else
+        status=0
+        "$BIN_DIR/nanocloud" --data "$DATA_DIR" doctor --top-level >/dev/null 2>&1 || status=$?
+        how="$BIN_DIR/nanocloud --data $DATA_DIR doctor"
+    fi
+    if [ "$status" = 3 ]; then
+        say ""
+        say "Note: NanoCloud cannot change some of the existing items in the storage"
+        say "(their owner or permissions). See which ones, and how to fix them:"
+        say "  $how"
+        say "and docs/STORAGE_PERMISSIONS.md."
+    fi
+}
 
 finish() {
     say ""
@@ -780,6 +1216,7 @@ finish() {
     say ""
     say "Data and config.toml:  $DATA_DIR"
     say "Files:                 $STORAGE_DIR"
+    finish_check_storage
     if [ "$MODE" = system ]; then
         say "Update later with:     sudo nanocloud update"
     else
@@ -807,6 +1244,10 @@ main() {
             --no-autostart) AUTOSTART=no; shift ;;
             -y|--yes) ASSUME_YES=yes; shift ;;
             --force) FORCE=yes; shift ;;
+            --shared) SHARED=yes; shift ;;
+            --service-user) [ $# -ge 2 ] || fail "--service-user needs a value"; SERVICE_USER="$2"; shift 2 ;;
+            --service-group) [ $# -ge 2 ] || fail "--service-group needs a value"; SERVICE_GROUP="$2"; shift 2 ;;
+            --fix-permissions) FIX_PERMISSIONS=yes; shift ;;
             -h|--help) usage 0 ;;
             *) warn "Unknown option: $1"; usage 2 ;;
         esac
@@ -821,16 +1262,26 @@ main() {
     ask_paths
     ask_port
     choose_service_kind
+    ask_ownership
     summary
 
     WORK=$(mktemp -d 2>/dev/null || mktemp -d -t nanocloud)
-    trap 'rm -rf "$WORK"' EXIT INT TERM
+    # An error, Ctrl-C or kill from here on goes through rb_exit, which
+    # undoes the changes made so far.
+    trap rb_exit EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     release_download
+    RB_ACTIVE=yes
     release_install_binary
+    service_create_system_user
     config_prepare_dirs
     config_write
     service_install
     manifest_write
+    # Installed and recorded: the uninstaller takes over. If the service
+    # does not start, finish says so and the files stay for inspection.
+    RB_ACTIVE=no
     finish
 }
 

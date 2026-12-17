@@ -1,7 +1,7 @@
 //! Putting a finished upload in its place (blocking file work).
 //!
-//! The temp file is synced, given the client's modification time, and
-//! renamed to its destination with [`platform::rename_noreplace`]: if
+//! The temp file is synced, given the client's modification time and the
+//! configured mode (see [`crate::fs::modes`]), and renamed to its destination with [`platform::rename_noreplace`]: if
 //! something with that name appeared in the meantime (another upload, a
 //! file copied in over SMB), the rename fails and nothing is overwritten.
 //! The folder is synced as well, so the new name survives a power cut.
@@ -88,6 +88,8 @@ pub fn place(
             tracing::debug!("cannot set the modification time of {target}: {err}");
         }
     }
+    // Before the rename, so the file never appears with another mode.
+    storage.modes().apply_to_file(&file, temp);
     file.sync_all()
         .map_err(|err| FsError::from_io(err, &target))?;
     drop(file);
@@ -129,6 +131,7 @@ fn ensure_folder(
                 let new = storage.entry(&folder)?;
                 match fs::create_dir(&new) {
                     Ok(()) => {
+                        storage.modes().apply_to_dir(&new);
                         if let Err(err) = platform::sync_dir(&parent) {
                             tracing::warn!("cannot sync folder {}: {err}", parent.display());
                         }
@@ -238,6 +241,32 @@ mod tests {
         let part = temp(&storage, "y");
         place(&storage, &part, &destination("Trip/Day 2", "b.jpg", true)).unwrap();
         assert!(storage.root().join("Trip/Day 2/b.jpg").is_file());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn new_files_and_folders_get_the_configured_modes() {
+        use std::os::unix::fs::PermissionsExt;
+
+        use crate::fs::modes::{CreateMode, NewItemModes};
+
+        let (_dir, storage) = fixture();
+        let storage = storage.with_modes(NewItemModes {
+            file: CreateMode::Exact(0o660),
+            dir: CreateMode::Exact(0o770),
+        });
+        let mode = |path: &str| {
+            fs::metadata(storage.root().join(path))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777
+        };
+        let part = temp(&storage, "x");
+        place(&storage, &part, &destination("Trip/Day 1", "a.jpg", true)).unwrap();
+        assert_eq!(mode("Trip"), 0o770);
+        assert_eq!(mode("Trip/Day 1"), 0o770);
+        assert_eq!(mode("Trip/Day 1/a.jpg"), 0o660);
     }
 
     #[cfg(unix)]

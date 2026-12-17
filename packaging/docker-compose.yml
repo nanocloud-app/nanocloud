@@ -25,6 +25,14 @@ services:
     #   - ./data:/data
     #   - /mnt/usb/media:/data/storage
     # user: "1000:1000"
+    # To share those files with other programs (an FTP server, a
+    # downloader) through a group: add the group, and make new files and
+    # folders writable by it (see docs/STORAGE_PERMISSIONS.md).
+    # group_add:
+    #   - "1500"
+    # environment:
+    #   NANOCLOUD_NEW_FILE_MODE: "0664"
+    #   NANOCLOUD_NEW_DIR_MODE: "0775"
 
 volumes:
   nanocloud-data:
