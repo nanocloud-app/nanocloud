@@ -174,17 +174,31 @@ fn default_api_url() -> String {
 
 /// The HTTP client: TLS through rustls with the `ring` backend and
 /// Mozilla's root certificates (no system certificate store needed, which
-/// keeps static and container builds working).
+/// keeps static and container builds working). On Windows the OS certificate
+/// store is used instead.
 ///
 /// rustls deprecates its `ring` provider because it lacks post-quantum key
 /// exchange. That protects secrets against future decryption; everything
 /// fetched here is public, and `ring` builds for every release target
 /// (including armv6) without cmake, which `aws-lc-rs` needs.
+#[cfg(windows)]
+fn root_certs() -> ureq::tls::RootCerts {
+    // The OS verifier honours roots installed in the Windows store, which
+    // TLS-inspecting corporate proxies rely on (the bundled Mozilla set
+    // would fail with `UnknownIssuer`).
+    ureq::tls::RootCerts::PlatformVerifier
+}
+
+#[cfg(not(windows))]
+fn root_certs() -> ureq::tls::RootCerts {
+    ureq::tls::RootCerts::WebPki
+}
+
 #[allow(deprecated)]
 fn agent(https_only: bool) -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder()
         .provider(ureq::tls::TlsProvider::Rustls)
-        .root_certs(ureq::tls::RootCerts::WebPki)
+        .root_certs(root_certs())
         .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
         .build();
     ureq::Agent::config_builder()
