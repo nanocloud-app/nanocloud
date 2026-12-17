@@ -125,8 +125,9 @@ jobs:
             cargo build $flag --locked --target ${{ matrix.target }}
           fi
 
-      # The archive holds the binary, the licence and readme, and on Linux
-      # the reference systemd unit (install.sh writes its own).
+      # The archive holds the binary, the licence, the readme and the docs/
+      # tree it links to, and on Linux the reference systemd unit (install.sh
+      # writes its own).
       - name: Package
         id: package
         run: |
@@ -135,6 +136,7 @@ jobs:
           [ "${{ runner.os }}" = Windows ] && exe=nanocloud.exe
           mkdir -p "dist/$name"
           cp "target/${{ matrix.target }}/$PROFILE/$exe" LICENSE README.md "dist/$name/"
+          cp -r docs "dist/$name/"
           case "${{ matrix.platform }}" in linux-*) cp packaging/nanocloud.service "dist/$name/" ;; esac
           cd dist
           if [ "${{ runner.os }}" = Windows ]; then
