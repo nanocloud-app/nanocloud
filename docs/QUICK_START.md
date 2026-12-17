@@ -125,7 +125,7 @@ docker run -d --name nanocloud --restart unless-stopped \
 docker logs nanocloud        # the setup link
 ```
 
-With Compose, use [`packaging/docker-compose.yml`](../packaging/docker-compose.yml):
+With Compose, use [`packaging/docker-compose.yml`](https://github.com/nanocloud-app/nanocloud/blob/main/packaging/docker-compose.yml):
 
 ```sh
 docker compose up -d

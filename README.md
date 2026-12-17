@@ -123,7 +123,7 @@ docker run -d --name nanocloud --restart unless-stopped \
 docker logs nanocloud             # shows the setup link
 ```
 
-A Compose file is in [`packaging/docker-compose.yml`](packaging/docker-compose.yml).
+A Compose file is in [`packaging/docker-compose.yml`](https://github.com/nanocloud-app/nanocloud/blob/main/packaging/docker-compose.yml).
 
 > The setup link looks like `http://<server>:8080/setup?token=…`. Keep it
 > private: whoever opens it first claims the server.
@@ -224,7 +224,7 @@ trusted home network it can run as it is.
 Version 4 is a rewrite in Rust and SQLite. It serves the same folder, and
 the few v3 settings are copied by hand. See
 [docs/UPGRADING_FROM_V3.md](docs/UPGRADING_FROM_V3.md). The PHP version is
-kept for reference in [`legacy/`](legacy/README.md).
+kept for reference in [`legacy/`](https://github.com/nanocloud-app/nanocloud/tree/main/legacy).
 
 ## 🛠️ Building from source
 

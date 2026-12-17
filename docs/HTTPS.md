@@ -17,7 +17,7 @@ You will need:
 ## Caddy
 
 Install Caddy (https://caddyserver.com/docs/install), then use
-[`packaging/Caddyfile.example`](../packaging/Caddyfile.example) as
+[`packaging/Caddyfile.example`](https://github.com/nanocloud-app/nanocloud/blob/main/packaging/Caddyfile.example) as
 `/etc/caddy/Caddyfile`:
 
 ```caddy
