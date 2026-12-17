@@ -295,7 +295,7 @@ fn pending_in(
     for row in applied(conn)? {
         let known = migrations.iter().find(|m| m.version == row.version);
         match known {
-            Some(migration) if checksum(migration) == row.checksum => {}
+            Some(migration) if checksum_matches(migration, &row.checksum) => {}
             Some(_) => {
                 return Err(MigrateError::ChecksumMismatch {
                     version: row.version,
@@ -323,11 +323,32 @@ fn latest_in(migrations: &[Migration]) -> u32 {
 ///
 /// For Rust steps only the name is hashed: the compiled code cannot be
 /// inspected, so renaming is the only change that can be detected.
+///
+/// SQL is hashed with CRLF read as LF: a build from a Windows checkout with
+/// `core.autocrlf` embeds the same migration with different line endings,
+/// and that must not look like an edited migration.
 fn checksum(migration: &Migration) -> String {
     match migration.step {
-        Step::Sql(sql) => hash::sha256_hex(sql.as_bytes()),
+        Step::Sql(sql) => hash::sha256_hex(sql.replace("\r\n", "\n").as_bytes()),
         Step::Rust(_) => hash::sha256_hex(format!("rust:{}", migration.name).as_bytes()),
     }
+}
+
+/// Whether `stored` (read from a database) is this migration's checksum.
+///
+/// Also accepts the hash of the text with either line-ending style: a
+/// database created by a build with CRLF line endings recorded that hash,
+/// before checksums ignored the line-ending style, and an LF build must
+/// still accept it (and the other way round).
+fn checksum_matches(migration: &Migration, stored: &str) -> bool {
+    if stored == checksum(migration) {
+        return true;
+    }
+    let Step::Sql(sql) = migration.step else {
+        return false;
+    };
+    let lf = sql.replace("\r\n", "\n");
+    stored == hash::sha256_hex(lf.replace('\n', "\r\n").as_bytes())
 }
 
 fn count_foreign_key_violations(conn: &Connection) -> rusqlite::Result<usize> {
@@ -355,6 +376,32 @@ fn debug_assert_sequential(migrations: &[Migration]) {
 mod tests {
     use super::*;
     use crate::db::{OpenMode, open_writer};
+
+    #[test]
+    fn checksum_ignores_line_ending_style() {
+        let lf = Migration {
+            version: 1,
+            name: "x",
+            step: Step::Sql("A;\nB;\n"),
+        };
+        let crlf = Migration {
+            version: 1,
+            name: "x",
+            step: Step::Sql("A;\r\nB;\r\n"),
+        };
+        let edited = Migration {
+            version: 1,
+            name: "x",
+            step: Step::Sql("A;\nC;\n"),
+        };
+        assert_eq!(checksum(&lf), checksum(&crlf));
+        assert_ne!(checksum(&lf), checksum(&edited));
+        // A database created by a CRLF build stored the raw hash.
+        let raw = hash::sha256_hex("A;\r\nB;\r\n".as_bytes());
+        assert!(checksum_matches(&lf, &raw));
+        assert!(checksum_matches(&crlf, &raw));
+        assert!(!checksum_matches(&edited, &raw));
+    }
 
     // Small schemas used to exercise the runner itself.
     static V1: &[Migration] = &[Migration {
