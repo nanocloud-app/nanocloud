@@ -38,7 +38,7 @@
 .PARAMETER Yes          No questions: use the defaults and the options above.
 .PARAMETER Force        Install even if NanoCloud is already installed.
 #>
-[CmdletBinding()]
+[CmdletBinding(PositionalBinding = $false)]
 param(
     [string]$Version = '',
     [string]$BinDir = '',
@@ -48,7 +48,8 @@ param(
     [switch]$Autostart,
     [switch]$NoAutostart,
     [switch]$Yes,
-    [switch]$Force
+    [switch]$Force,
+    [Parameter(ValueFromRemainingArguments = $true)][string[]]$Unexpected
 )
 
 # The script is organised in groups of functions (Ui-*, Detect-*, Release-*,
@@ -330,9 +331,34 @@ function Ui-Summary {
 
 # ------------------------------------------------------------ release
 
+# Release-Fetch: download a file. Falls back to curl.exe (Windows 10 and newer),
+# which uses the system's TLS and proxy settings like a browser does.
+function Release-Fetch([string]$Url, [string]$OutFile) {
+    try { Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $OutFile; return }
+    catch { $first = $_.Exception.Message }
+    $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($curl) {
+        & $curl.Source --fail --silent --show-error --location --output $OutFile $Url
+        if ($LASTEXITCODE -eq 0) { return }
+        if ($LASTEXITCODE -eq 35) {
+            # Schannel could not reach the certificate revocation servers (CRL/OCSP),
+            # typically a firewall. Browsers carry on; retry the same way. The
+            # certificate chain and host name are still checked.
+            Warn '  Could not check certificate revocation (blocked by the network?); retrying without that check.'
+            & $curl.Source --fail --silent --show-error --location --ssl-no-revoke --output $OutFile $Url
+            if ($LASTEXITCODE -eq 0) { return }
+        }
+    }
+    throw "cannot download $Url ($first)"
+}
+
 # Release-Download: leaves the verified binary in $script:NewBinary.
 function Release-Download([string]$Work, [string]$Platform) {
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    # Modern TLS only: Windows PowerShell 5.1 offers old protocols by default,
+    # and github.com can reset such a handshake ("unexpected error on a send").
+    $tls = [Net.SecurityProtocolType]::Tls12
+    if ([Enum]::GetNames([Net.SecurityProtocolType]) -contains 'Tls13') { $tls = $tls -bor [Net.SecurityProtocolType]::Tls13 }
+    [Net.ServicePointManager]::SecurityProtocol = $tls
     $path = if ($script:Cfg.Version) { "/releases/tags/v$($script:Cfg.Version)" } else { '/releases/latest' }
     try { $release = Invoke-RestMethod -UseBasicParsing -Uri "$RepoApi$path" }
     catch { throw "cannot read the release from $RepoApi$path" }
@@ -348,10 +374,10 @@ function Release-Download([string]$Work, [string]$Platform) {
 
     Say "Downloading NanoCloud $version ($Platform) ..."
     $zip = Join-Path $Work $archive
-    Invoke-WebRequest -UseBasicParsing -Uri $archiveUrl -OutFile $zip
+    Release-Fetch $archiveUrl $zip
     # To a file: a byte-array answer (octet-stream) is not text in PS 5.1.
     $sumsFile = Join-Path $Work 'SHA256SUMS'
-    Invoke-WebRequest -UseBasicParsing -Uri $sumsUrl -OutFile $sumsFile
+    Release-Fetch $sumsUrl $sumsFile
     $sums = Get-Content -LiteralPath $sumsFile -Raw
 
     $expected = ''
@@ -538,6 +564,11 @@ function Ui-Finish {
 # ------------------------------------------------------------ main
 
 function Main {
+    if ($Unexpected) {
+        $hint = ''
+        if ($Unexpected[0] -match '^--?(\w[\w-]*)$') { $hint = " PowerShell options look like -$((Get-Culture).TextInfo.ToTitleCase($Matches[1])) <value> (for example -Version 4.0.0)." }
+        throw "unexpected argument '$($Unexpected -join ' ')'.$hint"
+    }
     $platform = Detect-Platform
     Detect-Existing
     Ui-AskAutostart
