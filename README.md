@@ -90,24 +90,24 @@ perfect for a family gathering or a party.
 Pick the way that suits you. Then open the one-time **setup link** it prints
 and create the administrator account.
 
-### 1. Guided installer (Linux, macOS)
+### 1. Guided installer
+
+**Linux, macOS:**
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/packaging/install.sh | sh
 ```
 
-No `sudo` needed. It asks a few questions (autostart, install folders, the
-storage folder for your files, the port), downloads the right release,
-verifies its checksum, writes `config.toml`, sets up an optional autostart
-service and starts NanoCloud. Add `--yes` to accept all defaults. On
-Windows, use the PowerShell installer described in the
-[Quick start guide](docs/QUICK_START.md#windows-installer).
+**Windows** (PowerShell 5.1 or newer):
+
+```powershell
+irm https://raw.githubusercontent.com/nanocloud-app/nanocloud/main/packaging/install.ps1 | iex
+```
 
 ### 2. Binary from a release
 
 Download the archive for your platform from the
-[releases page](https://github.com/nanocloud-app/nanocloud/releases)
-(`.tar.gz`, or `.zip` for Windows), unpack it and run:
+[releases page](https://github.com/nanocloud-app/nanocloud/releases), unpack it and run:
 
 ```sh
 ./nanocloud serve                 # http://localhost:8080, data in ./data
