@@ -10,6 +10,10 @@
 services:
   nanocloud:
     image: souvikranju/nanocloud:latest
+    # To stay on one release (no surprise on `docker compose pull`), use its
+    # version as the tag, without the "v". Pre-releases such as 4.0.0-rc.3
+    # have a tag too, but `latest` only follows final versions.
+    # image: souvikranju/nanocloud:4.0.0
     container_name: nanocloud
     restart: unless-stopped
     ports:
@@ -24,6 +28,9 @@ services:
     # volumes:
     #   - ./data:/data
     #   - /mnt/usb/media:/data/storage
+    # Example: run as the user `pi`. Look up its ids with `id -u pi` and
+    # `id -g pi` (usually 1000 and 1000), and make it the owner of the host
+    # directories: `chown -R pi:pi ./data`.
     # user: "1000:1000"
     # To share those files with other programs (an FTP server, a
     # downloader) through a group: add the group, and make new files and
