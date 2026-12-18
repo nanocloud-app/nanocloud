@@ -1,10 +1,8 @@
 //! `nanocloud user …` — inspect accounts from the host.
 
-use std::path::Path;
-
 use clap::{Args, Subcommand};
 
-use super::open_current_db;
+use super::{location::DataLocation, open_current_db};
 use crate::{
     clock,
     db::users::{self, Role, User},
@@ -22,14 +20,14 @@ pub enum UserCommand {
     List,
 }
 
-pub fn run(data_dir: &Path, args: &UserArgs) -> anyhow::Result<()> {
+pub fn run(data: &DataLocation, args: &UserArgs) -> anyhow::Result<()> {
     match args.command {
-        UserCommand::List => list(data_dir),
+        UserCommand::List => list(data),
     }
 }
 
-fn list(data_dir: &Path) -> anyhow::Result<()> {
-    let conn = open_current_db(data_dir)?;
+fn list(data: &DataLocation) -> anyhow::Result<()> {
+    let conn = open_current_db(data)?;
     let accounts = users::list(&conn)?;
     if accounts.is_empty() {
         println!("No accounts yet. Complete the setup in the browser first.");

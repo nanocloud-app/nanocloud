@@ -12,20 +12,18 @@
 //! Exit codes: 0 no problem found, 1 the check itself failed, 3 problems
 //! found.
 
-use std::{
-    path::{Path, PathBuf},
-    process::ExitCode,
-};
+use std::{path::Path, process::ExitCode};
 
 use clap::Args;
 
-use super::serve::StorageArgs;
+use super::{location::DataLocation, serve::StorageArgs};
 use crate::{
-    config::{self, Config},
+    config::Config,
     fs::{
         access::{self, Limits, Problem},
         modes::{CreateMode, NewItemModes},
     },
+    install_record::ServiceKind,
 };
 
 /// Exit code: the check found problems.
@@ -53,20 +51,22 @@ pub struct DoctorArgs {
     pub top_level: bool,
 }
 
-pub fn run(data_dir: &Path, args: &DoctorArgs) -> anyhow::Result<ExitCode> {
-    let data_dir = data_dir_to_check(data_dir);
-    let config = Config::load(&data_dir, args.storage.overrides())?;
+pub fn run(data: &DataLocation, args: &DoctorArgs) -> anyhow::Result<ExitCode> {
+    let config = Config::load(data.dir(), args.storage.overrides())?;
     let mut problems = 0u64;
 
     println!("NanoCloud doctor");
     println!();
-    println!("Configuration: {}", config.config_file().display());
+    println!("Data directory: {} {}", data.dir().display(), data.why());
+    println!("Configuration:  {}", config.config_file().display());
 
     section("Process");
     let running_as_root = identity::print();
 
-    section("Storage");
     let storage = &config.storage_dir;
+    problems += check_service_sandbox(data, storage);
+
+    section("Storage");
     println!("  folder:   {}", storage.display());
     if !storage.is_dir() {
         println!("  problem:  the folder does not exist (NanoCloud creates it on its first start)");
@@ -122,7 +122,9 @@ pub fn run(data_dir: &Path, args: &DoctorArgs) -> anyhow::Result<ExitCode> {
         println!(
             "Note: this ran as root, for whom every item passes. Run it as the user \
              NanoCloud runs as{}.",
-            identity::service_user_hint()
+            data.service_user()
+                .map(|user| format!(", e.g. sudo -u {user} nanocloud doctor"))
+                .unwrap_or_default()
         );
     }
 
@@ -136,23 +138,142 @@ pub fn run(data_dir: &Path, args: &DoctorArgs) -> anyhow::Result<ExitCode> {
     }
 }
 
-/// The given data directory, or the systemd service's when the given one
-/// has no NanoCloud in it (so `sudo -u nanocloud nanocloud doctor` works
-/// without `--data`).
-fn data_dir_to_check(data_dir: &Path) -> PathBuf {
-    if data_dir.join(config::CONFIG_FILE_NAME).is_file() || config::db_file(data_dir).is_file() {
-        return data_dir.to_owned();
-    }
-    match super::update::service_data_dir() {
-        Some(service_dir) if service_dir.join(config::CONFIG_FILE_NAME).is_file() => {
+/// The systemd service's sandbox. With `ProtectSystem=strict` the service
+/// may write only to the folders in `ReadWritePaths=`, and `ProtectHome=`
+/// hides `/home`. `doctor` runs outside the sandbox, so the item check
+/// cannot see this: a storage folder moved in `config.toml` after the
+/// installation passes it, and the service still fails to start.
+///
+/// Prints a section only for the data directory of an installed
+/// system-wide systemd service. Returns the number of problems found.
+fn check_service_sandbox(data: &DataLocation, storage: &Path) -> u64 {
+    let Some(service) = data
+        .record()
+        .and_then(|record| record.service.as_ref())
+        .filter(|service| service.kind == ServiceKind::SystemdSystem && data.is_installation())
+    else {
+        return 0;
+    };
+    let Some(unit) = sandbox::read(&service.name) else {
+        return 0;
+    };
+
+    section("Service");
+    println!("  unit:     {} (systemd)", service.name);
+    let mut problems = 0;
+    if unit.protect_system == "strict" {
+        let writable: Vec<String> = unit
+            .read_write_paths
+            .iter()
+            .map(|dir| dir.display().to_string())
+            .collect();
+        println!("  writable: {} (ReadWritePaths=)", writable.join(" "));
+        let storage_real = storage.canonicalize().ok();
+        let allowed = unit.read_write_paths.iter().any(|dir| {
+            storage.starts_with(dir)
+                || storage_real.as_deref().is_some_and(|real| {
+                    real.starts_with(dir.canonicalize().as_deref().unwrap_or(dir))
+                })
+        });
+        if !allowed {
+            problems += 1;
             println!(
-                "(no NanoCloud in {}; checking the service's data directory {})",
-                data_dir.display(),
-                service_dir.display()
+                "  problem:  the storage folder is not among them, so the service cannot write to it"
             );
-            service_dir
         }
-        _ => data_dir.to_owned(),
+    }
+    if crate::data_dir::under_home(storage) && matches!(unit.protect_home.as_str(), "yes" | "tmpfs")
+    {
+        problems += 1;
+        println!(
+            "  problem:  ProtectHome={} hides the storage folder from the service",
+            unit.protect_home
+        );
+    }
+    if problems == 0 {
+        println!("  result:   the service may write to the storage folder");
+    } else {
+        println!("  fix:");
+        println!("{}", crate::data_dir::systemd_allow_advice(storage, "    "));
+    }
+    problems
+}
+
+/// The sandbox settings of the `nanocloud` systemd unit.
+mod sandbox {
+    use std::{path::PathBuf, process::Command};
+
+    pub struct Unit {
+        pub protect_system: String,
+        pub protect_home: String,
+        pub read_write_paths: Vec<PathBuf>,
+    }
+
+    /// Asks systemd for the unit's settings; `None` without the unit.
+    pub fn read(name: &str) -> Option<Unit> {
+        let output = Command::new("systemctl")
+            .args([
+                "show",
+                "--property=LoadState",
+                "--property=ProtectSystem",
+                "--property=ProtectHome",
+                "--property=ReadWritePaths",
+                name,
+            ])
+            .output()
+            .ok()?;
+        parse(&String::from_utf8_lossy(&output.stdout))
+    }
+
+    /// Parses `systemctl show`'s `Key=value` lines.
+    pub fn parse(text: &str) -> Option<Unit> {
+        let value = |key: &str| {
+            text.lines()
+                .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+                .unwrap_or("")
+                .trim()
+                .to_owned()
+        };
+        if value("LoadState") != "loaded" {
+            return None;
+        }
+        Some(Unit {
+            protect_system: value("ProtectSystem"),
+            protect_home: value("ProtectHome"),
+            // "-" (ignore if missing) and "+" (outside the root directory)
+            // prefix some entries.
+            read_write_paths: value("ReadWritePaths")
+                .split_whitespace()
+                .map(|dir| PathBuf::from(dir.trim_start_matches(['-', '+'])))
+                .collect(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod sandbox_tests {
+    use std::path::PathBuf;
+
+    use super::sandbox::parse;
+
+    #[test]
+    fn reads_the_unit_settings() {
+        let unit = parse(
+            "ReadWritePaths=/var/lib/nanocloud -/srv/media +/mnt/x\nProtectHome=yes\n\
+             ProtectSystem=strict\nLoadState=loaded\n",
+        )
+        .unwrap();
+        assert_eq!(unit.protect_system, "strict");
+        assert_eq!(unit.protect_home, "yes");
+        assert_eq!(
+            unit.read_write_paths,
+            ["/var/lib/nanocloud", "/srv/media", "/mnt/x"].map(PathBuf::from)
+        );
+    }
+
+    #[test]
+    fn no_unit_is_none() {
+        assert!(parse("ReadWritePaths=\nProtectSystem=no\nLoadState=not-found\n").is_none());
     }
 }
 
@@ -254,7 +375,7 @@ fn print_advice(storage: &Path, running_as_root: bool) {
 mod identity {
     //! The process's user and groups, with names where they can be found.
 
-    use std::{collections::HashMap, ffi::CStr, process::Command, sync::Mutex};
+    use std::{collections::HashMap, ffi::CStr, sync::Mutex};
 
     use rustix::{
         fs::Mode,
@@ -296,21 +417,6 @@ mod identity {
         let old = set_umask(Mode::from_raw_mode(0o022));
         set_umask(old);
         Some(old.as_raw_mode() as u32 & 0o777)
-    }
-
-    /// ", e.g. sudo -u nanocloud nanocloud doctor" when the systemd
-    /// service's user is known.
-    pub fn service_user_hint() -> String {
-        let user = Command::new("systemctl")
-            .args(["show", "--property=User", "--value", "nanocloud"])
-            .output()
-            .ok()
-            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-            .filter(|user| !user.is_empty());
-        match user {
-            Some(user) => format!(", e.g. sudo -u {user} nanocloud doctor"),
-            None => String::new(),
-        }
     }
 
     /// The user's name, or the number when it has none.
@@ -451,10 +557,6 @@ mod identity {
 
     pub fn umask() -> Option<u32> {
         None
-    }
-
-    pub fn service_user_hint() -> String {
-        String::new()
     }
 
     pub fn user_name(uid: u32) -> String {

@@ -2,13 +2,14 @@
 
 use std::{
     net::{IpAddr, SocketAddr, UdpSocket},
-    path::{Path, PathBuf},
+    path::PathBuf,
 };
 
 use anyhow::Context;
 use clap::Args;
 use tokio::net::TcpListener;
 
+use super::location::DataLocation;
 use crate::{
     bootstrap::{self, StartupReport},
     config::{Config, Overrides},
@@ -68,7 +69,7 @@ impl StorageArgs {
 
 /// Prepares the data directory and database, then runs the server until
 /// shutdown.
-pub fn run(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
+pub fn run(data: &DataLocation, args: ServeArgs) -> anyhow::Result<()> {
     println!(
         "Starting NanoCloud {} ({})...",
         version::VERSION,
@@ -81,7 +82,8 @@ pub fn run(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
         port: args.port,
         ..args.storage.overrides()
     };
-    let (state, report) = bootstrap::bootstrap(data_dir, overrides)?;
+    println!("Data directory: {} {}", data.dir().display(), data.why());
+    let (state, report) = bootstrap::bootstrap(data.dir(), overrides)?;
     print_startup_report(&state.config, &report);
     let setup_token = report.setup_token.clone();
 

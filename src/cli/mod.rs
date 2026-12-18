@@ -8,20 +8,19 @@ mod admin;
 mod backup;
 mod doctor;
 mod health;
+mod location;
 mod migrate;
 mod serve;
 mod update;
 mod user;
 
-use std::{
-    path::{Path, PathBuf},
-    process::ExitCode,
-};
+use std::{path::PathBuf, process::ExitCode};
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
 use rusqlite::Connection;
 
+use self::location::DataLocation;
 use crate::{config, db, db::migrate as schema, version};
 
 /// Top-level command-line arguments.
@@ -34,9 +33,10 @@ use crate::{config, db, db::migrate as schema, version};
     arg_required_else_help = true
 )]
 pub struct Cli {
-    /// Data directory: database, config.toml, backups and (by default) the storage.
-    #[arg(long, global = true, env = "NANOCLOUD_DATA", default_value = "data")]
-    pub data: PathBuf,
+    /// Data directory: database, config.toml, backups and (by default) the
+    /// storage [default: the installation's, else ./data].
+    #[arg(long, global = true, env = "NANOCLOUD_DATA")]
+    pub data: Option<PathBuf>,
 
     /// Same as `nanocloud update`.
     #[arg(long)]
@@ -73,20 +73,18 @@ pub enum Command {
 /// Most commands exit with 0 or, on error, 1; `update` and `doctor` have
 /// more codes for scripts (see their modules).
 pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
-    // Absolute paths make every message unambiguous, whatever the working
-    // directory was.
-    let data_dir = std::path::absolute(&cli.data)
-        .with_context(|| format!("invalid data directory {}", cli.data.display()))?;
+    let command = chosen_command(cli.command, cli.update);
+    let data = DataLocation::resolve(cli.data)?;
 
-    let done = match chosen_command(cli.command, cli.update) {
-        Command::Serve(args) => serve::run(&data_dir, args),
-        Command::Migrate(args) => migrate::run(&data_dir, &args),
-        Command::Backup(args) => backup::run(&data_dir, &args),
-        Command::Admin(args) => admin::run(&data_dir, &args),
-        Command::User(args) => user::run(&data_dir, &args),
-        Command::Health(args) => health::run(&data_dir, &args),
-        Command::Update(args) => return update::run(&data_dir, &args),
-        Command::Doctor(args) => return doctor::run(&data_dir, &args),
+    let done = match command {
+        Command::Serve(args) => serve::run(&data, args),
+        Command::Migrate(args) => migrate::run(&data, &args),
+        Command::Backup(args) => backup::run(&data, &args),
+        Command::Admin(args) => admin::run(&data, &args),
+        Command::User(args) => user::run(&data, &args),
+        Command::Health(args) => health::run(&data, &args),
+        Command::Update(args) => return update::run(&data, &args),
+        Command::Doctor(args) => return doctor::run(&data, &args),
     };
     done.map(|()| ExitCode::SUCCESS)
 }
@@ -119,26 +117,59 @@ fn chosen_command(command: Option<Command>, update_flag: bool) -> Command {
 /// Opens the database of an existing installation for a maintenance command.
 ///
 /// Unlike `serve`, maintenance commands never create a database: a missing
-/// file almost always means a wrong `--data` directory.
-fn open_existing_db(data_dir: &Path) -> anyhow::Result<Connection> {
-    let path = config::db_file(data_dir);
-    if !path.is_file() {
-        anyhow::bail!(
-            "no database found at {}.\n  Start the server once (`nanocloud serve`) to create \
-             it, or pass the right --data directory.",
-            path.display()
-        );
+/// file almost always means a wrong data directory, so the error says
+/// where this one came from.
+fn open_existing_db(data: &DataLocation) -> anyhow::Result<Connection> {
+    let path = config::db_file(data.dir());
+    match std::fs::metadata(&path) {
+        Ok(meta) if meta.is_file() => {}
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => anyhow::bail!(
+            "cannot read the database {}: permission denied.\n  {}",
+            path.display(),
+            run_as_advice(data)
+        ),
+        _ => anyhow::bail!(
+            "no database found at {}.\n  Data directory {} {}.\n  {}",
+            path.display(),
+            data.dir().display(),
+            data.why(),
+            match data.source() {
+                location::Source::Record => {
+                    "Start NanoCloud once to create it. If the data directory has moved, \
+                     pass --data, or correct DATA_DIR in that file."
+                }
+                _ => {
+                    "Start the server once (`nanocloud serve`) to create it, or pass the \
+                     right --data directory."
+                }
+            }
+        ),
     }
-    db::open_writer(&path, db::OpenMode::Existing)
-        .with_context(|| format!("cannot open the database {}", path.display()))
+    db::open_writer(&path, db::OpenMode::Existing).with_context(|| {
+        format!(
+            "cannot open the database {}\n  {}",
+            path.display(),
+            run_as_advice(data)
+        )
+    })
+}
+
+/// "Run it as NanoCloud's user: sudo -u alice nanocloud user list".
+fn run_as_advice(data: &DataLocation) -> String {
+    let command: Vec<String> = std::env::args().skip(1).collect();
+    let command = format!("nanocloud {}", command.join(" "));
+    match data.service_user() {
+        Some(user) => format!("Run it as NanoCloud's user: sudo -u {user} {command}"),
+        None => format!("Run it as the user NanoCloud runs as (or with sudo: sudo {command})."),
+    }
 }
 
 /// Like [`open_existing_db`], but also requires the schema to be current.
 ///
 /// Commands that read or write accounts must not run against an older (or
 /// newer) schema than this binary was built for.
-fn open_current_db(data_dir: &Path) -> anyhow::Result<Connection> {
-    let conn = open_existing_db(data_dir)?;
+fn open_current_db(data: &DataLocation) -> anyhow::Result<Connection> {
+    let conn = open_existing_db(data)?;
     if !schema::pending(&conn)?.is_empty() {
         anyhow::bail!(
             "the database schema is out of date. Start the server once, or run \

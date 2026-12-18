@@ -487,13 +487,16 @@ function Config-AddToPath {
 
 # ------------------------------------------------------------ manifest
 
-# Manifest-Write: what was installed where, for the uninstaller.
+# Manifest-Write: what was installed where, for the uninstaller and for
+# nanocloud itself, which takes DATA_DIR as the default data directory of
+# every command (src/install_record.rs reads this format).
 function Manifest-Write {
     $c = $script:Cfg
     $dir = Manifest-Dir $c.Mode
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
     $lines = @(
-        '# Written by install.ps1; read by the uninstaller.',
+        '# Written by install.ps1; read by the uninstaller and by nanocloud,',
+        '# whose commands use DATA_DIR unless given --data.',
         "MODE='$($c.Mode)'", "VERSION='$($c.Version)'", "BIN_DIR='$($c.BinDir)'",
         "DATA_DIR='$($c.DataDir)'", "STORAGE_DIR='$($c.StorageDir)'", "PORT='$($c.Port)'",
         "SERVICE_KIND='$($c.ServiceKind)'", "SERVICE_FILE='$($c.ServiceFile)'", "SERVICE_NAME='$TaskName'",

@@ -24,6 +24,7 @@ pub mod data_dir;
 pub mod db;
 pub mod error;
 pub mod hash;
+pub mod install_record;
 pub mod jobs;
 pub mod net;
 pub mod server;

@@ -238,6 +238,81 @@ fn doctor_reports_items_nanocloud_cannot_change() {
     assert!(stdout(&output).contains("Result: no problem found."));
 }
 
+/// Runs `nanocloud` without `--data`, as an installed one is: the data
+/// directory comes from the user installation record in `config_home`.
+#[cfg(unix)]
+fn nanocloud_installed(config_home: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_nanocloud"))
+        .args(args)
+        .current_dir(config_home)
+        .env("XDG_CONFIG_HOME", config_home)
+        .env_remove("NANOCLOUD_DATA")
+        .env_remove("NANOCLOUD_PORT")
+        .output()
+        .expect("run the nanocloud binary")
+}
+
+/// After an installation, every command finds the data directory through
+/// the installation record, from any directory; `--data` still wins.
+#[cfg(unix)]
+#[tokio::test]
+async fn commands_find_the_installation_without_data() {
+    let app = TestApp::new().with_admin().await;
+    let config_home = tempfile::tempdir().unwrap();
+    let record_dir = config_home.path().join("nanocloud");
+    std::fs::create_dir_all(&record_dir).unwrap();
+    std::fs::write(
+        record_dir.join("install.env"),
+        format!(
+            "# Written by install.sh; read by the uninstaller and by nanocloud.\n\
+             MODE='user'\nDATA_DIR='{}'\nSERVICE_KIND='none'\n",
+            app.data_dir().display()
+        ),
+    )
+    .unwrap();
+
+    let output = nanocloud_installed(config_home.path(), &["user", "list"]);
+    assert!(output.status.success(), "{output:?}");
+    assert!(stdout(&output).contains(ADMIN_NAME), "{output:?}");
+
+    let output = nanocloud_installed(config_home.path(), &["migrate", "--status"]);
+    assert!(output.status.success(), "{output:?}");
+
+    // An explicit --data is used as given.
+    let other = tempfile::tempdir().unwrap();
+    let output = nanocloud_installed(
+        config_home.path(),
+        &[
+            "--data",
+            &other.path().display().to_string(),
+            "user",
+            "list",
+        ],
+    );
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains("given with --data"), "{text}");
+    // Nothing was created in the working directory.
+    assert!(!config_home.path().join("data").exists());
+}
+
+/// A record that cannot be used is reported, not quietly replaced by
+/// `./data`.
+#[cfg(unix)]
+#[test]
+fn a_broken_installation_record_is_reported() {
+    let config_home = tempfile::tempdir().unwrap();
+    let record_dir = config_home.path().join("nanocloud");
+    std::fs::create_dir_all(&record_dir).unwrap();
+    std::fs::write(record_dir.join("install.env"), "MODE='user'\n").unwrap();
+
+    let output = nanocloud_installed(config_home.path(), &["user", "list"]);
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{text}");
+    assert!(text.contains("has no DATA_DIR"), "{text}");
+    assert!(!config_home.path().join("data").exists());
+}
+
 #[cfg(unix)]
 fn rustix_is_root() -> bool {
     // The test crate does not depend on rustix: ask `id`.

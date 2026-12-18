@@ -4,12 +4,10 @@
 //! exists to look before leaping (`--status`, `--dry-run`) and for scripted
 //! upgrades.
 
-use std::path::Path;
-
 use anyhow::Context;
 use clap::Args;
 
-use super::open_existing_db;
+use super::{location::DataLocation, open_existing_db};
 use crate::{
     clock,
     config::{Config, Overrides},
@@ -27,8 +25,8 @@ pub struct MigrateArgs {
     pub dry_run: bool,
 }
 
-pub fn run(data_dir: &Path, args: &MigrateArgs) -> anyhow::Result<()> {
-    let mut conn = open_existing_db(data_dir)?;
+pub fn run(data: &DataLocation, args: &MigrateArgs) -> anyhow::Result<()> {
+    let mut conn = open_existing_db(data)?;
 
     if args.status {
         return print_status(&conn);
@@ -52,7 +50,7 @@ pub fn run(data_dir: &Path, args: &MigrateArgs) -> anyhow::Result<()> {
     }
 
     // The backup location and retention come from the configuration.
-    let config = Config::load(data_dir, Overrides::default())?;
+    let config = Config::load(data.dir(), Overrides::default())?;
     let policy = migrate::BackupPolicy {
         dir: config.backups_dir(),
         keep: config.backups_to_keep,

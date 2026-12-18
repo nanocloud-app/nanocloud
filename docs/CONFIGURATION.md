@@ -35,10 +35,12 @@ Where it is:
 | Docker | `/data` in the container (the `nanocloud-data` volume) |
 | Plain binary | `./data`, relative to the directory you start it in |
 
-Choose another with `--data <dir>` or the `NANOCLOUD_DATA` environment
-variable. **Every command takes it**, not just `serve`: maintenance
-commands such as `nanocloud admin reset-password` need to find the same
-database.
+After an installation, every `nanocloud` command finds this directory by
+itself, from any directory: the installer records it in `install.env`
+(see [CLI.md](CLI.md#global-option)). Choose another with `--data <dir>`
+or the `NANOCLOUD_DATA` environment variable. **Every command takes it**,
+not just `serve`: maintenance commands such as `nanocloud admin
+reset-password` need to find the same database.
 
 To back the whole installation up, copy the data directory. Use
 `nanocloud backup <file>` for a consistent copy of the database while the
@@ -96,7 +98,7 @@ storage_dir = "C:\\dropbox"
 
 | Flag | Environment variable | Same as |
 |---|---|---|
-| `--data <dir>` | `NANOCLOUD_DATA` | (where the data directory is) |
+| `--data <dir>` | `NANOCLOUD_DATA` | (where the data directory is; default: the installation's, else `./data`) |
 | `serve --bind <ip>` | `NANOCLOUD_BIND` | `bind` |
 | `serve --port <n>`, `-p` | `NANOCLOUD_PORT` | `port` |
 | `serve --storage-dir <dir>` | `NANOCLOUD_STORAGE_DIR` | `storage_dir` |
@@ -170,8 +172,11 @@ NanoCloud), see [STORAGE_PERMISSIONS.md](STORAGE_PERMISSIONS.md);
 
 ### With the systemd service
 
-The service is hardened: it may write only to its own data directory. To
-let it write to the storage folder as well, add an override:
+The service is hardened: it may write only to its data directory and the
+storage folder chosen at installation (`ReadWritePaths=` in the unit).
+When you change `storage_dir` later, the service fails to start with
+`Read-only file system` until you allow the new folder, too. `nanocloud
+doctor` checks this. Add an override:
 
 ```sh
 sudo systemctl edit nanocloud
@@ -236,11 +241,11 @@ instead: `-p 80:8080`.
 | `nanocloud update` | Updates the binary to the newest release. See `nanocloud update --help`. |
 | `nanocloud doctor` | Lists the items in the storage NanoCloud cannot change (owner, permissions), with advice; changes nothing. Run it as NanoCloud's user. See [CLI.md](CLI.md#doctor). |
 
-On a systemd install, give each command the data directory and run it
-with `sudo`:
+On a systemd install, run it with `sudo` (it finds the data directory
+itself):
 
 ```sh
-sudo nanocloud --data /var/lib/nanocloud admin reset-password
+sudo nanocloud admin reset-password
 ```
 
 With Docker, run it inside the container:

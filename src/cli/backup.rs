@@ -4,12 +4,12 @@
 //! writes made in the meantime simply are not part of the copy. Only the
 //! database is backed up; the files in the storage directory are not.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::Context;
 use clap::Args;
 
-use super::open_existing_db;
+use super::{location::DataLocation, open_existing_db};
 use crate::db::backup;
 
 #[derive(Debug, Args)]
@@ -18,8 +18,8 @@ pub struct BackupArgs {
     pub file: PathBuf,
 }
 
-pub fn run(data_dir: &Path, args: &BackupArgs) -> anyhow::Result<()> {
-    let conn = open_existing_db(data_dir)?;
+pub fn run(data: &DataLocation, args: &BackupArgs) -> anyhow::Result<()> {
+    let conn = open_existing_db(data)?;
     let target = std::path::absolute(&args.file).unwrap_or_else(|_| args.file.clone());
 
     backup::vacuum_into(&conn, &target)

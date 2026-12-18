@@ -54,6 +54,7 @@ A reviewer can check a rule in one place and know it holds everywhere.
 | `src/cli/` | One file per command: `serve`, `admin`, `user`, `migrate`, `backup`, `health`, `update`, `doctor`. |
 | `src/bootstrap.rs` | Startup, shared by `serve` and the tests: data directory, config, storage, database and migrations, page templates, setup token. |
 | `src/config.rs`, `src/data_dir.rs` | `config.toml`, environment, flags; the data directory layout. |
+| `src/install_record.rs`, `src/cli/location.rs` | Which data directory a command uses: `--data`/`NANOCLOUD_DATA`, else the installers' record `install.env`, else `./data`. |
 | `src/server/` | The accept loop (`conn.rs`: header and idle timeouts), background jobs, graceful shutdown. |
 | `src/api/` | Routes and handlers. `api/admin/` is the admin console's API. |
 | `src/web/` | The embedded frontend, page access rules, cache headers, CSP. |

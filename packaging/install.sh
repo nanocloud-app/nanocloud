@@ -888,6 +888,13 @@ config_write() {
         if [ "$STORAGE_DIR" != "$DATA_DIR/storage" ]; then
             echo "storage_dir = '$STORAGE_DIR'"
         fi
+        if [ "$SERVICE_KIND" = systemd_system ]; then
+            echo
+            echo "# The service may write only to this folder and the storage folder."
+            echo "# After changing storage_dir, allow the new folder as well, or the"
+            echo "# service fails to start: run 'nanocloud doctor' for the lines to"
+            echo "# add with 'sudo systemctl edit nanocloud'."
+        fi
         if [ "$SHARED" = yes ]; then
             echo
             echo "# New files and folders are writable by the group, for sharing the"
@@ -1132,12 +1139,15 @@ service_setup_link() {
 
 # ------------------------------------------------------------ manifest
 
-# manifest_write: what was installed where, for the uninstaller.
+# manifest_write: what was installed where, for the uninstaller and for
+# nanocloud itself, which takes DATA_DIR as the default data directory of
+# every command (src/install_record.rs reads this format).
 manifest_write() {
     dir=$(manifest_dir "$MODE")
     mkdir -p "$dir"
     {
-        echo "# Written by install.sh; read by the uninstaller."
+        echo "# Written by install.sh; read by the uninstaller and by nanocloud,"
+        echo "# whose commands use DATA_DIR unless given --data."
         echo "MODE='$MODE'"
         echo "VERSION='$VERSION'"
         echo "BIN_DIR='$BIN_DIR'"

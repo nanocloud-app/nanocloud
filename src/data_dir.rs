@@ -25,10 +25,10 @@ use crate::config::{self, Config};
 /// message already includes it: as a source, `{:#}` would print it twice.
 #[derive(Debug, thiserror::Error)]
 pub enum DataDirError {
-    #[error("cannot create directory {path}: {cause}{hint}", hint = hint(cause))]
+    #[error("cannot create directory {path}: {cause}{hint}", hint = hint(path, cause))]
     Create { path: PathBuf, cause: io::Error },
 
-    #[error("directory {path} is not writable: {cause}{hint}", hint = hint(cause))]
+    #[error("directory {path} is not writable: {cause}{hint}", hint = hint(path, cause))]
     NotWritable { path: PathBuf, cause: io::Error },
 
     #[error("{path} exists but is not a directory")]
@@ -114,14 +114,76 @@ fn check_writable(dir: &Path) -> Result<(), DataDirError> {
     }
 }
 
-/// Extra advice for the most common cause of failure.
-fn hint(err: &io::Error) -> &'static str {
-    if err.kind() == io::ErrorKind::PermissionDenied {
-        "\n  hint: check the owner and permissions of the directory; with Docker, \
-         make sure the mounted volume is writable by the container user"
-    } else {
-        ""
+/// `true` if `dir` holds a NanoCloud: a `config.toml` or a database.
+pub fn holds_nanocloud(dir: &Path) -> bool {
+    dir.join(config::CONFIG_FILE_NAME).is_file() || config::db_file(dir).is_file()
+}
+
+/// `true` if both paths name the same directory.
+pub fn same_dir(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
     }
+}
+
+/// Extra advice for the most common causes of failure.
+fn hint(path: &Path, err: &io::Error) -> String {
+    // systemd sets INVOCATION_ID for every unit it starts.
+    let under_systemd = std::env::var_os("INVOCATION_ID").is_some();
+    match err.kind() {
+        // The unit's ProtectSystem=strict: everything outside its
+        // ReadWritePaths= is read-only, whatever the permissions say.
+        io::ErrorKind::ReadOnlyFilesystem if under_systemd => format!(
+            "\n  hint: the systemd service may write only to the folders in ReadWritePaths= of \
+             its unit.\n{}",
+            systemd_allow_advice(path, "  ")
+        ),
+        // ProtectHome=yes hides /home, /root and /run/user from the service.
+        io::ErrorKind::PermissionDenied if under_systemd && under_home(path) => format!(
+            "\n  hint: the systemd service cannot see the folders in /home unless its unit allows \
+             it.\n{}",
+            systemd_allow_advice(path, "  ")
+        ),
+        io::ErrorKind::PermissionDenied => "\n  hint: check the owner and permissions of the \
+             directory; with Docker, make sure the mounted volume is writable by the container \
+             user"
+            .to_owned(),
+        _ => String::new(),
+    }
+}
+
+/// `true` for a path in the folders systemd's `ProtectHome=` hides.
+pub fn under_home(path: &Path) -> bool {
+    ["/home", "/root", "/run/user"]
+        .iter()
+        .any(|home| path.starts_with(home))
+}
+
+/// How to let the `nanocloud` systemd service write to `dir`, each line
+/// starting with `indent`.
+pub fn systemd_allow_advice(dir: &Path, indent: &str) -> String {
+    let mut lines = vec![
+        "To allow it, run `sudo systemctl edit nanocloud` and add:".to_owned(),
+        "    [Service]".to_owned(),
+        format!("    ReadWritePaths={}", dir.display()),
+    ];
+    if under_home(dir) {
+        lines.push("    ProtectHome=read-only".to_owned());
+    }
+    if !dir.exists() {
+        lines.push(
+            "Create the folder first (as the service's user): systemd allows only existing \
+             folders."
+                .to_owned(),
+        );
+    }
+    lines.push("Then restart it: `sudo systemctl restart nanocloud`".to_owned());
+    lines
+        .iter()
+        .map(|line| format!("{indent}{line}"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(test)]
@@ -157,6 +219,20 @@ mod tests {
             .filter(|e| e.file_name().to_string_lossy().contains("write-test"))
             .count();
         assert_eq!(leftovers, 0);
+    }
+
+    #[test]
+    fn systemd_advice_names_the_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let advice = systemd_allow_advice(tmp.path(), "  ");
+        assert!(advice.contains(&format!("ReadWritePaths={}", tmp.path().display())));
+        assert!(!advice.contains("ProtectHome"));
+        assert!(!advice.contains("Create the folder first"));
+        assert!(advice.lines().all(|line| line.starts_with("  ")));
+
+        let advice = systemd_allow_advice(Path::new("/home/nobody/no-such-folder"), "");
+        assert!(advice.contains("ProtectHome=read-only"));
+        assert!(advice.contains("Create the folder first"));
     }
 
     #[test]

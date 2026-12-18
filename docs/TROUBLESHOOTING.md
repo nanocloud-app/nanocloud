@@ -33,6 +33,15 @@ NanoCloud runs as a user that may not write there. Check the owner with
 - Docker: the user is `10001`, or the one given with `--user`. A host
   folder must be writable by that user.
 
+**`directory … is not writable: Read-only file system (os error 30)`**
+With the systemd service, this almost always means the folder is not in
+the unit's `ReadWritePaths=`: the service may write only there, whatever
+the permissions say. It happens after changing `storage_dir` in
+`config.toml`. The message ends with the lines to add with `sudo systemctl
+edit nanocloud`, and `nanocloud doctor` reports it too (see
+[CONFIGURATION.md](CONFIGURATION.md#with-the-systemd-service)). Without the
+service, the disk itself is mounted read-only.
+
 **`Warning: NanoCloud cannot change N item(s) at the top of the storage`**
 Some folders or files in the storage belong to another user, or are not
 writable for NanoCloud's user. NanoCloud still starts. Run
@@ -63,13 +72,36 @@ restore it.
 **The service keeps restarting**
 Look at `journalctl -u nanocloud -n 50` for the `Error:` line.
 
+## Commands do not find the data
+
+**`no database found at …`**
+The message's next line says which data directory was used and why:
+
+- `(from …/install.env)`: the installation's. The data directory has moved
+  or NanoCloud has never started; correct `DATA_DIR` in that file, or pass
+  `--data`.
+- `(given with --data or NANOCLOUD_DATA)`: check the path, and that
+  `NANOCLOUD_DATA` is not set in your shell by mistake.
+- `(the default: no --data, and no installation record)`: NanoCloud was not
+  installed with the installer, so `./data` of the current directory was
+  used. Pass `--data`.
+
+**`cannot read the database …: permission denied`**
+The data directory belongs to the service's user. Run the command as that
+user, as the message shows (`sudo -u nanocloud nanocloud user list`), or
+with `sudo`.
+
+**`the installation record … has no DATA_DIR`**
+`install.env` was edited or cut short. Fix the `DATA_DIR='…'` line, run the
+installer again, or pass `--data`.
+
 ## The setup link
 
 **Lost, or it has already been used.** While no administrator exists,
 get a new one (the old link stops working):
 
 ```sh
-sudo nanocloud --data /var/lib/nanocloud admin setup-token
+sudo nanocloud admin setup-token
 docker exec nanocloud /nanocloud admin setup-token     # Docker
 ```
 
@@ -82,7 +114,7 @@ address and the published port.
 **Forgotten administrator password:**
 
 ```sh
-sudo nanocloud --data /var/lib/nanocloud admin reset-password
+sudo nanocloud admin reset-password
 ```
 
 This prints a new random password and logs that account out everywhere.

@@ -4,13 +4,13 @@
 //! nobody can log in any more. They are safe while the server is running
 //! (SQLite serializes the writes), including via `docker exec`.
 
-use std::{io::BufRead, path::Path};
+use std::io::BufRead;
 
 use anyhow::{Context, bail};
 use clap::{Args, Subcommand};
 use rusqlite::{Connection, TransactionBehavior};
 
-use super::open_current_db;
+use super::{location::DataLocation, open_current_db};
 use crate::{
     auth::{self, password, setup},
     config::{Config, Overrides},
@@ -62,16 +62,16 @@ pub struct CreateArgs {
     pub password_stdin: bool,
 }
 
-pub fn run(data_dir: &Path, args: &AdminArgs) -> anyhow::Result<()> {
+pub fn run(data: &DataLocation, args: &AdminArgs) -> anyhow::Result<()> {
     match &args.command {
-        AdminCommand::ResetPassword(target) => reset_password(data_dir, target),
-        AdminCommand::Create(create) => create_admin(data_dir, create),
-        AdminCommand::SetupToken => setup_token(data_dir),
+        AdminCommand::ResetPassword(target) => reset_password(data, target),
+        AdminCommand::Create(create) => create_admin(data, create),
+        AdminCommand::SetupToken => setup_token(data),
     }
 }
 
-fn reset_password(data_dir: &Path, args: &PasswordTarget) -> anyhow::Result<()> {
-    let mut conn = open_current_db(data_dir)?;
+fn reset_password(data: &DataLocation, args: &PasswordTarget) -> anyhow::Result<()> {
+    let mut conn = open_current_db(data)?;
     let user = pick_user(&conn, args.user.as_deref())?;
     let (password, generated) = new_password(args.password_stdin)?;
     let hash = password::hash_blocking(&password)?;
@@ -120,10 +120,10 @@ fn pick_user(conn: &Connection, name: Option<&str>) -> anyhow::Result<User> {
     }
 }
 
-fn create_admin(data_dir: &Path, args: &CreateArgs) -> anyhow::Result<()> {
+fn create_admin(data: &DataLocation, args: &CreateArgs) -> anyhow::Result<()> {
     let username = args.user.trim();
     auth::validate_username(username).map_err(anyhow::Error::msg)?;
-    let mut conn = open_current_db(data_dir)?;
+    let mut conn = open_current_db(data)?;
     let (password, generated) = new_password(args.password_stdin)?;
     let hash = password::hash_blocking(&password)?;
 
@@ -162,15 +162,15 @@ fn create_admin(data_dir: &Path, args: &CreateArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn setup_token(data_dir: &Path) -> anyhow::Result<()> {
-    let conn = open_current_db(data_dir)?;
+fn setup_token(data: &DataLocation) -> anyhow::Result<()> {
+    let conn = open_current_db(data)?;
     let Some(token) = setup::issue_if_pending(&conn)? else {
         bail!(
             "setup is already complete. To recover access, use \
              `nanocloud admin reset-password`."
         );
     };
-    let port = Config::load(data_dir, Overrides::default())
+    let port = Config::load(data.dir(), Overrides::default())
         .map(|config| config.port)
         .unwrap_or(crate::config::DEFAULT_PORT);
     println!("Open this link to create the administrator account:");
