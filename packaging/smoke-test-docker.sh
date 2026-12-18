@@ -85,8 +85,12 @@ curl -fsS --max-time 5 "http://127.0.0.1:$port/healthz" >/dev/null ||
     fail "/healthz does not answer on the published port $port"
 echo "ok: /healthz answers on the published port"
 
-# 5. A first start prints the setup link.
-docker logs "$name" 2>&1 | grep -q "/setup?token=" || fail "no setup link in the log"
+# 5. A first start prints the setup link. The log is read into a variable
+#    first: piping `docker logs` straight into `grep -q` fails under
+#    pipefail, since grep exits at the first match and docker logs then
+#    dies of SIGPIPE writing the rest.
+log=$(docker logs "$name" 2>&1)
+grep -q "/setup?token=" <<<"$log" || fail "no setup link in the log"
 echo "ok: setup link printed"
 
 # 6. `docker stop` sends SIGTERM and waits 10 s before it kills the container.
