@@ -186,16 +186,18 @@ Keep it private: whoever opens it first can claim this server.
 ```
 
 Open it, choose a username and a password (at least 8 characters), and you
-are logged in as the administrator. Lost the link? Get a new one:
+are logged in as the administrator. Lost the link? Get a new one (with
+`sudo` for a system-wide installation; a plain binary also needs the
+`--data` it was started with):
 
 ```sh
-nanocloud --data /var/lib/nanocloud admin setup-token
+nanocloud admin setup-token
 ```
 
 Or skip the browser and create the administrator from the command line:
 
 ```sh
-nanocloud --data /var/lib/nanocloud admin create --user alice
+nanocloud admin create --user alice
 ```
 
 ## Next steps

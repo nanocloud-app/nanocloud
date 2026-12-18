@@ -496,7 +496,7 @@ NanoCloud cannot fully work with, with advice. It changes nothing. Run it
 ```sh
 sudo -u nanocloud nanocloud doctor                    # the installer's service
 sudo -u www-data -g www-data nanocloud doctor          # another service user
-nanocloud --data ~/.local/share/nanocloud doctor      # a user installation
+nanocloud doctor                                      # a user installation
 docker exec nanocloud /nanocloud doctor               # Docker
 ```
 

@@ -17,11 +17,34 @@ and `nanocloud --version` for the version.
 
 | Option | Environment | Default | Description |
 |--------|-------------|---------|-------------|
-| `--data <DIR>` | `NANOCLOUD_DATA` | `data` | Data directory: database, `config.toml`, backups and (by default) the storage. Works with every command. |
+| `--data <DIR>` | `NANOCLOUD_DATA` | the installation's, else `data` | Data directory: database, `config.toml`, backups and (by default) the storage. Works with every command. |
+
+Every command finds the data directory the same way; the first that
+applies wins:
+
+1. `--data <DIR>`, or the `NANOCLOUD_DATA` environment variable. The
+   systemd service and the Docker image set it, so `docker exec nanocloud
+   /nanocloud …` finds `/data`.
+2. The installation record, `install.env`, written by the installer:
+   `~/.config/nanocloud/install.env` (`$XDG_CONFIG_HOME/nanocloud`) for a
+   user installation, then `/etc/nanocloud/install.env` for a system-wide
+   one; on Windows `%APPDATA%\nanocloud\install.env`, then
+   `%ProgramData%\nanocloud\install.env`. Its `DATA_DIR` is the data
+   directory. So after an installation, `nanocloud user list` works from any
+   directory, and after a reboot or an update too.
+3. `./data`, relative to the current directory, when NanoCloud was never
+   installed (a plain binary).
+
+The storage folder and the other settings then come from that directory's
+`config.toml`. `serve` and `doctor` print the data directory they use and
+where it came from. If you move the data directory of an installation,
+correct `DATA_DIR` in `install.env` (or pass `--data`).
 
 Maintenance commands (`migrate`, `backup`, `admin`, `user`) never create a
-database. If they report "no database found", you most likely need the right
-`--data` directory.
+database. If they report "no database found", the message says which data
+directory was used and why. If they report "permission denied", run them as
+NanoCloud's user, as the message shows (`sudo -u nanocloud nanocloud user
+list`), or with `sudo`.
 
 Unless noted, commands exit with `0` on success and `1` on error. Usage
 errors exit with `2`.
@@ -153,6 +176,13 @@ Check that NanoCloud can work with the files in the storage, and say why
 not when it cannot. It only reads; nothing is changed. It prints:
 
 - **Process**: the user, groups and umask it runs as.
+- **Service** (only for the data directory of an installed system-wide
+  systemd service): whether the service's sandbox lets it write to the storage
+  folder. With `ProtectSystem=strict` it may write only to the folders in
+  `ReadWritePaths=`, and `ProtectHome=yes` hides `/home`. A storage folder
+  moved in `config.toml` after the installation needs to be added there;
+  the report prints the `systemctl edit` lines to do so. This is a problem
+  the item check below cannot see, since `doctor` runs outside the sandbox.
 - **Storage**: the owner, group and mode of the storage folder, and notes
   about setgid, sticky and default ACLs.
 - **New items**: the permissions new files and folders will get, from
@@ -176,9 +206,9 @@ It reads the same `config.toml` and options as `serve`.
 | `--show <N>` | | `20` | List at most this many problems; all are counted. |
 | `--top-level` | | | Check only the storage folder and the items directly in it (fast; the same check the server makes at start-up). |
 
-When there is no NanoCloud in the given `--data` directory, `doctor` checks
-the data directory of the installed systemd service, so `sudo -u nanocloud
-nanocloud doctor` works without `--data`.
+Like every command, `doctor` checks the installation's data directory
+unless `--data` names another (see [Global option](#global-option)), so
+`sudo -u nanocloud nanocloud doctor` needs no `--data`.
 
 Exit codes (for scripts):
 
@@ -191,7 +221,7 @@ Exit codes (for scripts):
 ```sh
 sudo -u nanocloud nanocloud doctor               # as the systemd service's user
 sudo -u www-data -g ftpusers nanocloud doctor    # as a user and group of your choice
-nanocloud --data ~/.local/share/nanocloud doctor # a user installation
+nanocloud doctor                                 # a user installation
 nanocloud doctor --top-level                     # quick check
 nanocloud doctor --show 200 > report.txt         # list more problems
 docker exec nanocloud /nanocloud doctor          # inside the container
@@ -266,6 +296,7 @@ nanocloud user list
 | Variable | Used by | Purpose |
 |----------|---------|---------|
 | `NANOCLOUD_DATA` | all | Same as `--data` |
+| `XDG_CONFIG_HOME`, `HOME` (`APPDATA`, `ProgramData` on Windows) | all | Where the installation record `install.env` is looked for (see [Global option](#global-option)) |
 | `NANOCLOUD_BIND`, `NANOCLOUD_PORT`, `NANOCLOUD_STORAGE_DIR` | `serve` (`NANOCLOUD_PORT` also `health`, `NANOCLOUD_STORAGE_DIR` also `doctor`) | Same as the matching options |
 | `NANOCLOUD_NEW_FILE_MODE`, `NANOCLOUD_NEW_DIR_MODE` | `serve`, `doctor` | Same as `--new-file-mode`, `--new-dir-mode` |
 | `NANOCLOUD_RELEASES_URL` | `update` | Alternative release source |

@@ -30,6 +30,7 @@ nanocloud/
 │   ├── config.rs                 # Config struct; defaults < config.toml < env NANOCLOUD_* < CLI
 │   ├── config_template.toml      # commented config.toml written on first run
 │   ├── data_dir.rs               # create/check data, storage, uploads, backups dirs
+│   ├── install_record.rs         # read the installers' install.env (user, then system)
 │   ├── bootstrap.rs              # startup sequence shared by `serve` and tests:
 │   │                             #   data dir → config → storage → DB open + migrate → AppState
 │   ├── clock.rs                  # unix-seconds timestamps and their formatting
@@ -218,7 +219,7 @@ nanocloud/
 ## 2. Runtime data directory
 
 ```
-data/                             # --data DIR | NANOCLOUD_DATA | default ./data (Docker: /data)
+data/                             # --data DIR | NANOCLOUD_DATA | install.env DATA_DIR | ./data (Docker: /data)
 ├── config.toml                   # optional; generated with commented defaults on first run
 ├── nanocloud.db (+ -wal, -shm)
 ├── backups/                      # pre-migration / pre-update DB snapshots (last N)

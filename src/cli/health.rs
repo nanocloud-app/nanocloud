@@ -7,13 +7,13 @@
 use std::{
     io::{BufRead, BufReader, Write},
     net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream},
-    path::Path,
     time::Duration,
 };
 
 use anyhow::Context;
 use clap::Args;
 
+use super::location::DataLocation;
 use crate::config::{Config, Overrides};
 
 #[derive(Debug, Args)]
@@ -27,11 +27,11 @@ pub struct HealthArgs {
     pub timeout: u64,
 }
 
-pub fn run(data_dir: &Path, args: &HealthArgs) -> anyhow::Result<()> {
+pub fn run(data: &DataLocation, args: &HealthArgs) -> anyhow::Result<()> {
     // The same settings `serve` would use, so the check finds the server
     // without being told where it is.
     let config = Config::load(
-        data_dir,
+        data.dir(),
         Overrides {
             port: args.port,
             ..Overrides::default()
