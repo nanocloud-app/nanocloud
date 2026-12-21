@@ -10,36 +10,17 @@
 services:
   nanocloud:
     image: souvikranju/nanocloud:latest
-    # To stay on one release (no surprise on `docker compose pull`), use its
-    # version as the tag, without the "v". Pre-releases such as 4.0.0-rc.3
-    # have a tag too, but `latest` only follows final versions.
-    # image: souvikranju/nanocloud:4.0.0
     container_name: nanocloud
     restart: unless-stopped
-    ports:
-      - "8080:8080"
+    network_mode: host
+    # `id -u <user_name>`
+    user: "1000:1000"
     volumes:
-      - nanocloud-data:/data
-    # To keep the files in a directory of this machine instead (for example
-    # a USB disk), mount host directories for both the data and the storage,
-    # and run the server as their owner (see `id -u` and `id -g`). The named
-    # volume above belongs to the image's user 10001, so it cannot be
-    # combined with another user.
-    # volumes:
-    #   - ./data:/data
-    #   - /mnt/usb/media:/data/storage
-    # Example: run as the user `pi`. Look up its ids with `id -u pi` and
-    # `id -g pi` (usually 1000 and 1000), and make it the owner of the host
-    # directories: `chown -R pi:pi ./data`.
-    # user: "1000:1000"
-    # To share those files with other programs (an FTP server, a
-    # downloader) through a group: add the group, and make new files and
-    # folders writable by it (see docs/STORAGE_PERMISSIONS.md).
-    # group_add:
-    #   - "1500"
-    # environment:
-    #   NANOCLOUD_NEW_FILE_MODE: "0664"
-    #   NANOCLOUD_NEW_DIR_MODE: "0775"
-
-volumes:
-  nanocloud-data:
+      - ./data:/data
+      - /mnt/usb/media:/data/storage
+    environment:
+      NANOCLOUD_PORT: "8080"              # TCP port (host networking: this is the host's port)
+    #   NANOCLOUD_BIND: "0.0.0.0"           # address to listen on; "127.0.0.1" = this machine only
+    #   NANOCLOUD_STORAGE_DIR: "/data/storage"   # shared storage directory
+    #   NANOCLOUD_NEW_FILE_MODE: "0664"     # permissions of new files, or "system"
+    #   NANOCLOUD_NEW_DIR_MODE: "0775"      # permissions of new folders, or "system"
