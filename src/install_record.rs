@@ -191,16 +191,26 @@ fn unquote(raw: &str) -> String {
 mod tests {
     use super::*;
 
-    const SYSTEM: &str = "# Written by install.sh; read by the uninstaller.\n\
-        MODE='system'\nVERSION='4.0.0'\nBIN_DIR='/usr/local/bin'\n\
-        DATA_DIR='/var/lib/nanocloud'\nSTORAGE_DIR='/srv/files'\nPORT='80'\n\
-        SERVICE_KIND='systemd_system'\nSERVICE_FILE='/etc/systemd/system/nanocloud.service'\n\
-        SERVICE_NAME='nanocloud'\nSERVICE_USER='alice'\nSERVICE_GROUP='users'\n";
+    /// Prefixed to the fixtures' Unix paths to make them absolute here too:
+    /// `/d` is relative on Windows (no drive), `C:/d` is not.
+    const ROOT: &str = if cfg!(windows) { "C:" } else { "" };
+
+    /// `ROOT` + `path`.
+    fn abs(path: &str) -> PathBuf {
+        PathBuf::from(format!("{ROOT}{path}"))
+    }
 
     #[test]
     fn reads_a_system_record() {
-        let record = parse(Path::new("/etc/nanocloud/install.env"), SYSTEM).unwrap();
-        assert_eq!(record.data_dir, Path::new("/var/lib/nanocloud"));
+        let text = format!(
+            "# Written by install.sh; read by the uninstaller.\n\
+            MODE='system'\nVERSION='4.0.0'\nBIN_DIR='/usr/local/bin'\n\
+            DATA_DIR='{ROOT}/var/lib/nanocloud'\nSTORAGE_DIR='/srv/files'\nPORT='80'\n\
+            SERVICE_KIND='systemd_system'\nSERVICE_FILE='/etc/systemd/system/nanocloud.service'\n\
+            SERVICE_NAME='nanocloud'\nSERVICE_USER='alice'\nSERVICE_GROUP='users'\n"
+        );
+        let record = parse(Path::new("/etc/nanocloud/install.env"), &text).unwrap();
+        assert_eq!(record.data_dir, abs("/var/lib/nanocloud"));
         let service = record.service.unwrap();
         assert_eq!(service.kind, ServiceKind::SystemdSystem);
         assert_eq!(service.name, "nanocloud");
@@ -230,21 +240,26 @@ mod tests {
 
     #[test]
     fn no_service_and_old_records() {
-        let record = parse(Path::new("r"), "DATA_DIR='/d'\nSERVICE_KIND='none'\n").unwrap();
+        let text = format!("DATA_DIR='{ROOT}/d'\nSERVICE_KIND='none'\n");
+        let record = parse(Path::new("r"), &text).unwrap();
         assert_eq!(record.service, None);
 
         // Before SERVICE_USER, the service ran as the user named like it.
-        let old = "DATA_DIR='/d'\nSERVICE_KIND='systemd_system'\nSERVICE_NAME='nanocloud'\n";
-        let service = parse(Path::new("r"), old).unwrap().service.unwrap();
+        let old = format!(
+            "DATA_DIR='{ROOT}/d'\nSERVICE_KIND='systemd_system'\nSERVICE_NAME='nanocloud'\n"
+        );
+        let service = parse(Path::new("r"), &old).unwrap().service.unwrap();
         assert_eq!(service.user.as_deref(), Some("nanocloud"));
     }
 
     #[test]
     fn quotes_are_undone() {
-        let record = parse(Path::new("r"), "DATA_DIR='/srv/it'\\''s here'\n").unwrap();
-        assert_eq!(record.data_dir, Path::new("/srv/it's here"));
-        let record = parse(Path::new("r"), "  DATA_DIR=/plain  \n").unwrap();
-        assert_eq!(record.data_dir, Path::new("/plain"));
+        let text = format!("DATA_DIR='{ROOT}/srv/it'\\''s here'\n");
+        let record = parse(Path::new("r"), &text).unwrap();
+        assert_eq!(record.data_dir, abs("/srv/it's here"));
+        let text = format!("  DATA_DIR={ROOT}/plain  \n");
+        let record = parse(Path::new("r"), &text).unwrap();
+        assert_eq!(record.data_dir, abs("/plain"));
         // A comment does not count.
         assert!(parse(Path::new("r"), "# DATA_DIR='/x'\n").is_err());
     }
@@ -273,16 +288,13 @@ mod tests {
         assert_eq!(find_in(&files).unwrap(), None);
 
         std::fs::create_dir_all(system.parent().unwrap()).unwrap();
-        std::fs::write(&system, "DATA_DIR='/system'\n").unwrap();
-        assert_eq!(
-            find_in(&files).unwrap().unwrap().data_dir,
-            Path::new("/system")
-        );
+        std::fs::write(&system, format!("DATA_DIR='{ROOT}/system'\n")).unwrap();
+        assert_eq!(find_in(&files).unwrap().unwrap().data_dir, abs("/system"));
 
         std::fs::create_dir_all(user.parent().unwrap()).unwrap();
-        std::fs::write(&user, "DATA_DIR='/user'\n").unwrap();
+        std::fs::write(&user, format!("DATA_DIR='{ROOT}/user'\n")).unwrap();
         let record = find_in(&files).unwrap().unwrap();
-        assert_eq!(record.data_dir, Path::new("/user"));
+        assert_eq!(record.data_dir, abs("/user"));
         assert_eq!(record.file, user);
     }
 
