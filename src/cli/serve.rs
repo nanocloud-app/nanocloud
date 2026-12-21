@@ -175,13 +175,7 @@ fn print_urls(addr: SocketAddr, setup_token: Option<&str>) {
         }
     };
     if version::install_type() == version::InstallType::Docker {
-        // The container's own address and port mean nothing outside it;
-        // only the host knows which port it published.
-        println!("  http://localhost:{}{path}", addr.port());
-        println!(
-            "  (from another device: this machine's address and the port published for {})",
-            addr.port()
-        );
+        print_docker_url(addr.port(), &path);
     } else if addr.ip().is_unspecified() {
         // Listening on all interfaces: localhost always works, and the LAN
         // address is what other devices on the network need.
@@ -193,6 +187,29 @@ fn print_urls(addr: SocketAddr, setup_token: Option<&str>) {
         println!("  {}{path}", url(addr));
     }
     println!();
+}
+
+/// Prints the URL of a server running in a container.
+///
+/// The container's own address and port mean nothing outside it, and only
+/// the host knows which port it published (`-p 80:8080` makes it 80), so
+/// the URL has placeholders rather than an address that may be wrong.
+pub(super) fn print_docker_url(port: u16, path: &str) {
+    for line in docker_url_lines(port, path) {
+        println!("  {line}");
+    }
+}
+
+fn docker_url_lines(port: u16, path: &str) -> [String; 3] {
+    [
+        format!("http://<host>:<port>{path}"),
+        format!(
+            "<host>: this machine's address. <port>: the port published for the container's port {port}"
+        ),
+        format!(
+            "(with `-p 80:{port}`, leave out \":<port>\"; with host networking, it is {port})."
+        ),
+    ]
 }
 
 /// Formats a socket address as an `http://` URL (`SocketAddr`'s display
@@ -220,4 +237,18 @@ fn worker_threads() -> usize {
         .map(|n| n.get())
         .unwrap_or(1)
         .min(MAX_WORKERS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn docker_url_names_the_container_port_without_claiming_it_is_published() {
+        let lines = docker_url_lines(8080, "/setup?token=abc");
+        assert_eq!(lines[0], "http://<host>:<port>/setup?token=abc");
+        assert!(lines[1].contains("container's port 8080"));
+        assert!(lines[2].contains("-p 80:8080"));
+        assert!(!lines.iter().any(|line| line.contains("localhost")));
+    }
 }
