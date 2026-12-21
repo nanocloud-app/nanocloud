@@ -124,7 +124,9 @@ impl DataLocation {
     }
 }
 
-#[cfg(test)]
+// The fixtures use Unix absolute paths ("/srv/nc"), which are not absolute on
+// Windows.
+#[cfg(all(test, unix))]
 mod tests {
     use std::path::Path;
 
@@ -150,7 +152,6 @@ mod tests {
         })
     }
 
-    #[cfg(unix)]
     #[test]
     fn given_beats_the_record_beats_the_default() {
         let given = DataLocation::resolve_with(
@@ -176,7 +177,6 @@ mod tests {
         assert!(plain.dir().ends_with("data"));
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_broken_record_matters_only_without_data() {
         let err = DataLocation::resolve_with(None, broken()).unwrap_err();
@@ -186,7 +186,6 @@ mod tests {
         assert!(given.record().is_none());
     }
 
-    #[cfg(unix)]
     #[test]
     fn data_matching_the_record_is_the_installation() {
         let given = DataLocation::resolve_with(
