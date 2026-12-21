@@ -192,7 +192,7 @@ nanocloud/
 │
 ├── packaging/
 │   ├── Dockerfile                # FROM scratch + musl binary, user 10001, VOLUME /data, HEALTHCHECK
-│   ├── docker-compose.yml        # named volume, optional host storage mount
+│   ├── docker-compose.yml        # host directories, user 1000:1000, host networking
 │   ├── nanocloud.service         # hardened systemd unit (StateDirectory=/var/lib/nanocloud)
 │   ├── DOCKERHUB.md              # Docker Hub description
 │   ├── install.sh / install.ps1  # installers: download, SHA256SUMS, version check, service setup
