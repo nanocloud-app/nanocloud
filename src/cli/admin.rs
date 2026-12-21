@@ -20,6 +20,7 @@ use crate::{
         users::{self, NewUser, Role, User, UserError},
     },
     perms::Permissions,
+    version,
 };
 
 #[derive(Debug, Args)]
@@ -175,7 +176,12 @@ fn setup_token(data: &DataLocation) -> anyhow::Result<()> {
         .unwrap_or(crate::config::DEFAULT_PORT);
     println!("Open this link to create the administrator account:");
     println!();
-    println!("  http://<this-server>:{port}/setup?token={token}");
+    let path = format!("/setup?token={token}");
+    if version::install_type() == version::InstallType::Docker {
+        super::serve::print_docker_url(port, &path);
+    } else {
+        println!("  http://<this-server>:{port}{path}");
+    }
     println!();
     println!("Any earlier setup link no longer works.");
     Ok(())
