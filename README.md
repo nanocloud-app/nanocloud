@@ -1,8 +1,6 @@
 <div align="center">
 
-<img src="web/assets/images/logo.png" alt="NanoCloud logo" width="120">
-
-# NanoCloud
+# <img src="web/assets/images/logo.png" alt="" width="48" align="center"> NanoCloud
 
 **Point it at a folder. Get a web-based file manager.**
 
