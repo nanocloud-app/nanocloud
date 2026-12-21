@@ -24,7 +24,7 @@ import { updateSelectionButtonStates } from './ui/list.js';
 import { parentPath, sanitizeSegment, formatBytes, extractFilesFromDataTransfer, extractFilesFromFileList } from './utils.js';
 import { initProgress, showFab } from './ui/progress.js';
 import { initList, fetchAndRenderList, handleItemClick, buildContextMenuItems } from './ui/list.js';
-import { initToast, showSuccess, showError, showInfo } from './ui/toast.js';
+import { initToast, showError, showInfo, showPending } from './ui/toast.js';
 import { requestRefresh as stateRequestRefresh, setCurrentPathWithRefresh } from './state.js';
 import { getMe, logout, createFolder } from './api.js';
 import { navigateTo, pathFromHash, replaceFolder } from './nav.js';
@@ -449,12 +449,13 @@ async function handleCreateFolder() {
     return;
   }
 
+  const pending = showPending(`Creating folder "${trimmed}"…`);
   try {
     await createFolder(getCurrentPath(), trimmed);
-    showSuccess(`Created folder "${trimmed}".`);
+    pending.resolve('success', `Created folder "${trimmed}".`);
     stateRequestRefresh(true);
   } catch (err) {
-    showError(`Error creating folder: ${err.message || err}`);
+    pending.resolve('error', `Error creating folder: ${err.message || err}`);
   }
 }
 

@@ -1381,9 +1381,56 @@
   color: white;
 }
 
+.toast.pending {
+  border-left-color: var(--primary-500);
+}
+
+/* The icon of a running operation is a spinner. */
+.toast.pending .toast-icon {
+  border: 2px solid var(--color-border-primary);
+  border-top-color: var(--primary-500);
+  animation: spin 1s linear infinite;
+}
+
 .toast-content {
   flex: 1;
   min-width: 0;
+}
+
+/* ===== PENDING OPERATIONS ===== */
+/* A row being deleted ignores clicks at once; it dims and shows a spinner
+   only if the operation takes a moment, so quick ones do not flash.
+   `li.` outranks the row classes' own transitions, some defined later. */
+li.is-pending {
+  position: relative;
+  pointer-events: none;
+  opacity: 0.5;
+  transition: opacity var(--transition-fast) 300ms;
+}
+
+li.is-pending::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: var(--space-3);
+  width: 14px;
+  height: 14px;
+  margin-top: -7px;
+  border: 2px solid var(--color-border-primary);
+  border-top-color: var(--primary-500);
+  border-radius: 50%;
+  animation: spin 1s linear infinite, pending-reveal 0s 300ms both;
+}
+
+@keyframes pending-reveal {
+  from { visibility: hidden; }
+  to   { visibility: visible; }
+}
+
+/* The move modal's folder tree while a move runs. */
+.folder-tree.is-locked {
+  pointer-events: none;
+  opacity: 0.6;
 }
 
 .toast-message {

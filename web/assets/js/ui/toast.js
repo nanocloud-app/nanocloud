@@ -5,6 +5,15 @@
 /** @type {HTMLElement|null} */ let toastContainer = null;
 /** @type {number} */ let toastIdCounter = 0;
 
+/** How long each kind of toast stays up by default, in milliseconds. */
+const DURATIONS = { success: 4000, error: 7000, warning: 5000, info: 4000 };
+
+/**
+ * A pending toast appears only once an operation has run this long, so
+ * quick operations do not flash a spinner.
+ */
+export const PENDING_DELAY_MS = 300;
+
 /**
  * Initialize the toast notification system
  * @param {{toastContainer: HTMLElement}} refs
@@ -58,20 +67,10 @@ export function showToast(message, type = 'info', duration = 5000, allowClose = 
   messageEl.textContent = message;
   content.appendChild(messageEl);
 
-  // Create close button if allowed
-  let closeBtn = null;
-  if (allowClose) {
-    closeBtn = document.createElement('button');
-    closeBtn.className = 'toast-close';
-    closeBtn.innerHTML = '×';
-    closeBtn.setAttribute('aria-label', 'Close notification');
-    closeBtn.addEventListener('click', () => dismissToast(toastId));
-  }
-
   // Assemble toast
   toast.appendChild(icon);
   toast.appendChild(content);
-  if (closeBtn) toast.appendChild(closeBtn);
+  if (allowClose) toast.appendChild(createCloseButton(toastId));
 
   // Add to container
   toastContainer.appendChild(toast);
@@ -81,14 +80,73 @@ export function showToast(message, type = 'info', duration = 5000, allowClose = 
     toast.classList.add('visible');
   });
 
-  // Auto-dismiss if duration is set
-  if (duration > 0) {
-    setTimeout(() => {
-      dismissToast(toastId);
-    }, duration);
-  }
-
+  scheduleDismiss(toastId, duration);
   return toastId;
+}
+
+/** The × button of a toast. */
+function createCloseButton(toastId) {
+  const closeBtn = document.createElement('button');
+  closeBtn.className = 'toast-close';
+  closeBtn.textContent = '×';
+  closeBtn.setAttribute('aria-label', 'Close notification');
+  closeBtn.addEventListener('click', () => dismissToast(toastId));
+  return closeBtn;
+}
+
+/** Dismisses a toast after `duration` ms (0 = never). */
+function scheduleDismiss(toastId, duration) {
+  if (duration > 0) {
+    setTimeout(() => dismissToast(toastId), duration);
+  }
+}
+
+/**
+ * Shows that an operation is running. Nothing appears unless the operation
+ * takes longer than PENDING_DELAY_MS; after that a toast with a spinner
+ * stays up until the handle is resolved.
+ *
+ * `resolve` turns the pending toast into the result in place, or shows the
+ * result as a normal toast if the pending one never appeared. Calling it
+ * again shows further toasts (e.g. per-item failures). `dismiss` removes
+ * the pending toast without a result.
+ *
+ * @param {string} message - e.g. 'Deleting 3 items…'
+ * @returns {{resolve: (type: 'success'|'error'|'warning'|'info', message: string) => string,
+ *   dismiss: () => void}}
+ */
+export function showPending(message) {
+  let toastId = null;
+  let settled = false;
+  const timer = setTimeout(() => {
+    toastId = showToast(message, 'pending', 0, false);
+  }, PENDING_DELAY_MS);
+
+  const settle = () => {
+    settled = true;
+    clearTimeout(timer);
+  };
+
+  return {
+    resolve(type, text) {
+      const toast = !settled && toastId ? document.getElementById(toastId) : null;
+      settle();
+      if (!toast) return showToast(text, type, DURATIONS[type]);
+
+      toast.classList.replace('pending', type);
+      toast.querySelector('.toast-icon').textContent = getToastIcon(type);
+      toast.querySelector('.toast-message').textContent = text;
+      toast.appendChild(createCloseButton(toastId));
+      scheduleDismiss(toastId, DURATIONS[type]);
+      return toastId;
+    },
+    dismiss() {
+      // After resolve the toast shows the result and dismisses itself.
+      if (settled) return;
+      settle();
+      if (toastId) dismissToast(toastId);
+    },
+  };
 }
 
 /**
@@ -129,7 +187,7 @@ export function dismissAllToasts() {
  * @param {number} [duration=4000]
  * @returns {string} Toast ID
  */
-export function showSuccess(message, duration = 4000) {
+export function showSuccess(message, duration = DURATIONS.success) {
   return showToast(message, 'success', duration);
 }
 
@@ -139,7 +197,7 @@ export function showSuccess(message, duration = 4000) {
  * @param {number} [duration=7000]
  * @returns {string} Toast ID
  */
-export function showError(message, duration = 7000) {
+export function showError(message, duration = DURATIONS.error) {
   return showToast(message, 'error', duration);
 }
 
@@ -149,7 +207,7 @@ export function showError(message, duration = 7000) {
  * @param {number} [duration=5000]
  * @returns {string} Toast ID
  */
-export function showWarning(message, duration = 5000) {
+export function showWarning(message, duration = DURATIONS.warning) {
   return showToast(message, 'warning', duration);
 }
 
@@ -159,17 +217,18 @@ export function showWarning(message, duration = 5000) {
  * @param {number} [duration=4000]
  * @returns {string} Toast ID
  */
-export function showInfo(message, duration = 4000) {
+export function showInfo(message, duration = DURATIONS.info) {
   return showToast(message, 'info', duration);
 }
 
 /**
  * Get appropriate icon for toast type
- * @param {'success'|'error'|'warning'|'info'} type
+ * @param {'success'|'error'|'warning'|'info'|'pending'} type
  * @returns {string}
  */
 function getToastIcon(type) {
   switch (type) {
+    case 'pending': return ''; // the icon is a CSS spinner
     case 'success': return '✓';
     case 'error': return '✕';
     case 'warning': return '⚠';
