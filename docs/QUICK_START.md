@@ -212,4 +212,36 @@ nanocloud admin create --user alice
   shows them at once.
 - **Use HTTPS** before you expose NanoCloud to the internet: see [HTTPS.md](HTTPS.md).
 - **Coming from v3?** See [UPGRADING_FROM_V3.md](UPGRADING_FROM_V3.md).
+- **Find your way around faster** with the
+  [keyboard shortcuts and gestures](#keyboard-shortcuts-and-gestures).
 - **Something wrong?** See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+
+## Keyboard shortcuts and gestures
+
+Press **F1** inside NanoCloud to see these in the app.
+
+### Keyboard
+
+| Shortcut | Action |
+|----------|--------|
+| `Ctrl/Cmd + U` | Open the upload dialog |
+| `Ctrl/Cmd + A` | Select all items |
+| `Ctrl/Cmd + Click` | Toggle the selection of an item |
+| `Shift + Click` | Select a range |
+| `F5` or `Ctrl/Cmd + R` | Refresh the listing |
+| `Delete` | Delete the selected items |
+| `Backspace` | Go up one folder (clears the selection first) |
+| `F2` | Rename the selected item |
+| `Escape` | Deselect all / close dialogs |
+| `F1` | Info and help |
+
+### Mouse and touch
+
+| Action | Result |
+|--------|--------|
+| Mouse back button | Go up one folder |
+| Browser back / swipe back | Go to the previous folder |
+| Right-click, or press and hold a selected item | Context menu |
+| Press and hold an unselected item (500 ms) | Start selecting |
+| Tap while items are selected | Toggle the selection |
+| Drag files or folders onto the page | Upload them |
