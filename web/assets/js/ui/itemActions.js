@@ -9,8 +9,10 @@ import { listFolder, renameItem, moveItems, deleteItems, contentUrl } from '../a
 import { folderLink } from '../nav.js';
 import { getCurrentPath, requestRefresh, showHiddenItems } from '../state.js';
 import { joinPath } from '../utils.js';
+import { MODAL_HIDDEN_CLASS } from '../constants.js';
 import { openModal, closeModal } from './modal.js';
-import { showSuccess, showError, showWarning } from './toast.js';
+import { showSuccess, showError, showWarning, showPending } from './toast.js';
+import { setButtonBusy, setDisabled, setItemsPending } from './busy.js';
 import { getSelectedItems, deselectAll } from './selection.js';
 import { getSearchMode, removeSearchResult, renameSearchResult, moveSearchResult } from './filterSort.js';
 
@@ -43,21 +45,37 @@ function plural(count, noun = 'item') {
  * Reports a batch result (`{done, failed}` from api.js) with toasts.
  * @param {{done: string[], failed: Array<{path: string, message: string}>}} result
  * @param {string} pastTense - e.g. 'deleted'
+ * @param {ReturnType<typeof showPending>|null} [pending] - When given, the
+ *   first message replaces this pending toast.
  */
-function reportBatch(result, pastTense) {
+function reportBatch(result, pastTense, pending = null) {
+  const report = (type, message) => {
+    if (pending) pending.resolve(type, message);
+    else if (type === 'success') showSuccess(message);
+    else showError(message);
+  };
+
   const { done, failed } = result;
   if (done.length === 1 && failed.length === 0) {
-    showSuccess(`${capitalize(pastTense)} "${baseName(done[0])}"`);
+    report('success', `${capitalize(pastTense)} "${baseName(done[0])}"`);
   } else if (done.length > 0) {
-    showSuccess(`Successfully ${pastTense} ${plural(done.length)}`);
+    report('success', `Successfully ${pastTense} ${plural(done.length)}`);
   }
 
   failed.slice(0, MAX_FAILURE_TOASTS).forEach(failure => {
-    showError(`"${baseName(failure.path)}": ${failure.message}`);
+    report('error', `"${baseName(failure.path)}": ${failure.message}`);
   });
   if (failed.length > MAX_FAILURE_TOASTS) {
-    showError(`${plural(failed.length)} could not be ${pastTense}`);
+    report('error', `${plural(failed.length)} could not be ${pastTense}`);
   }
+  pending?.dismiss();
+}
+
+/** "Deleting "a.txt"…" / "Deleting 3 items…". */
+function pendingMessage(verb, items) {
+  return items.length === 1
+    ? `${verb} "${items[0].name}"…`
+    : `${verb} ${plural(items.length)}…`;
 }
 
 function capitalize(text) {
@@ -209,9 +227,12 @@ export async function deleteSelectedItems(targetItems = null) {
 
 /** Deletes items in one request and updates the UI. */
 async function deleteAndReport(items) {
+  const ids = items.map(item => item.fullPath || item.name);
+  setItemsPending(ids, true);
+  const pending = showPending(pendingMessage('Deleting', items));
   try {
     const result = await deleteItems(items.map(itemPath));
-    reportBatch(result, 'deleted');
+    reportBatch(result, 'deleted', pending);
 
     // requestRefresh only reloads the open folder, so deep search results
     // are updated by hand.
@@ -223,8 +244,11 @@ async function deleteAndReport(items) {
         .forEach(item => removeSearchResult(item.fullPath || item.name));
     }
   } catch (err) {
-    showError(`Error deleting: ${err.message || err}`);
+    pending.resolve('error', `Error deleting: ${err.message || err}`);
   }
+  // Rows that were not deleted take clicks again; the refresh below
+  // redraws the list anyway.
+  setItemsPending(ids, false);
   requestRefresh(true);
 }
 
@@ -299,7 +323,12 @@ export async function renameSelectedItem(targetItem = null) {
       return;
     }
     
+    // While the request runs the modal cannot be closed: its buttons are
+    // shared with the next rename, which must not see this one's state.
     busy = true;
+    const locked = [renameCancelBtn, renameModalClose, renameInput];
+    setButtonBusy(renameConfirmBtn, 'Renaming…');
+    setDisabled(locked, true);
     try {
       await renameItem(itemPath(item), newName);
       // Done with this modal: its listeners must not fire for the next one.
@@ -322,6 +351,10 @@ export async function renameSelectedItem(targetItem = null) {
       renameModalMessages.replaceChildren(msg);
     } finally {
       busy = false;
+      setButtonBusy(renameConfirmBtn, null);
+      setDisabled(locked, false);
+      // Still open after an error: let the user correct the name.
+      if (!renameModal.classList.contains(MODAL_HIDDEN_CLASS)) renameInput.focus();
     }
   };
   
@@ -420,7 +453,12 @@ export async function moveSelectedItems(targetItems = null) {
       return;
     }
 
+    // As in rename: the modal stays open, and locked, until the request ends.
     busy = true;
+    const locked = [moveCancelBtn, moveModalClose];
+    setButtonBusy(moveConfirmBtn, toMove.length === 1 ? 'Moving…' : `Moving ${plural(toMove.length)}…`);
+    setDisabled(locked, true);
+    folderTree.classList.add('is-locked');
     try {
       const result = await moveItems(toMove.map(itemPath), selectedPath);
       reportBatch(result, 'moved');
@@ -442,6 +480,9 @@ export async function moveSelectedItems(targetItems = null) {
       showModalError(`Error: ${err.message || err}`);
     } finally {
       busy = false;
+      setButtonBusy(moveConfirmBtn, null);
+      setDisabled(locked, false);
+      folderTree.classList.remove('is-locked');
     }
   };
 
