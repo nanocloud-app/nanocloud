@@ -129,8 +129,8 @@ pub fn token_from_headers(headers: &HeaderMap) -> Option<&str> {
 
 /// Whether the session cookie gets the `Secure` attribute.
 ///
-/// `auto` (the default) follows the connection: HTTPS directly or through a
-/// trusted reverse proxy → `Secure`. Over plain HTTP the attribute must be
+/// `auto` (the default) follows the connection: HTTPS through a trusted
+/// reverse proxy → `Secure`. Over plain HTTP the attribute must be
 /// left off, or the browser would drop the cookie and login would fail.
 pub fn cookie_is_secure(config: &Config, client: &Client) -> bool {
     match config.cookie_secure {

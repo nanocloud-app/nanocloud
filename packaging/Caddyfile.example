@@ -13,3 +13,12 @@
 files.example.com {
 	reverse_proxy 127.0.0.1:8080
 }
+
+# At home without a domain, Caddy can use its own certificate authority
+# instead (each device installs Caddy's root certificate once; see the
+# section "At home without a domain" in docs/HTTPS.md):
+#
+# nanocloud.home.arpa, 192.168.1.20 {
+# 	tls internal
+# 	reverse_proxy 127.0.0.1:8080
+# }

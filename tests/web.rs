@@ -286,5 +286,5 @@ async fn info_reports_version_and_build() {
     ));
     assert!(info["platform"].as_str().unwrap().contains('-'));
     assert!(info["capabilities"]["thumbnails"].is_boolean());
-    assert!(info["capabilities"]["tls"].is_boolean());
+    assert!(info["capabilities"].get("tls").is_none());
 }

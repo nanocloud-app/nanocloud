@@ -116,7 +116,7 @@ address browse your files.
 | [Configuration](docs/CONFIGURATION.md) | Settings, another disk for your files, ports. |
 | [Command-line reference](docs/CLI.md) | Every command: `serve`, `update`, `backup`, `admin`, ... |
 | [Storage permissions](docs/STORAGE_PERMISSIONS.md) | Sharing the folder with other programs and people. |
-| [HTTPS](docs/HTTPS.md) | Running behind Caddy or nginx. |
+| [HTTPS](docs/HTTPS.md) | HTTPS through a reverse proxy or tunnel: Caddy, nginx, Tailscale, Cloudflare, or at home without a domain. |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Common problems and their fixes. |
 | [Security](docs/SECURITY.md) | What NanoCloud protects against, and reporting a vulnerability. |
 | [API](docs/API.md) | The HTTP API, for scripts. |
