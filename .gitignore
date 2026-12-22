@@ -5,12 +5,6 @@
 # `nanocloud serve` defaults to ./data when run from the repo root.
 /data/
 
-# ── v3 legacy snapshot: local-only files ─────────────────────────
-legacy/config/local.php
-legacy/storage/*
-!legacy/storage/.gitkeep
-legacy/.temp/
-
 # ── IDE / editor files ───────────────────────────────────────────
 .vscode/
 .idea/
