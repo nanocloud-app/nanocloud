@@ -118,7 +118,7 @@ Needs no login.
 {
   "version": "4.0.0", "build": "3f9a…", "installType": "binary",
   "platform": "linux-arm64",
-  "capabilities": { "thumbnails": false, "tls": false }
+  "capabilities": { "thumbnails": false }
 }
 ```
 

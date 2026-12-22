@@ -40,7 +40,6 @@ pub struct Info {
 #[derive(Serialize)]
 pub struct Capabilities {
     pub thumbnails: bool,
-    pub tls: bool,
 }
 
 pub async fn info(State(state): State<AppState>) -> AppResult<impl IntoResponse> {
@@ -51,7 +50,6 @@ pub async fn info(State(state): State<AppState>) -> AppResult<impl IntoResponse>
         platform: version::platform(),
         capabilities: Capabilities {
             thumbnails: cfg!(feature = "thumbnails"),
-            tls: cfg!(feature = "tls"),
         },
     };
     // Must never come from a cache: its whole point is to detect changes.

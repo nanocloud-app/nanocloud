@@ -125,7 +125,8 @@ impl Client {
 
         let Some(peer_ip) = peer.filter(|ip| is_trusted(*ip)) else {
             // Direct connection (or an untrusted hop): headers are ignored.
-            // Built-in TLS, once there is any, will set `https` here.
+            // NanoCloud itself speaks plain HTTP only, so a direct
+            // connection is never HTTPS.
             return Self {
                 ip: peer,
                 https: false,

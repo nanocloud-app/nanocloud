@@ -27,8 +27,8 @@
 # backups_to_keep = 3
 
 # When the login cookie is marked "Secure" (sent over HTTPS only):
-#   "auto"   - when the browser connected over HTTPS, directly or through a
-#              trusted reverse proxy. Login works on http://LAN-IP and https://.
+#   "auto"   - when the browser connected over HTTPS, through a trusted
+#              reverse proxy. Login works on http://LAN-IP and https://.
 #   "always" - always (plain-HTTP logins will not work).
 #   "never"  - never.
 # cookie_secure = "auto"

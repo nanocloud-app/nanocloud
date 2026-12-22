@@ -14,7 +14,6 @@ exclude = ["legacy/", "*.md"]
 default = []
 # Optional features, reserved for later releases (not implemented yet).
 thumbnails = []
-tls = []
 
 [dependencies]
 # HTTP server stack

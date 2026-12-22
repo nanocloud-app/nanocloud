@@ -49,9 +49,10 @@ const DEFAULT_TRUSTED_PROXIES: [&str; 2] = ["127.0.0.1", "::1"];
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CookieSecure {
-    /// Per request: only when the browser connected over HTTPS (directly, or
-    /// through a trusted proxy that says so in `X-Forwarded-Proto`). Login
-    /// then works on both `http://LAN-IP` and `https://` addresses.
+    /// Per request: only when the browser connected over HTTPS, i.e. through
+    /// a trusted proxy that says so in `X-Forwarded-Proto` (NanoCloud itself
+    /// speaks plain HTTP). Login then works on both `http://LAN-IP` and
+    /// `https://` addresses.
     Auto,
     /// Always. Plain-HTTP logins stop working (browsers drop the cookie).
     Always,

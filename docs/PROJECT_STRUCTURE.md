@@ -13,7 +13,7 @@ Principles:
 
 ```
 nanocloud/
-├── Cargo.toml                    # package "nanocloud", features: thumbnails, tls
+├── Cargo.toml                    # package "nanocloud", feature: thumbnails
 ├── build.rs                      # passes the target triple to the code (release platform names)
 ├── Cargo.lock                    # committed (binary crate)
 ├── rust-toolchain.toml           # pinned stable toolchain
@@ -71,7 +71,7 @@ nanocloud/
 │   │   ├── mod.rs                # username rules
 │   │   ├── password.rs           # argon2id hash/verify, tuned params
 │   │   ├── token.rs              # random tokens, sha256-at-rest helpers
-│   │   ├── session.rs            # cookie build/parse, Secure=auto (direct TLS / trusted proxy)
+│   │   ├── session.rs            # cookie build/parse, Secure=auto (HTTPS via a trusted proxy)
 │   │   ├── principal.rs          # Principal { Admin(User) | User(User) | Public(perms) } + Axum
 │   │   │                         #   extractors (Principal, CurrentSession, SignedIn, Admin)
 │   │   ├── accounts.rs           # admin account changes: no self-lockout, an enabled admin remains, audited
