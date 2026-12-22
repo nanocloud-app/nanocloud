@@ -18,7 +18,6 @@
 #   docker     the container image is built and run, through docker-test.yml
 #
 # Also runs for a merge queue (merge_group) and by hand (workflow_dispatch).
-# The legacy/ v3 snapshot is not part of the Rust build and is ignored here.
 
 name: CI
 
