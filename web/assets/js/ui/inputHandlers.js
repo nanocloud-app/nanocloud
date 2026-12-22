@@ -46,8 +46,7 @@ let callbacks = {
   onRename: null,
   onMove: null,
 
-  // Touch / click
-  onItemClick: null,
+  // Touch
   onMenuBuild: null,
 };
 
@@ -78,7 +77,6 @@ let touchInitialized = false;
  * @param {Function} config.onDelete        - Delete selected items
  * @param {Function} config.onRename        - Rename selected item
  * @param {Function} config.onMove          - Open move modal for selected items
- * @param {Function} config.onItemClick     - Handle item primary click (open/download)
  * @param {Function} config.onMenuBuild     - Build context menu items array
  * @param {HTMLElement} config.fileListEl   - File list container (for touch binding)
  */
@@ -316,15 +314,17 @@ function handleTouchStart(event) {
 }
 
 /**
- * Touch end — fire click if it was a short tap (not a long press).
+ * Touch end — finish a long press. A short tap is left to the browser's own
+ * click, which list.js handles like any other click (open, select, delete
+ * button, search results). Opening the item here as well would act on the
+ * tap twice: once now, and again when the click lands.
  * @param {TouchEvent} event
  */
 function handleTouchEnd(event) {
   lastTouchEndTime = Date.now();
-  const wasLongPress = longPressTriggered;
 
-  if (wasLongPress) {
-    event.preventDefault(); // Prevent ghost click after long press
+  if (longPressTriggered) {
+    event.preventDefault(); // The long press was the action: no click after it
   }
 
   if (touchTimer) {
@@ -334,20 +334,6 @@ function handleTouchEnd(event) {
 
   if (touchStartItem) {
     touchStartItem.classList.remove('selecting');
-
-    const selected = getSelectedItems();
-
-    // Fire click only if:
-    //   1. It was NOT a long press
-    //   2. No items are currently selected (not in selection mode)
-    if (!wasLongPress && selected.size === 0) {
-      const itemId = touchStartItem.dataset.id || touchStartItem.dataset.name;
-      const entry = currentItems.find(item => (item.fullPath || item.name) === itemId);
-      if (entry && callbacks.onItemClick) {
-        callbacks.onItemClick(entry);
-      }
-    }
-
     touchStartItem = null;
     longPressTriggered = false;
   }

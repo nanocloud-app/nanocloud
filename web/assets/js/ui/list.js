@@ -189,7 +189,7 @@ export function initList(refs) {
   // Initialize Context Menu module
   initContextMenu();
 
-  // Setup Event Delegation for Desktop
+  // Event delegation for mouse clicks and touch taps
   if (fileListEl) {
     // Prevent browser text-selection when Shift+Click is used for range selection
     fileListEl.addEventListener('mousedown', (e) => {
@@ -203,13 +203,9 @@ export function initList(refs) {
 }
 
 /**
- * Expose handleItemClick so main.js can pass it as a callback to initInputHandlers().
- * buildContextMenuItems is exported directly on its function declaration below.
- */
-export { handleItemClick };
-
-/**
- * Handle list item interactions via Event Delegation.
+ * Handle list item interactions via Event Delegation. This is the one place
+ * that decides what activating an item does, for mouse clicks and touch taps
+ * alike (a tap arrives as a click; inputHandlers.js only adds long-press).
  * Using a single listener on the parent container avoids attaching thousands of listeners
  * to individual items, significantly improving performance.
  *

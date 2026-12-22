@@ -23,7 +23,7 @@ import { deselectAll } from './ui/selection.js';
 import { updateSelectionButtonStates } from './ui/list.js';
 import { parentPath, sanitizeSegment, formatBytes, extractFilesFromDataTransfer, extractFilesFromFileList } from './utils.js';
 import { initProgress, showFab } from './ui/progress.js';
-import { initList, fetchAndRenderList, handleItemClick, buildContextMenuItems } from './ui/list.js';
+import { initList, fetchAndRenderList, buildContextMenuItems } from './ui/list.js';
 import { initToast, showError, showInfo, showPending } from './ui/toast.js';
 import { requestRefresh as stateRequestRefresh, setCurrentPathWithRefresh } from './state.js';
 import { getMe, logout, createFolder } from './api.js';
@@ -476,7 +476,7 @@ async function initializeApp() {
     setupNavigationEventHandlers();
 
     // Initialize consolidated input handlers (keyboard + touch + mouse buttons)
-    // Must be called AFTER initList() so handleItemClick / buildContextMenuItems are ready
+    // Must be called AFTER initList() so buildContextMenuItems is ready
     initInputHandlers({
       // Global / navigation callbacks
       onUpload:      showModal,
@@ -505,8 +505,8 @@ async function initializeApp() {
         import('./ui/itemActions.js').then(m => m.moveSelectedItems());
       },
 
-      // Touch / click callbacks (from list.js)
-      onItemClick:  handleItemClick,
+      // Long-press menu (from list.js). A tap is an ordinary click, which
+      // list.js handles itself.
       onMenuBuild:  buildContextMenuItems,
 
       // File list element for touch event binding
