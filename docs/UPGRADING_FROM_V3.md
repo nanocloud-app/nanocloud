@@ -20,6 +20,10 @@ it do everything. v4 asks for a login, unless you allow public access (see
   first, or start them again afterwards.
 - **v3 is not touched.** The upgrade only reads from the v3 folder, so you
   can go back by starting the web server again.
+- **Don't use v3's in-app updater** to get v4. Follow the steps below instead.
+- **v3's code and documentation** are kept in
+  [nanocloud-app/nanocloud_v3](https://github.com/nanocloud-app/nanocloud_v3).
+  v3 is no longer developed.
 
 ## 1. Install v4
 
