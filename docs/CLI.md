@@ -122,17 +122,30 @@ nanocloud migrate
 
 ### backup
 
-Write a consistent copy of the database to a file. Safe while the server is
-running. Only the database is copied, **not** the files in the storage
-directory.
+Back up the database and `config.toml` into one `.zip` file. Safe while the
+server is running: the database is copied from a consistent snapshot. The
+files in the storage directory are **not** included; they are plain files,
+so back them up with any tool.
 
 | Argument | Description |
 |----------|-------------|
-| `<FILE>` | Where to write the backup. Must not exist yet. |
+| `[FILE]` | Where to write the backup. Must not exist yet. Default: `backups/nanocloud-backup-<time>.zip` in the data directory, e.g. `nanocloud-backup-20261223T101500Z.zip` (UTC). |
 
 ```sh
-nanocloud backup /backups/nanocloud-$(date +%F).db
+nanocloud backup
+nanocloud backup /backups/nanocloud-$(date +%F).zip
 ```
+
+The archive holds `nanocloud.db`, `config.toml` (if the data directory has
+one) and `manifest.json`: the NanoCloud and schema versions, the platform,
+when and by whom the backup was made, the data and storage directories, and
+the size and SHA-256 checksum of each file. On Linux and macOS only its
+owner may read it. Keep it private: it contains the accounts (passwords
+only as Argon2 hashes) and the audit log, with IP addresses.
+
+Backups made this way are never deleted automatically, not even in
+`backups/`. Up to NanoCloud 4.0, this command wrote a bare database file
+instead.
 
 ### update
 

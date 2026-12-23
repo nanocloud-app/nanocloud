@@ -53,7 +53,7 @@ pub enum Command {
     Serve(serve::ServeArgs),
     /// Show or apply database schema migrations.
     Migrate(migrate::MigrateArgs),
-    /// Write a consistent copy of the database to a file (safe while running).
+    /// Back up the database and config.toml to a .zip file (safe while running).
     Backup(backup::BackupArgs),
     /// Administrator recovery: reset a password, create an admin, setup link.
     Admin(admin::AdminArgs),

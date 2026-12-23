@@ -48,7 +48,7 @@ pub fn platform_of(triple: &str) -> String {
 /// How this copy of NanoCloud was installed. Decides how updates are
 /// offered: a binary install can update itself, a container is updated by
 /// pulling a new image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum InstallType {
     Binary,

@@ -42,9 +42,10 @@ or the `NANOCLOUD_DATA` environment variable. **Every command takes it**,
 not just `serve`: maintenance commands such as `nanocloud admin
 reset-password` need to find the same database.
 
-To back the whole installation up, copy the data directory. Use
-`nanocloud backup <file>` for a consistent copy of the database while the
-server runs.
+To back the whole installation up, copy the data directory. While the
+server runs, use `nanocloud backup` for a consistent copy of the database
+and `config.toml` (the storage files are not included; see
+[CLI.md](CLI.md#backup)).
 
 ## Server settings
 
@@ -235,7 +236,7 @@ instead: `-p 80:8080`.
 | `nanocloud admin create --user <name>` | Creates another administrator. |
 | `nanocloud admin setup-token` | A new first-run setup link, while no administrator exists. |
 | `nanocloud user list` | Lists the accounts. |
-| `nanocloud backup <file>` | A consistent copy of the database; safe while the server runs. |
+| `nanocloud backup [file]` | The database and `config.toml` in one `.zip` file; safe while the server runs. |
 | `nanocloud migrate --status` | The schema version and its history. NanoCloud upgrades the schema by itself on start, after taking a backup. |
 | `nanocloud health` | Exit code 0 if the server on this machine answers (used by Docker's health check). |
 | `nanocloud update` | Updates the binary to the newest release. See `nanocloud update --help`. |
