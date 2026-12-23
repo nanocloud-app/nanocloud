@@ -1,11 +1,13 @@
 //! HTTP server lifecycle: serve, run background jobs, shut down gracefully.
 
 mod conn;
+mod lifecycle;
+
+pub use lifecycle::Lifecycle;
 
 use std::time::Duration;
 
 use tokio::net::TcpListener;
-use tokio_util::sync::CancellationToken;
 use tower_http::trace::TraceLayer;
 
 use crate::{jobs, state::AppState};
@@ -15,13 +17,14 @@ use crate::{jobs, state::AppState};
 /// so `docker stop` / `systemctl stop` never hang.
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(8);
 
-/// Serves requests on `listener` until Ctrl-C / SIGTERM is received.
+/// Serves requests on `listener` until Ctrl-C / SIGTERM is received, or
+/// [`Lifecycle`] is told to stop.
 ///
 /// Shutdown order: stop accepting connections → let in-flight requests
 /// finish (up to [`DRAIN_TIMEOUT`]) → stop background jobs → checkpoint the
 /// database so it is left as a single, self-contained file.
 pub async fn run(listener: TcpListener, state: AppState) -> anyhow::Result<()> {
-    let shutdown = CancellationToken::new();
+    let shutdown = state.lifecycle.stop_token();
 
     let janitor = tokio::spawn(jobs::run_janitor(state.clone(), shutdown.clone()));
     tokio::spawn({

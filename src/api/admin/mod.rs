@@ -7,8 +7,10 @@
 //! * [`users`]: accounts (create, edit, disable, delete, passwords);
 //! * [`sessions`]: everyone's sessions;
 //! * [`settings`]: runtime settings (public access, limits, ...);
-//! * [`overview`]: the status page and the audit log.
+//! * [`overview`]: the status page and the audit log;
+//! * [`backup`]: backups, and restoring one.
 
+mod backup;
 mod overview;
 mod sessions;
 mod settings;
@@ -16,6 +18,7 @@ mod users;
 
 use axum::{
     Router,
+    extract::DefaultBodyLimit,
     routing::{delete, get, patch, post},
 };
 
@@ -33,4 +36,14 @@ pub fn routes() -> Router<AppState> {
         .route("/settings", get(settings::get).patch(settings::update))
         .route("/overview", get(overview::overview))
         .route("/audit", get(overview::audit))
+        .route("/backup", get(backup::download))
+        // The backup is the body, received to a file.
+        .route(
+            "/restore",
+            post(backup::restore).layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/restore/check",
+            post(backup::check).layer(DefaultBodyLimit::disable()),
+        )
 }

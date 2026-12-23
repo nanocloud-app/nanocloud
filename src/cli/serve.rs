@@ -3,6 +3,8 @@
 use std::{
     net::{IpAddr, SocketAddr, UdpSocket},
     path::PathBuf,
+    sync::Arc,
+    time::Duration,
 };
 
 use anyhow::Context;
@@ -15,8 +17,14 @@ use crate::{
     config::{Config, Overrides},
     data_dir,
     fs::modes::CreateMode,
-    server, version,
+    server,
+    state::AppState,
+    version,
 };
+
+/// How long work still running after the server stopped (a database query
+/// on a blocking thread) may take before the runtime is dropped anyway.
+const RUNTIME_SHUTDOWN: Duration = Duration::from_secs(5);
 
 /// Arguments for `nanocloud serve`. Each one overrides `config.toml`.
 #[derive(Debug, Args)]
@@ -69,7 +77,8 @@ impl StorageArgs {
 }
 
 /// Prepares the data directory and database, then runs the server until
-/// shutdown.
+/// shutdown. A restore asked for over the API stops it, is applied, and the
+/// server starts again, in this process.
 pub fn run(data: &DataLocation, args: ServeArgs) -> anyhow::Result<()> {
     println!(
         "Starting NanoCloud {} ({})...",
@@ -85,11 +94,32 @@ pub fn run(data: &DataLocation, args: ServeArgs) -> anyhow::Result<()> {
     };
     println!("Data directory: {} {}", data.dir().display(), data.why());
     // Held until the server has stopped: no second server, and no restore.
-    let _lock = data_dir::lock(data.dir())?;
-    let (state, report) = bootstrap::bootstrap(data.dir(), overrides)?;
-    print_startup_report(&state.config, &report);
-    let setup_token = report.setup_token.clone();
+    let lock = data_dir::lock(data.dir())?;
+    loop {
+        let (state, report) = bootstrap::bootstrap(data.dir(), overrides.clone())?;
+        print_startup_report(&state.config, &report);
+        let lifecycle = Arc::clone(&state.lifecycle);
+        serve_until_stopped(state, report.setup_token.as_deref())?;
 
+        // The runtime is gone, and with it every database connection.
+        let Some((restore, origin)) = lifecycle.take_restore() else {
+            return Ok(());
+        };
+        match restore.apply(&lock, &origin) {
+            Ok(Some(backup)) => tracing::info!(
+                "backup restored; what it replaced is in {}",
+                backup.display()
+            ),
+            Ok(None) => tracing::info!("backup restored"),
+            Err(err) => tracing::error!("restore failed, starting on the current data: {err}"),
+        }
+        println!();
+    }
+}
+
+/// Runs the server on a runtime of its own, dropped (with every task and
+/// whatever they hold) once the server has stopped.
+fn serve_until_stopped(state: AppState, setup_token: Option<&str>) -> anyhow::Result<()> {
     // A small, fixed number of worker threads is plenty for a home server
     // and keeps memory usage predictable on a Raspberry Pi.
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -98,14 +128,16 @@ pub fn run(data: &DataLocation, args: ServeArgs) -> anyhow::Result<()> {
         .build()
         .context("failed to start the async runtime")?;
 
-    runtime.block_on(async {
+    let served = runtime.block_on(async {
         let addr = SocketAddr::new(state.config.bind, state.config.port);
         let listener = TcpListener::bind(addr)
             .await
             .with_context(|| format!("failed to listen on {addr} (is the port already in use?)"))?;
-        print_urls(listener.local_addr()?, setup_token.as_deref());
+        print_urls(listener.local_addr()?, setup_token);
         server::run(listener, state).await
-    })
+    });
+    runtime.shutdown_timeout(RUNTIME_SHUTDOWN);
+    served
 }
 
 /// Reports what startup did: database and storage status.

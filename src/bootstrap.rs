@@ -101,6 +101,7 @@ pub fn bootstrap(
         setup: Arc::new(SetupStatus::new(setup_token.is_none())),
         updates: Arc::new(UpdateCheck::new(Releases::from_env())),
         started_at: clock::now_unix(),
+        lifecycle: Arc::default(),
     };
     let report = StartupReport {
         storage_created: prepared.storage_created,

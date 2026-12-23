@@ -51,8 +51,8 @@ for programs:
 | 401 | `invalid_credentials` | Wrong username or password. |
 | 403 | `forbidden` | Not allowed: missing permission, read-only mode, admin-only, cross-site request, file-system permissions. |
 | 404 | `not_found` | No such item, user, session or upload. Hidden items count as missing for non-admins. |
-| 409 | `conflict` | The name is taken, the move crosses disks, an upload is incomplete, setup has already been done. |
-| 413 | `payload_too_large` | Larger than the upload limit or the request limit. |
+| 409 | `conflict` | The name is taken, the move crosses disks, an upload is incomplete, setup has already been done, a restore is under way. |
+| 413 | `payload_too_large` | Larger than the upload limit, the request limit or the backup limit. |
 | 416 | `range_not_satisfiable` | The `Range` lies beyond the end of the file. |
 | 429 | `too_many_requests` | Too many login attempts, or too many searches at once. `Retry-After` gives the seconds to wait. |
 | 500 | `internal` | A bug or an unexpected server error. The log has the details. |
@@ -497,6 +497,60 @@ for what each one does.
   "users": { "total": 4, "admins": 1, "disabled": 0 }
 }
 ```
+
+### Backups
+
+The same backups as [`nanocloud backup`](CLI.md#backup) and
+[`nanocloud restore`](CLI.md#restore): one `.zip` with the database,
+`config.toml` and a manifest. A backup holds every account's password
+hash and session data, so keep downloads private.
+
+| Request | Answer |
+|---|---|
+| `GET /api/v1/admin/backup` | `200`, the backup as a download. |
+| `POST /api/v1/admin/restore/check` | `200`, what a restore would do. Changes nothing. |
+| `POST /api/v1/admin/restore` | `202`, what the restore does; then the server restarts to apply it. |
+
+`GET /api/v1/admin/backup` answers with `Content-Type: application/zip`
+and `Content-Disposition: attachment; filename="nanocloud-backup-<time>.zip"`,
+and records `backup.create` in the audit log.
+
+The two `POST`s take a backup (a `.zip`, or a `.db` snapshot from
+`backups/`) as the raw request body, with a `Content-Length`, at most
+1 GiB. Add `?keepConfig=true` to restore the database only and keep the
+current `config.toml`. They run every check `nanocloud restore` runs and
+answer:
+
+```json
+{
+  "manifest": { "format": 1, "version": "4.0.0", "schema": 2, "platform": "linux-x64",
+    "install": "binary", "createdAt": 1733600000, "origin": { "via": "admin", "user": "alice" },
+    "dataDir": "/var/lib/nanocloud", "storageDir": "/srv/files", "files": […] },
+  "schemaFrom": 2, "schemaTo": 2, "replacesConfig": true,
+  "storageDir": "/srv/files",
+  "warnings": ["The backup comes from the data directory /home/pi/nanocloud, not /var/lib/nanocloud."]
+}
+```
+
+`manifest` is `null` for a `.db` snapshot. `warnings` are those of
+[`nanocloud restore`](CLI.md#restore), each worth checking first.
+
+After `202`, the server finishes the requests in flight, stops, restores
+the backup as `nanocloud restore` does, and starts again in the same
+process, on the restored data. Every session ends, so everyone logs in
+again. What the restore replaced is backed up to
+`backups/pre-restore-<time>.zip`. If the restore fails, the server
+starts again on the current data and logs why.
+
+Errors:
+
+| Status | Message |
+|---|---|
+| 400 | `The backup must be sent with a Content-Length header.` |
+| 400 | `The uploaded file is not a NanoCloud backup: <reason>`, and the other errors of [`nanocloud restore`](CLI.md#restore), about `the uploaded file`. |
+| 400 | `Expected <N> bytes, but received <M>.` |
+| 409 | `A restore is already under way.` |
+| 413 | `A backup may be at most 1024 MiB large.` |
 
 ### Audit log
 

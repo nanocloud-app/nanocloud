@@ -16,6 +16,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use serde::Serialize;
 use serde_json::json;
 
 use super::{
@@ -50,7 +51,8 @@ pub struct Options {
 }
 
 /// What a restore will do, for whoever decides to go ahead.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Summary {
     /// The backup's manifest; `None` for a plain database file.
     pub manifest: Option<Manifest>,
@@ -70,7 +72,8 @@ pub struct Summary {
 /// Dropping it removes the unpacked copy.
 pub struct Restore {
     data_dir: PathBuf,
-    source: PathBuf,
+    /// What the audit log names the backup.
+    name: String,
     summary: Summary,
     work: WorkDir,
 }
@@ -80,7 +83,17 @@ impl Restore {
     /// a restore into `data_dir`, which need not exist yet. Changes
     /// nothing in the installation.
     pub fn prepare(data_dir: &Path, source: &Path, options: Options) -> Result<Self, BackupError> {
-        let work = WorkDir::create(data_dir)?;
+        let name = source.file_name().unwrap_or_default().to_string_lossy();
+        Self::prepare_in(WorkDir::create(data_dir)?, data_dir, source, &name, options)
+    }
+
+    fn prepare_in(
+        work: WorkDir,
+        data_dir: &Path,
+        source: &Path,
+        name: &str,
+        options: Options,
+    ) -> Result<Self, BackupError> {
         let db_file = work.file(DATABASE);
         let manifest = if is_database(source)? {
             fs::copy(source, &db_file)?;
@@ -116,7 +129,7 @@ impl Restore {
         };
         Ok(Self {
             data_dir: data_dir.to_path_buf(),
-            source: source.to_path_buf(),
+            name: name.to_owned(),
             summary,
             work,
         })
@@ -157,11 +170,6 @@ impl Restore {
             Origin::Cli => Actor::Cli,
             Origin::Admin { user } => Actor::Named(user),
         };
-        let name = self
-            .source
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy();
         let manifest = self.summary.manifest.as_ref();
         let detail = json!({
             "version": manifest.map(|m| &m.version),
@@ -171,7 +179,7 @@ impl Restore {
         audit::record(
             &conn,
             &audit::Entry::new(actor, Action::BackupRestored)
-                .target(&name)
+                .target(&self.name)
                 .detail(detail),
         )?;
         db::backup::prepare_restored(&conn)?;
@@ -241,6 +249,38 @@ impl Restore {
             }
         }
         Ok(())
+    }
+}
+
+/// A backup sent over the network, kept in the restore folder until it
+/// is checked.
+pub struct Upload {
+    data_dir: PathBuf,
+    work: WorkDir,
+}
+
+impl Upload {
+    /// The name errors give the backup: its path means nothing to the
+    /// person who sent it.
+    const NAME: &str = "the uploaded file";
+
+    pub fn create(data_dir: &Path) -> io::Result<Self> {
+        Ok(Self {
+            data_dir: data_dir.to_path_buf(),
+            work: WorkDir::create(data_dir)?,
+        })
+    }
+
+    /// Where to write the backup.
+    pub fn path(&self) -> PathBuf {
+        self.work.file("upload.zip")
+    }
+
+    /// [`Restore::prepare`] for the received backup.
+    pub fn prepare(self, options: Options) -> Result<Restore, BackupError> {
+        let source = self.path();
+        Restore::prepare_in(self.work, &self.data_dir, &source, "upload", options)
+            .map_err(|err| err.naming(Self::NAME))
     }
 }
 

@@ -39,7 +39,9 @@ the version (`nanocloud --version`) and the steps to reproduce.
   account's other sessions.
 - **The database stores no usable secrets:** sessions and the setup token
   are kept only as SHA-256 hashes, passwords only as Argon2 hashes. A
-  copied database or backup does not let anyone log in.
+  copied database or backup does not let anyone log in. A backup still
+  holds every account name and the audit log, so keep it private. Only
+  administrators can download or restore one over the API.
 - **First-run setup** needs a one-time token (128 random bits). It is
   printed to the console or log of the server, so a neighbour on the
   network cannot claim a fresh installation first. It stops working once

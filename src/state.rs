@@ -7,6 +7,7 @@ use crate::{
     config::Config,
     db::Db,
     fs::Storage,
+    server::Lifecycle,
     stream::DownloadThrottle,
     update::check::UpdateCheck,
     upload::Uploads,
@@ -34,4 +35,6 @@ pub struct AppState {
     pub updates: Arc<UpdateCheck>,
     /// When this process started (unix seconds), for the uptime.
     pub started_at: i64,
+    /// Stopping the server, to restore a backup.
+    pub lifecycle: Arc<Lifecycle>,
 }

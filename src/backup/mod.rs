@@ -91,6 +91,51 @@ pub enum BackupError {
     Io(#[from] io::Error),
 }
 
+impl BackupError {
+    /// The error with `name` in place of the backup's path, for a backup
+    /// whose path means nothing to the reader.
+    pub(crate) fn naming(self, name: &str) -> Self {
+        let path = PathBuf::from(name);
+        match self {
+            Self::NotABackup { reason, .. } => Self::NotABackup { path, reason },
+            Self::NewerFormat {
+                version, format, ..
+            } => Self::NewerFormat {
+                path,
+                version,
+                format,
+            },
+            Self::TooNew {
+                made_by,
+                schema,
+                supported,
+                ..
+            } => Self::TooNew {
+                path,
+                made_by,
+                schema,
+                supported,
+            },
+            Self::BadDatabase { reason, .. } => Self::BadDatabase { path, reason },
+            other => other,
+        }
+    }
+
+    /// `true` if the backup cannot be restored, as opposed to an error of
+    /// this installation (a disk, a database).
+    pub fn is_the_backups(&self) -> bool {
+        matches!(
+            self,
+            Self::NotABackup { .. }
+                | Self::NewerFormat { .. }
+                | Self::Damaged { .. }
+                | Self::TooNew { .. }
+                | Self::BadDatabase { .. }
+                | Self::BadConfig(_)
+        )
+    }
+}
+
 fn made_with(version: Option<&str>, schema: u32) -> String {
     match version {
         Some(version) => {
@@ -137,6 +182,25 @@ pub fn create(
         Err(err) => return Err(err.into()),
     }
     writer.finish(manifest)
+}
+
+/// [`create`] into a file that exists only as the returned open file, for
+/// sending it: its name in `backups/` is removed at once (on Windows,
+/// once the file is closed).
+pub fn create_unnamed(
+    conn: &Connection,
+    config: &Config,
+    origin: Origin,
+) -> Result<(File, Manifest), BackupError> {
+    let dir = config.backups_dir();
+    std::fs::create_dir_all(&dir)?;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let path = TempPath::new(dir.join(format!(".download-{}-{nanos}.zip", std::process::id())));
+    let manifest = create(conn, config, origin, path.path())?;
+    let file = File::open(path.path())?;
+    Ok((file, manifest))
 }
 
 /// A file that is deleted when this is dropped, unless it was kept.

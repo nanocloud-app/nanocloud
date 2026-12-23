@@ -114,6 +114,19 @@ impl Db {
         .await
     }
 
+    /// Runs `f` on a connection of its own that, unlike a reader, may run
+    /// `VACUUM INTO` (which writes its target file). It reads one
+    /// consistent snapshot and never waits for the writer.
+    pub async fn snapshot<T, E, F>(&self, f: F) -> Result<T, E>
+    where
+        F: FnOnce(&Connection) -> Result<T, E> + Send + 'static,
+        T: Send + 'static,
+        E: From<rusqlite::Error> + Send + 'static,
+    {
+        let path = self.readers.path.clone();
+        run_blocking(move || f(&open_unguarded(&path)?)).await
+    }
+
     /// Runs `f` inside a write transaction and commits it if `f` succeeds.
     ///
     /// If `f` returns an error (or panics) the transaction is rolled back and
@@ -203,10 +216,16 @@ pub fn open_writer(path: &Path, mode: OpenMode) -> rusqlite::Result<Connection> 
 /// Opens a reader connection: same settings as the writer, but writes are
 /// refused (`query_only`).
 fn open_reader(path: &Path) -> rusqlite::Result<Connection> {
+    let conn = open_unguarded(path)?;
+    conn.pragma_update(None, "query_only", true)?;
+    Ok(conn)
+}
+
+/// Opens a connection to an existing database, configured like the writer.
+fn open_unguarded(path: &Path) -> rusqlite::Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(path, flags)?;
     configure(&conn)?;
-    conn.pragma_update(None, "query_only", true)?;
     Ok(conn)
 }
 

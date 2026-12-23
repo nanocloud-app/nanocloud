@@ -142,6 +142,14 @@ SQLite in WAL mode, in `nanocloud.db` in the data directory.
   `backups/pre-restore-<time>.zip`. Then it renames the new files into
   place, on the same filesystem, and renames the old ones back if a step
   fails.
+- **Restore from the API** (`api::admin::backup`, `server::Lifecycle`).
+  The uploaded backup is written to `restore/` and prepared there, so
+  every check runs before the server answers `202`. The prepared restore
+  is handed to `Lifecycle`, which stops the server. `serve` then shuts its
+  runtime down (every database connection closes), applies the restore
+  holding the lock it already has, and starts again in the same process.
+  No exit code or service manager is involved, so it works the same under
+  systemd, in Docker and in a terminal.
 - **Runtime settings** (`db::settings`). They are typed constants such as
   `settings::READ_ONLY`, each with a default. A setting that has never
   been changed is not stored.
@@ -271,7 +279,7 @@ builds read it from disk, so a change to JS or CSS needs no rebuild.
   | `PRAGMA optimize` | every 6 hours |
 
   A failing job is logged and tried again next time.
-- **Shutdown** on Ctrl-C or SIGTERM:
+- **Shutdown** on Ctrl-C or SIGTERM, or for a restore from the API:
   1. stop accepting connections;
   2. give running requests 8 seconds;
   3. stop the janitor;

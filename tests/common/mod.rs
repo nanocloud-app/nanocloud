@@ -100,6 +100,29 @@ impl TestApp {
         app
     }
 
+    /// Stops this instance, applies the restore an admin asked for, and
+    /// starts a new one, as `nanocloud serve` does. The session cookie is
+    /// kept (the restore has ended its session).
+    pub fn restart_with_restore(self) -> Self {
+        let (restore, origin) = self
+            .state
+            .lifecycle
+            .take_restore()
+            .expect("a restore was asked for");
+        let cookie = self.cookie.clone();
+        let Self {
+            state, router, tmp, ..
+        } = self;
+        drop(router);
+        drop(state);
+        let lock = nanocloud::data_dir::lock(&tmp.path().join("data")).unwrap();
+        restore.apply(&lock, &origin).expect("the restore applies");
+        drop(lock);
+        let mut app = Self::start(tmp);
+        app.cookie = cookie;
+        app
+    }
+
     /// Completes first-run setup and keeps the admin's session cookie for
     /// all further requests.
     pub async fn with_admin(mut self) -> Self {

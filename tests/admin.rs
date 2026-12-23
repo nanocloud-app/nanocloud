@@ -3,8 +3,11 @@
 
 mod common;
 
-use axum::http::StatusCode;
-use common::{ADMIN_NAME, TestApp};
+use axum::{
+    body::Body,
+    http::{Request, StatusCode, header},
+};
+use common::{ADMIN_NAME, TestApp, TestResponse};
 use nanocloud::{db::users::Role, perms::Permissions};
 use serde_json::{Value, json};
 
@@ -35,6 +38,9 @@ fn admin_routes() -> Vec<(&'static str, &'static str, Option<Value>)> {
         ),
         ("GET", "/api/v1/admin/overview", None),
         ("GET", "/api/v1/admin/audit", None),
+        ("GET", "/api/v1/admin/backup", None),
+        ("POST", "/api/v1/admin/restore/check", None),
+        ("POST", "/api/v1/admin/restore", None),
     ]
 }
 
@@ -467,4 +473,153 @@ async fn overview_and_audit_paging() {
         let refused = app.get(&format!("/api/v1/admin/audit?{bad}")).await;
         assert_eq!(refused.status, StatusCode::BAD_REQUEST, "{bad}");
     }
+}
+
+/// `POST` with `bytes` as the raw body.
+async fn post_bytes(
+    app: &TestApp,
+    uri: &str,
+    bytes: &[u8],
+    extra: &[(&str, &str)],
+) -> TestResponse {
+    let mut request = Request::post(uri).header(header::CONTENT_LENGTH, bytes.len());
+    for (name, value) in extra {
+        request = request.header(*name, *value);
+    }
+    app.send(request.body(Body::from(bytes.to_vec())).unwrap())
+        .await
+}
+
+/// An admin downloads a backup, checks it, and restores it: the server
+/// restarts on the backup's data, with every session ended.
+#[tokio::test]
+async fn a_backup_is_downloaded_checked_and_restored() {
+    let app = TestApp::new().with_admin().await;
+    let response = app.get("/api/v1/admin/backup").await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.text());
+    assert_eq!(response.content_type.as_deref(), Some("application/zip"));
+    assert_eq!(response.header("cache-control"), Some("no-store"));
+    let disposition = response.header("content-disposition").unwrap();
+    assert!(
+        disposition.starts_with("attachment; filename=\"nanocloud-backup-"),
+        "{disposition}"
+    );
+    let backup = response.body.to_vec();
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&backup)).unwrap();
+    let mut names: Vec<String> = zip
+        .file_names()
+        .map(|name| name.unwrap().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["config.toml", "manifest.json", "nanocloud.db"]);
+    let manifest: Value = serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+    assert_eq!(
+        manifest["origin"],
+        json!({ "via": "admin", "user": ADMIN_NAME })
+    );
+    // Nothing is left behind in backups/.
+    let left: Vec<_> = std::fs::read_dir(app.data_dir().join("backups"))
+        .unwrap()
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+
+    // Made after the backup: gone after the restore.
+    app.user_session("bob", Role::User, Permissions::ALL).await;
+
+    let response = post_bytes(&app, "/api/v1/admin/restore/check", &backup, &[]).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.text());
+    let summary = response.json();
+    assert_eq!(summary["replacesConfig"], true);
+    assert_eq!(summary["manifest"]["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(summary["schemaFrom"], summary["schemaTo"]);
+    assert!(summary["warnings"].is_array());
+    let response = post_bytes(
+        &app,
+        "/api/v1/admin/restore/check?keepConfig=true",
+        &backup,
+        &[],
+    )
+    .await;
+    assert_eq!(response.json()["replacesConfig"], false);
+    user_id(&app, "bob").await;
+
+    let response = post_bytes(&app, "/api/v1/admin/restore", &backup, &[]).await;
+    assert_eq!(response.status, StatusCode::ACCEPTED, "{}", response.text());
+    assert_eq!(response.json()["replacesConfig"], true);
+    let response = post_bytes(&app, "/api/v1/admin/restore", &backup, &[]).await;
+    assert_eq!(response.status, StatusCode::CONFLICT, "{}", response.text());
+    assert_eq!(
+        response.json()["error"]["message"],
+        "A restore is already under way."
+    );
+
+    let mut app = app.restart_with_restore();
+    // Every session ended, the admin's too.
+    assert_eq!(
+        app.get("/api/v1/admin/users").await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let response = app.login(ADMIN_NAME, common::ADMIN_PASSWORD).await;
+    app.cookie = response.session_cookie();
+    let users = app.get("/api/v1/admin/users").await.json();
+    assert_eq!(users.as_array().unwrap().len(), 1, "{users}");
+    let audit = app
+        .get("/api/v1/admin/audit?action=backup.restore")
+        .await
+        .json();
+    let entry = &audit["entries"][0];
+    assert_eq!(entry["actor"], ADMIN_NAME, "{audit}");
+    assert_eq!(entry["target"], "upload");
+    assert!(!app.data_dir().join("restore").exists());
+    let safety: Vec<_> = std::fs::read_dir(app.data_dir().join("backups"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        safety.len() == 1 && safety[0].starts_with("pre-restore-"),
+        "{safety:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_restore_refuses_what_is_not_a_backup() {
+    let app = TestApp::new().with_admin().await;
+    let response = post_bytes(&app, "/api/v1/admin/restore", b"not a backup", &[]).await;
+    assert_eq!(
+        response.status,
+        StatusCode::BAD_REQUEST,
+        "{}",
+        response.text()
+    );
+    let message = response.json()["error"]["message"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        message.starts_with("The uploaded file is not a NanoCloud backup"),
+        "{message}"
+    );
+    assert!(!app.state.lifecycle.is_restoring());
+    assert!(!app.data_dir().join("restore").exists());
+
+    // The body must say how long it is.
+    let request = Request::post("/api/v1/admin/restore/check")
+        .body(Body::from("x"))
+        .unwrap();
+    assert_eq!(app.send(request).await.status, StatusCode::BAD_REQUEST);
+
+    // Another site cannot make an admin's browser send one.
+    let response = post_bytes(
+        &app,
+        "/api/v1/admin/restore",
+        b"x",
+        &[("sec-fetch-site", "cross-site")],
+    )
+    .await;
+    assert_eq!(
+        response.status,
+        StatusCode::FORBIDDEN,
+        "{}",
+        response.text()
+    );
 }
