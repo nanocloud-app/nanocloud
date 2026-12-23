@@ -20,7 +20,9 @@ Everything NanoCloud keeps is in one directory:
 data/
 ├── config.toml        server settings (written with commented defaults on first start)
 ├── nanocloud.db       accounts, sessions, runtime settings, audit log (SQLite)
-├── backups/           database copies taken before each schema upgrade
+├── nanocloud.lock     held while NanoCloud runs (one server, no restore meanwhile)
+├── backups/           database copies taken before each schema upgrade or restore
+├── restore/           only during a restore: the backup, unpacked and checked
 └── storage/           your files (the default; it can live elsewhere)
     └── .nanocloud/    in-progress uploads (never listed or served)
 ```
@@ -68,7 +70,7 @@ being ignored.
 | `bind` | `"0.0.0.0"` | IP address to listen on. `"0.0.0.0"` is the whole network; `"127.0.0.1"` is this machine only (behind a reverse proxy). Use `"::"` for IPv6. |
 | `port` | `8080` | TCP port. |
 | `storage_dir` | `"storage"` | The folder that holds the files. A relative path is relative to the data directory. |
-| `backups_to_keep` | `3` | How many automatic database backups to keep (at least 1). |
+| `backups_to_keep` | `3` | How many automatic backups of each kind to keep (before a migration, an update, a restore; at least 1). |
 | `cookie_secure` | `"auto"` | When the login cookie gets the `Secure` flag: `"auto"` (when the browser connected over HTTPS), `"always"` or `"never"`. See [HTTPS.md](HTTPS.md). |
 | `trusted_proxies` | `["127.0.0.1", "::1"]` | Reverse proxies (addresses or CIDR ranges) whose `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` headers are believed. See [HTTPS.md](HTTPS.md). |
 | `new_file_mode` | `"system"` | Permissions of the files NanoCloud creates (uploads): `"system"` (the umask or the folder's default ACL decides, as for any program), or an octal mode in quotes such as `"0664"` (group-writable). Linux and macOS; ignored on Windows. See [STORAGE_PERMISSIONS.md](STORAGE_PERMISSIONS.md). |

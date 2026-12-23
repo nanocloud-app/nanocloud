@@ -2,7 +2,9 @@
 //! manifest describing them, in one zip archive.
 //!
 //! - [`manifest`]: what a backup contains and where it came from;
-//! - [`archive`]: writing the zip, and opening one with its checks.
+//! - [`archive`]: writing the zip, and opening one with its checks;
+//! - [`restore`]: checking a backup against this installation, and
+//!   putting it in place.
 //!
 //! The files in the storage are not part of a backup. They are plain
 //! files, so any backup tool can copy them.
@@ -12,6 +14,7 @@
 
 pub mod archive;
 pub mod manifest;
+pub mod restore;
 
 use std::{
     fs::File,
@@ -24,8 +27,13 @@ use rusqlite::Connection;
 pub use self::{
     archive::Archive,
     manifest::{Manifest, Origin},
+    restore::Restore,
 };
-use crate::{clock, config::Config, db};
+use crate::{
+    clock,
+    config::{Config, ConfigError},
+    db,
+};
 
 /// Everything that can stop a backup, or the opening of one.
 #[derive(Debug, thiserror::Error)]
@@ -50,6 +58,29 @@ pub enum BackupError {
     #[error("{name} in the backup is damaged (its size or checksum does not match)")]
     Damaged { name: String },
 
+    #[error(
+        "{} needs a newer NanoCloud: {}, and this version reads up to schema {supported}. \
+         Update NanoCloud first.",
+        path.display(),
+        made_with(made_by.as_deref(), *schema)
+    )]
+    TooNew {
+        path: PathBuf,
+        /// The NanoCloud version that made it, when known.
+        made_by: Option<String>,
+        schema: u32,
+        supported: u32,
+    },
+
+    #[error("the database in {} cannot be restored: {reason}", path.display())]
+    BadDatabase { path: PathBuf, reason: String },
+
+    #[error("config.toml in the backup is invalid: {0}")]
+    BadConfig(String),
+
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+
     #[error("cannot copy the database: {0}")]
     Snapshot(#[from] db::backup::BackupError),
 
@@ -58,6 +89,15 @@ pub enum BackupError {
 
     #[error(transparent)]
     Io(#[from] io::Error),
+}
+
+fn made_with(version: Option<&str>, schema: u32) -> String {
+    match version {
+        Some(version) => {
+            format!("it was made by NanoCloud {version}, with database schema {schema}")
+        }
+        None => format!("its database has schema {schema}"),
+    }
 }
 
 /// The file name of a backup made at `unix` time:
@@ -126,7 +166,7 @@ impl Drop for TempPath {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::{
         config::{self, Overrides},
@@ -134,7 +174,7 @@ mod tests {
     };
 
     /// A data directory with a migrated database and a config file.
-    fn installation(dir: &Path) -> (Config, Connection) {
+    pub(crate) fn installation(dir: &Path) -> (Config, Connection) {
         std::fs::write(dir.join(config::CONFIG_FILE_NAME), "port = 9000\n").unwrap();
         let config = Config::load(dir, Overrides::default()).unwrap();
         let mut conn = db::open_writer(&config.db_file(), OpenMode::Create).unwrap();

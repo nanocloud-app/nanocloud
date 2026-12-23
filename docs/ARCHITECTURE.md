@@ -51,7 +51,7 @@ A reviewer can check a rule in one place and know it holds everywhere.
 |---|---|
 | `src/main.rs` | Parses the command line and hands over to `cli`. |
 | `src/lib.rs` | The module tree. The integration tests use the library directly. |
-| `src/cli/` | One file per command: `serve`, `admin`, `user`, `migrate`, `backup`, `health`, `update`, `doctor`. |
+| `src/cli/` | One file per command: `serve`, `admin`, `user`, `migrate`, `backup`, `restore`, `health`, `update`, `doctor`. |
 | `src/bootstrap.rs` | Startup, shared by `serve` and the tests: data directory, config, storage, database and migrations, page templates, setup token. |
 | `src/config.rs`, `src/data_dir.rs` | `config.toml`, environment, flags; the data directory layout. |
 | `src/install_record.rs`, `src/cli/location.rs` | Which data directory a command uses: `--data`/`NANOCLOUD_DATA`, else the installers' record `install.env`, else `./data`. |
@@ -64,7 +64,7 @@ A reviewer can check a rule in one place and know it holds everywhere.
 | `src/upload/` | Upload sessions, the chunk bitmap, writing bodies, putting finished files in place. |
 | `src/stream/` | Ranges, conditional requests, content types, rate limits. |
 | `src/update/` | GitHub releases, the update check, installing and rolling back. |
-| `src/backup/` | Backup archives: the manifest, writing and checking the zip. |
+| `src/backup/` | Backup archives (the manifest, writing and checking the zip) and restoring them. |
 | `src/db/` | The connection pool, migrations, backups, and one file per table. |
 | `src/jobs.rs` | The janitor (periodic clean-up). |
 | `migrations/` | The schema, one SQL file per change. Never edited once released. |
@@ -133,6 +133,15 @@ SQLite in WAL mode, in `nanocloud.db` in the data directory.
   only the listed files, at the listed sizes, and the checksums when
   unpacking. Entry names are fixed, so no name in an archive becomes a
   path.
+- **Restore** (`backup::restore`). It works in two steps. `prepare` unpacks
+  the backup into `restore/` in the data directory and checks it there:
+  the database's integrity, its upgrade to the current schema, and the
+  config. `apply` needs the data directory's lock (`nanocloud.lock`, held
+  by `serve` while it runs). It records the restore in the restored
+  audit log, ends its sessions, and backs up the current files to
+  `backups/pre-restore-<time>.zip`. Then it renames the new files into
+  place, on the same filesystem, and renames the old ones back if a step
+  fails.
 - **Runtime settings** (`db::settings`). They are typed constants such as
   `settings::READ_ONLY`, each with a default. A setting that has never
   been changed is not stored.

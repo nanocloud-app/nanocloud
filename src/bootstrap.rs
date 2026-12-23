@@ -66,7 +66,7 @@ pub fn bootstrap(
         // After going back to an older binary: say exactly how to restore
         // a backup this version can read.
         Err(err @ migrate::MigrateError::DatabaseTooNew { binary, .. }) => {
-            let advice = db::backup::restore_instructions(&db_path, &policy.dir, binary);
+            let advice = db::backup::restore_instructions(data_dir, &policy.dir, binary);
             return Err(anyhow::anyhow!("{err}\n{advice}"));
         }
         Err(err) => return Err(anyhow::Error::new(err).context("database upgrade failed")),

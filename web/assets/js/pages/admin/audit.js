@@ -25,6 +25,8 @@ const ACTIONS = [
   ['fs.rename', 'Renames'],
   ['fs.move', 'Moves'],
   ['fs.delete', 'Deletions'],
+  ['backup.create', 'Backups'],
+  ['backup.restore', 'Restores'],
   ['setup', 'Setup'],
 ];
 const LABELS = Object.fromEntries(ACTIONS.filter(([key]) => key));

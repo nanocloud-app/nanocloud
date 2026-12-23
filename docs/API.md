@@ -525,3 +525,4 @@ The actions:
 | Accounts | `setup`, `login.ok`, `login.fail`, `logout`, `password.change`, `password.reset`, `session.revoke`, `user.create`, `user.update`, `user.delete` |
 | Settings | `settings.change` |
 | Files | `fs.upload`, `fs.mkdir`, `fs.rename`, `fs.move`, `fs.delete` |
+| Backups | `backup.create`, `backup.restore` |

@@ -186,7 +186,13 @@ pub fn pending(conn: &Connection) -> Result<Vec<&'static Migration>, MigrateErro
 
 /// Brings the database up to [`latest_version`].
 pub fn run(conn: &mut Connection, policy: &BackupPolicy) -> Result<Outcome, MigrateError> {
-    run_with(conn, MIGRATIONS, policy)
+    run_with(conn, MIGRATIONS, Some(policy))
+}
+
+/// [`run`] without the backup: for a copy of a database, whose original
+/// is the backup.
+pub fn run_on_copy(conn: &mut Connection) -> Result<Outcome, MigrateError> {
+    run_with(conn, MIGRATIONS, None)
 }
 
 /// Brings a fresh in-memory database to the latest schema, for unit tests
@@ -194,18 +200,22 @@ pub fn run(conn: &mut Connection, policy: &BackupPolicy) -> Result<Outcome, Migr
 #[cfg(test)]
 pub(crate) fn run_in_memory(conn: &mut Connection) {
     conn.pragma_update(None, "foreign_keys", true).unwrap();
-    let policy = BackupPolicy {
-        dir: PathBuf::new(), // unused: an empty database is never backed up
-        keep: 1,
-    };
-    run(conn, &policy).expect("migrations apply to an empty database");
+    run_on_copy(conn).expect("migrations apply to an empty database");
+}
+
+/// Brings a fresh database to schema `version`, as an older NanoCloud
+/// left it, for tests of what happens to old databases.
+#[cfg(test)]
+pub(crate) fn run_up_to(conn: &mut Connection, version: u32) {
+    let older = &MIGRATIONS[..version as usize];
+    run_with(conn, older, None).expect("migrations apply to an empty database");
 }
 
 /// [`run`] with an explicit migration list (so tests can use their own).
 fn run_with(
     conn: &mut Connection,
     migrations: &'static [Migration],
-    policy: &BackupPolicy,
+    policy: Option<&BackupPolicy>,
 ) -> Result<Outcome, MigrateError> {
     let from = current_version(conn)?;
     let pending = pending_in(conn, migrations)?;
@@ -219,7 +229,7 @@ fn run_with(
     let to = last.version;
 
     // A brand-new database has nothing worth backing up.
-    let backup = if from > 0 {
+    let backup = if let Some(policy) = policy.filter(|_| from > 0) {
         let path = backup::pre_migration_backup(conn, &policy.dir, from, policy.keep)
             .map_err(MigrateError::Backup)?;
         tracing::info!("database backed up to {}", path.display());
@@ -494,8 +504,8 @@ mod tests {
     #[test]
     fn second_run_is_a_no_op() {
         let mut f = fixture();
-        run_with(&mut f.conn, V1, &f.policy).unwrap();
-        let again = run_with(&mut f.conn, V1, &f.policy).unwrap();
+        run_with(&mut f.conn, V1, Some(&f.policy)).unwrap();
+        let again = run_with(&mut f.conn, V1, Some(&f.policy)).unwrap();
         assert_eq!(
             again,
             Outcome {
@@ -509,8 +519,8 @@ mod tests {
     #[test]
     fn upgrade_takes_a_backup_first() {
         let mut f = fixture();
-        run_with(&mut f.conn, V1, &f.policy).unwrap();
-        let outcome = run_with(&mut f.conn, V2, &f.policy).unwrap();
+        run_with(&mut f.conn, V1, Some(&f.policy)).unwrap();
+        let outcome = run_with(&mut f.conn, V2, Some(&f.policy)).unwrap();
         assert_eq!((outcome.from, outcome.to), (1, 2));
 
         // The backup holds the *old* schema.
@@ -526,9 +536,9 @@ mod tests {
     #[test]
     fn failed_migration_leaves_database_untouched() {
         let mut f = fixture();
-        run_with(&mut f.conn, V1, &f.policy).unwrap();
+        run_with(&mut f.conn, V1, Some(&f.policy)).unwrap();
 
-        let err = run_with(&mut f.conn, V2_BROKEN, &f.policy).unwrap_err();
+        let err = run_with(&mut f.conn, V2_BROKEN, Some(&f.policy)).unwrap_err();
         assert!(
             matches!(err, MigrateError::Failed { version: 2, .. }),
             "{err}"
@@ -541,7 +551,7 @@ mod tests {
     #[test]
     fn failure_on_empty_db_rolls_back_everything() {
         let mut f = fixture();
-        run_with(&mut f.conn, V2_BROKEN, &f.policy).unwrap_err();
+        run_with(&mut f.conn, V2_BROKEN, Some(&f.policy)).unwrap_err();
         assert_eq!(current_version(&f.conn).unwrap(), 0);
         assert!(!table_exists(&f.conn, "a"));
         assert!(!table_exists(&f.conn, "schema_migrations"));
@@ -550,10 +560,10 @@ mod tests {
     #[test]
     fn newer_database_is_refused() {
         let mut f = fixture();
-        run_with(&mut f.conn, V2, &f.policy).unwrap();
+        run_with(&mut f.conn, V2, Some(&f.policy)).unwrap();
 
         // An older binary that only knows V1 must not touch it.
-        let err = run_with(&mut f.conn, V1, &f.policy).unwrap_err();
+        let err = run_with(&mut f.conn, V1, Some(&f.policy)).unwrap_err();
         assert!(
             matches!(err, MigrateError::DatabaseTooNew { db: 2, binary: 1 }),
             "{err}"
@@ -564,8 +574,8 @@ mod tests {
     #[test]
     fn edited_migration_is_detected() {
         let mut f = fixture();
-        run_with(&mut f.conn, V1, &f.policy).unwrap();
-        let err = run_with(&mut f.conn, V1_EDITED, &f.policy).unwrap_err();
+        run_with(&mut f.conn, V1, Some(&f.policy)).unwrap();
+        let err = run_with(&mut f.conn, V1_EDITED, Some(&f.policy)).unwrap_err();
         assert!(
             matches!(err, MigrateError::ChecksumMismatch { version: 1, .. }),
             "{err}"
@@ -575,7 +585,7 @@ mod tests {
     #[test]
     fn pending_lists_without_applying() {
         let mut f = fixture();
-        run_with(&mut f.conn, V1, &f.policy).unwrap();
+        run_with(&mut f.conn, V1, Some(&f.policy)).unwrap();
         let pending = pending_in(&f.conn, V2).unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].name, "two");

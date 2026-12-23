@@ -159,6 +159,48 @@ fn free_port() -> u16 {
 
 /// `nanocloud health`, as Docker's HEALTHCHECK runs it: against a real
 /// `serve` process, finding the port in config.toml like the server does.
+/// Starts `nanocloud serve` on `data_dir`, whose config.toml chooses the
+/// address.
+fn start_server(data_dir: &Path) -> std::process::Child {
+    Command::new(env!("CARGO_BIN_EXE_nanocloud"))
+        .arg("--data")
+        .arg(data_dir)
+        .arg("serve")
+        .env_remove("NANOCLOUD_DATA")
+        .env_remove("NANOCLOUD_BIND")
+        .env_remove("NANOCLOUD_PORT")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("start the server")
+}
+
+/// The first successful `nanocloud health`, or `None` after 30 seconds.
+fn wait_until_healthy(data_dir: &Path) -> Option<Output> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        let output = nanocloud(data_dir, &["health", "--timeout", "1"], None);
+        if output.status.success() {
+            return Some(output);
+        }
+        if std::time::Instant::now() > deadline {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+/// A data directory whose server listens on a free local port.
+fn listening_on_a_free_port() -> tempfile::TempDir {
+    let data = tempfile::tempdir().unwrap();
+    std::fs::write(
+        data.path().join("config.toml"),
+        format!("bind = \"127.0.0.1\"\nport = {}\n", free_port()),
+    )
+    .unwrap();
+    data
+}
+
 #[test]
 fn health_reports_whether_the_server_answers() {
     let data = tempfile::tempdir().unwrap();
@@ -174,29 +216,8 @@ fn health_reports_whether_the_server_answers() {
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     assert!(String::from_utf8_lossy(&output.stderr).contains("is not healthy"));
 
-    let mut server = Command::new(env!("CARGO_BIN_EXE_nanocloud"))
-        .arg("--data")
-        .arg(data.path())
-        .arg("serve")
-        .env_remove("NANOCLOUD_DATA")
-        .env_remove("NANOCLOUD_BIND")
-        .env_remove("NANOCLOUD_PORT")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .expect("start the server");
-
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    let healthy = loop {
-        let output = nanocloud(data.path(), &["health", "--timeout", "1"], None);
-        if output.status.success() {
-            break Some(output);
-        }
-        if std::time::Instant::now() > deadline {
-            break None;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    };
+    let mut server = start_server(data.path());
+    let healthy = wait_until_healthy(data.path());
     server.kill().unwrap();
     server.wait().unwrap();
 
@@ -392,4 +413,128 @@ async fn backup_while_running_writes_a_zip() {
     let output = nanocloud(&data, &["backup", target.to_str().unwrap()], None);
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("already exists"));
+}
+
+fn count(db: &Path, sql: &str) -> i64 {
+    rusqlite::Connection::open(db)
+        .unwrap()
+        .query_row(sql, [], |r| r.get(0))
+        .unwrap()
+}
+
+/// A restore refuses to run next to a server, but a check does not.
+#[test]
+fn restore_waits_for_the_server_to_stop() {
+    let data = listening_on_a_free_port();
+    let mut server = start_server(data.path());
+    let healthy = wait_until_healthy(data.path());
+    let backup = data.path().join("backup.zip");
+    let file = backup.to_str().unwrap();
+    let made = nanocloud(data.path(), &["backup", file], None);
+    let check = nanocloud(data.path(), &["restore", "--check", file], None);
+    let restore = nanocloud(data.path(), &["restore", "--yes", file], None);
+    server.kill().unwrap();
+    server.wait().unwrap();
+
+    healthy.expect("the server became healthy");
+    assert!(made.status.success(), "{made:?}");
+    assert!(check.status.success(), "{check:?}");
+    assert!(
+        stdout(&check).contains("The backup can be restored. Nothing was changed."),
+        "{check:?}"
+    );
+    assert_eq!(restore.status.code(), Some(1), "{restore:?}");
+    let error = String::from_utf8_lossy(&restore.stderr);
+    assert!(
+        error.contains("NanoCloud is running on the data directory")
+            && error.contains("Stop it first, then run the restore again."),
+        "{error}"
+    );
+
+    // Stopped, it goes ahead.
+    let restore = nanocloud(data.path(), &["restore", "--yes", file], None);
+    assert!(restore.status.success(), "{restore:?}");
+}
+
+/// A backup restores into a new data directory, asking first; a second
+/// restore backs up what it replaces.
+#[tokio::test]
+async fn restore_into_a_new_data_directory() {
+    let app = TestApp::new().with_admin().await;
+    app.login(ADMIN_NAME, ADMIN_PASSWORD).await;
+    let backup = app.root().join("backup.zip");
+    let output = nanocloud(&app.data_dir(), &["backup", backup.to_str().unwrap()], None);
+    assert!(output.status.success(), "{output:?}");
+    let file = backup.to_str().unwrap();
+
+    let data = app.root().join("new");
+    let db = data.join("nanocloud.db");
+    let output = nanocloud(&data, &["restore", "--check", file], None);
+    assert!(output.status.success(), "{output:?}");
+    assert!(stdout(&output).contains("config.toml     : replaced by the backup's"));
+    assert!(!db.exists());
+
+    // No terminal to ask on, and no --yes.
+    let output = nanocloud(&data, &["restore", file], None);
+    assert_eq!(output.status.code(), Some(4), "{output:?}");
+    assert!(stdout(&output).contains("Cancelled. Nothing was changed."));
+    assert!(!db.exists());
+
+    let output = nanocloud(&data, &["restore", "--yes", file], None);
+    assert!(output.status.success(), "{output:?}");
+    let text = stdout(&output);
+    assert!(
+        text.contains("Restored the database and config.toml."),
+        "{text}"
+    );
+    assert!(text.contains("Everyone has to log in again."), "{text}");
+    assert!(data.join("config.toml").is_file());
+    assert_eq!(count(&db, "SELECT count(*) FROM sessions"), 0);
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM audit_log WHERE action = 'backup.restore'"
+        ),
+        1
+    );
+    let output = nanocloud(&data, &["user", "list"], None);
+    assert!(output.status.success(), "{output:?}");
+    assert!(stdout(&output).contains(ADMIN_NAME), "{output:?}");
+    assert_eq!(
+        std::fs::read_dir(&data).unwrap().count(),
+        3,
+        "only the database, config.toml and the lock"
+    );
+
+    let output = nanocloud(&data, &["restore", "--yes", "--keep-config", file], None);
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        stdout(&output).contains("What it replaced is backed up in"),
+        "{output:?}"
+    );
+    let safety: Vec<String> = std::fs::read_dir(data.join("backups"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        safety.len() == 1 && safety[0].starts_with("pre-restore-"),
+        "{safety:?}"
+    );
+}
+
+#[test]
+fn restore_refuses_what_is_not_a_backup() {
+    let data = tempfile::tempdir().unwrap();
+    let file = data.path().join("notes.txt");
+    std::fs::write(&file, "not a backup").unwrap();
+    let output = nanocloud(
+        data.path(),
+        &["restore", "--yes", file.to_str().unwrap()],
+        None,
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("is not a NanoCloud backup"), "{error}");
+    assert!(!data.path().join("nanocloud.db").exists());
+    assert!(!data.path().join("restore").exists());
 }

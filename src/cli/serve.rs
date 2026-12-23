@@ -13,6 +13,7 @@ use super::location::DataLocation;
 use crate::{
     bootstrap::{self, StartupReport},
     config::{Config, Overrides},
+    data_dir,
     fs::modes::CreateMode,
     server, version,
 };
@@ -83,6 +84,8 @@ pub fn run(data: &DataLocation, args: ServeArgs) -> anyhow::Result<()> {
         ..args.storage.overrides()
     };
     println!("Data directory: {} {}", data.dir().display(), data.why());
+    // Held until the server has stopped: no second server, and no restore.
+    let _lock = data_dir::lock(data.dir())?;
     let (state, report) = bootstrap::bootstrap(data.dir(), overrides)?;
     print_startup_report(&state.config, &report);
     let setup_token = report.setup_token.clone();

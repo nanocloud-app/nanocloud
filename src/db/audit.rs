@@ -36,6 +36,10 @@ pub enum Action {
     Deleted,
     /// A file was uploaded (chunked or whole).
     Uploaded,
+    /// A backup of the database and configuration was made.
+    BackupCreated,
+    /// The database was restored from a backup (recorded in the restored one).
+    BackupRestored,
 }
 
 impl Action {
@@ -57,6 +61,8 @@ impl Action {
             Action::Moved => "fs.move",
             Action::Deleted => "fs.delete",
             Action::Uploaded => "fs.upload",
+            Action::BackupCreated => "backup.create",
+            Action::BackupRestored => "backup.restore",
         }
     }
 }
@@ -70,6 +76,9 @@ pub enum Actor<'a> {
     Anonymous,
     /// The host's administrator, via the `nanocloud` command line.
     Cli,
+    /// An account known by name only: the admin who restored a backup,
+    /// whose account is in the database that was replaced.
+    Named(&'a str),
 }
 
 impl<'a> Actor<'a> {
@@ -130,6 +139,7 @@ pub fn record(conn: &Connection, entry: &Entry<'_>) -> rusqlite::Result<()> {
         Actor::User { id, name } => (Some(id), Some(name)),
         Actor::Anonymous => (None, None),
         Actor::Cli => (None, Some("(command line)")),
+        Actor::Named(name) => (None, Some(name)),
     };
     let target: Option<String> = entry
         .target
