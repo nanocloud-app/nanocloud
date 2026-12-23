@@ -64,6 +64,7 @@ A reviewer can check a rule in one place and know it holds everywhere.
 | `src/upload/` | Upload sessions, the chunk bitmap, writing bodies, putting finished files in place. |
 | `src/stream/` | Ranges, conditional requests, content types, rate limits. |
 | `src/update/` | GitHub releases, the update check, installing and rolling back. |
+| `src/backup/` | Backup archives: the manifest, writing and checking the zip. |
 | `src/db/` | The connection pool, migrations, backups, and one file per table. |
 | `src/jobs.rs` | The janitor (periodic clean-up). |
 | `migrations/` | The schema, one SQL file per change. Never edited once released. |
@@ -123,9 +124,15 @@ SQLite in WAL mode, in `nanocloud.db` in the data directory.
   3. backs up the database if anything is pending;
   4. applies everything pending in one transaction.
   `tests/migrations.rs` runs every released schema up to the current one.
-- **Backups** (`db::backup`). These are `VACUUM INTO` snapshots in
-  `backups/`, taken before migrations and updates, and by
-  `nanocloud backup`. The newest `backups_to_keep` are kept.
+- **Automatic backups** (`db::backup`). These are `VACUUM INTO` snapshots
+  in `backups/`, taken before migrations and updates. The newest
+  `backups_to_keep` of each kind are kept.
+- **Backups** (`backup`). `nanocloud backup` writes a `.zip` with a
+  database snapshot, `config.toml` and `manifest.json` (versions, origin,
+  directories, checksums). Opening one checks it against its manifest:
+  only the listed files, at the listed sizes, and the checksums when
+  unpacking. Entry names are fixed, so no name in an archive becomes a
+  path.
 - **Runtime settings** (`db::settings`). They are typed constants such as
   `settings::READ_ONLY`, each with a default. A setting that has never
   been changed is not stored.

@@ -321,3 +321,75 @@ fn rustix_is_root() -> bool {
         .output()
         .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "0")
 }
+
+/// The entry names of a zip file, sorted.
+fn zip_entries(path: &Path) -> Vec<String> {
+    let zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+    let mut names: Vec<String> = zip.file_names().map(|n| n.unwrap().into_owned()).collect();
+    names.sort();
+    names
+}
+
+#[tokio::test]
+async fn backup_while_running_writes_a_zip() {
+    let app = TestApp::new().with_admin().await;
+    let data = app.data_dir();
+
+    // By default into backups/, named by the time.
+    let output = nanocloud(&data, &["backup"], None);
+    assert!(output.status.success(), "{output:?}");
+    assert!(
+        stdout(&output).contains("nanocloud.db and config.toml"),
+        "{output:?}"
+    );
+    let made: Vec<_> = std::fs::read_dir(data.join("backups"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(made.len(), 1, "{made:?}");
+    let name = made[0].file_name().unwrap().to_string_lossy().into_owned();
+    assert!(
+        name.starts_with("nanocloud-backup-") && name.ends_with(".zip"),
+        "{name}"
+    );
+    assert_eq!(
+        zip_entries(&made[0]),
+        ["config.toml", "manifest.json", "nanocloud.db"]
+    );
+
+    // The manifest says what the backup is.
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&made[0]).unwrap()).unwrap();
+    let manifest: serde_json::Value =
+        serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+    assert_eq!(manifest["format"], 1);
+    assert_eq!(manifest["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(manifest["origin"]["via"], "cli");
+    assert_eq!(
+        manifest["dataDir"],
+        std::path::absolute(&data)
+            .unwrap()
+            .to_string_lossy()
+            .as_ref()
+    );
+
+    // The database in it has the admin account.
+    let copy = app.root().join("copy.db");
+    std::io::copy(
+        &mut zip.by_name("nanocloud.db").unwrap(),
+        &mut std::fs::File::create(&copy).unwrap(),
+    )
+    .unwrap();
+    let users: i64 = rusqlite::Connection::open(&copy)
+        .unwrap()
+        .query_row("SELECT count(*) FROM users", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(users, 1);
+
+    // A file of one's own choice, but never over an existing one.
+    let target = app.root().join("mine.zip");
+    let output = nanocloud(&data, &["backup", target.to_str().unwrap()], None);
+    assert!(output.status.success(), "{output:?}");
+    let output = nanocloud(&data, &["backup", target.to_str().unwrap()], None);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("already exists"));
+}

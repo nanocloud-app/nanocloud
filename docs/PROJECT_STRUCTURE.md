@@ -50,7 +50,7 @@ nanocloud/
 │   │   ├── admin.rs              # admin reset-password | create | setup-token
 │   │   ├── user.rs               # user list
 │   │   ├── migrate.rs            # migrate --status | --dry-run
-│   │   ├── backup.rs             # backup <file>
+│   │   ├── backup.rs             # backup [file]
 │   │   ├── health.rs             # `nanocloud health`: GET /healthz on loopback (Docker HEALTHCHECK)
 │   │   ├── doctor.rs             # `nanocloud doctor`: process identity, storage owner/mode/ACL, items it cannot change
 │   │   └── update.rs             # `nanocloud update`: guided flow, --check/--yes/--version/--rollback, exit codes
@@ -114,6 +114,11 @@ nanocloud/
 │   │   ├── github.rs             # release API + downloads over HTTPS (ureq, rustls/ring), rate-limit errors
 │   │   ├── check.rs              # the server's cached check (1 h; failures 5 min) for the Info dialog
 │   │   └── install.rs            # SHA256SUMS, unpack, stage + test-run, swap with nanocloud.old, rollback
+│   │
+│   ├── backup/
+│   │   ├── mod.rs                # BackupError, create (snapshot + config.toml → zip)
+│   │   ├── manifest.rs           # manifest.json: format, versions, origin, directories, checksums
+│   │   └── archive.rs            # zip writer; reader that checks entries against the manifest
 │   │
 │   ├── web/
 │   │   ├── mod.rs                # rust-embed `web/`, asset handler, cache headers, pages
@@ -222,7 +227,8 @@ nanocloud/
 data/                             # --data DIR | NANOCLOUD_DATA | install.env DATA_DIR | ./data (Docker: /data)
 ├── config.toml                   # optional; generated with commented defaults on first run
 ├── nanocloud.db (+ -wal, -shm)
-├── backups/                      # pre-migration / pre-update DB snapshots (last N)
+├── backups/                      # pre-migration / pre-update DB snapshots (last N),
+│                                 #   and `nanocloud backup` archives (never pruned)
 ├── storage/                      # default storage_dir — THE shared space
 │   └── .nanocloud/uploads/       # in-progress upload files <id>.part (always inside storage_dir)
 ```

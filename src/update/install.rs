@@ -28,7 +28,6 @@ use std::{
 };
 
 use semver::Version;
-use sha2::{Digest, Sha256};
 
 use super::UpdateError;
 use crate::hash;
@@ -84,16 +83,7 @@ pub fn save_download(
 
 /// Checks that `file` has the SHA-256 digest `expected`.
 pub fn verify_file(file: &Path, expected: &[u8; 32]) -> Result<(), UpdateError> {
-    let mut hasher = Sha256::new();
-    let mut input = File::open(file)?;
-    let mut buffer = vec![0; 64 * 1024];
-    loop {
-        match input.read(&mut buffer)? {
-            0 => break,
-            read => hasher.update(&buffer[..read]),
-        }
-    }
-    let actual: [u8; 32] = hasher.finalize().into();
+    let (_, actual) = hash::copy_sha256(File::open(file)?, io::sink())?;
     if &actual == expected {
         Ok(())
     } else {

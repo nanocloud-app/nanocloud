@@ -28,6 +28,9 @@ use crate::{
 /// Name of the configuration file inside the data directory.
 pub const CONFIG_FILE_NAME: &str = "config.toml";
 
+/// Name of the database file inside the data directory.
+pub const DB_FILE_NAME: &str = "nanocloud.db";
+
 /// Commented template written to `config.toml` on first run.
 const CONFIG_TEMPLATE: &str = include_str!("config_template.toml");
 
@@ -252,7 +255,7 @@ fn default_trusted_proxies() -> Vec<IpNet> {
 /// Location of the database file for a given data directory. Used by CLI
 /// commands that need the database but not the full configuration.
 pub fn db_file(data_dir: &Path) -> PathBuf {
-    data_dir.join("nanocloud.db")
+    data_dir.join(DB_FILE_NAME)
 }
 
 /// Writes the commented config template unless a config file already exists.
