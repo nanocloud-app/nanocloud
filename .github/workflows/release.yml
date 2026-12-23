@@ -64,7 +64,7 @@ jobs:
           version="${GITHUB_REF_NAME#v}"
           crate=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
           if [ "$version" != "$crate" ]; then
-            echo "::error::tag $GITHUB_REF_NAME does not match version $crate in Cargo.toml"
+            echo "::error::tag $GITHUB_REF_NAME does not match version $crate in Cargo.toml. Bump it first with packaging/set-version.sh."
             exit 1
           fi
           case "$version" in *-*) prerelease=true ;; *) prerelease=false ;; esac

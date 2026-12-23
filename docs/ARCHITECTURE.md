@@ -296,7 +296,9 @@ answer for an hour.
   pushed. They check that the tag matches `Cargo.toml` and is on `main`,
   then build the release flavour with the same `build.yml` the pull
   requests use, test the image, publish the GitHub release and push the
-  image. They do not run the tests again.
+  image. They do not run the tests again. `packaging/set-version.sh
+  <version>` bumps `Cargo.toml` and `Cargo.lock` and prints the commit,
+  tag and push steps.
 
 Before a change is done:
 
