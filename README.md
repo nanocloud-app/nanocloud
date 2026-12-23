@@ -58,6 +58,9 @@ Nothing is copied into a database, and nothing leaves your network.
 - Light and dark themes ([dark grid view](docs/images/desktop-grid-dark.png))
 - An [admin console](docs/images/admin-console.png) with an audit log of
   every change, plus optional upload size and download speed limits
+- [Backups](docs/CLI.md#backup) of the accounts, settings and
+  configuration in one `.zip`, restored with one command, even on a new
+  machine or another operating system
 
 <div align="center">
   <img src="docs/images/upload-demo.gif" alt="Dragging a folder onto NanoCloud to upload it" width="800">
@@ -114,7 +117,7 @@ address browse your files.
 |---|---|
 | [Quick start](docs/QUICK_START.md) | Installing and the first steps. |
 | [Configuration](docs/CONFIGURATION.md) | Settings, another disk for your files, ports. |
-| [Command-line reference](docs/CLI.md) | Every command: `serve`, `update`, `backup`, `admin`, ... |
+| [Command-line reference](docs/CLI.md) | Every command: `serve`, `update`, `backup`, `restore`, `admin`, ... |
 | [Storage permissions](docs/STORAGE_PERMISSIONS.md) | Sharing the folder with other programs and people. |
 | [HTTPS](docs/HTTPS.md) | HTTPS through a reverse proxy or tunnel: Caddy, nginx, Tailscale, Cloudflare, or at home without a domain. |
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Common problems and their fixes. |

@@ -190,6 +190,28 @@ the same account. NanoCloud then continues where it stopped, also from
 another device. Unfinished uploads are removed after the time set in
 Admin → Access & settings (24 hours by default).
 
+## Backups and restores
+
+**`NanoCloud is running on the data directory …`**
+`nanocloud restore` needs NanoCloud stopped. Stop it as the message says,
+or let an administrator restore over the [API](API.md#backups): the
+server then restarts itself to apply the backup.
+
+**Everyone was logged out after a restore.** That is intended: a restore
+ends every session, so everyone logs in again (with the passwords in the
+backup).
+
+**After a restore, NanoCloud listens on another port, or finds no files.**
+The backup's `config.toml` replaced the current one, with its own `port`,
+`bind` and `storage_dir`. Edit `config.toml` and restart NanoCloud. To
+restore the database only, use `--keep-config` (`?keepConfig=true` over
+the API). What the restore replaced is in `backups/pre-restore-<time>.zip`.
+
+**`restore failed, starting on the current data: …`** in the log, after
+a restore over the API. The backup could not be put in place (often a
+full disk or a permission problem). Nothing was replaced, and NanoCloud
+runs on the data it had.
+
 ## Updates
 
 **`nanocloud update` says the binary cannot be replaced.**
