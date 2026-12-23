@@ -29,7 +29,7 @@ nanocloud/
 │   ├── version.rs                # VERSION, TARGET → release platform name, install type detection
 │   ├── config.rs                 # Config struct; defaults < config.toml < env NANOCLOUD_* < CLI
 │   ├── config_template.toml      # commented config.toml written on first run
-│   ├── data_dir.rs               # create/check data, storage, uploads, backups dirs
+│   ├── data_dir.rs               # create/check data, storage, uploads, backups dirs; nanocloud.lock
 │   ├── install_record.rs         # read the installers' install.env (user, then system)
 │   ├── bootstrap.rs              # startup sequence shared by `serve` and tests:
 │   │                             #   data dir → config → storage → DB open + migrate → AppState
@@ -51,6 +51,8 @@ nanocloud/
 │   │   ├── user.rs               # user list
 │   │   ├── migrate.rs            # migrate --status | --dry-run
 │   │   ├── backup.rs             # backup [file]
+│   │   ├── restore.rs            # restore <file> [--check] [--keep-config] [--yes]
+│   │   ├── prompt.rs             # yes/no questions, aligned summaries
 │   │   ├── health.rs             # `nanocloud health`: GET /healthz on loopback (Docker HEALTHCHECK)
 │   │   ├── doctor.rs             # `nanocloud doctor`: process identity, storage owner/mode/ACL, items it cannot change
 │   │   └── update.rs             # `nanocloud update`: guided flow, --check/--yes/--version/--rollback, exit codes
@@ -59,7 +61,7 @@ nanocloud/
 │   │   ├── mod.rs                # Db { writer: Mutex<Connection>, readers: pool }, pragmas,
 │   │   │                         #   async helpers: db.read(|c| ...), db.write(|tx| ...)
 │   │   ├── migrate.rs            # MIGRATIONS table, runner, checksum verify, pre-backup, downgrade guard
-│   │   ├── backup.rs             # VACUUM INTO snapshots, pre-migration backups + pruning
+│   │   ├── backup.rs             # VACUUM INTO snapshots, pre-migration backups + pruning, restore SQL
 │   │   ├── users.rs              # CRUD, permission flags, password hash
 │   │   ├── sessions.rs           # create/touch/revoke by token hash
 │   │   ├── settings.rs           # typed get/set of runtime settings (public access, flags, limits…)
@@ -118,7 +120,8 @@ nanocloud/
 │   ├── backup/
 │   │   ├── mod.rs                # BackupError, create (snapshot + config.toml → zip)
 │   │   ├── manifest.rs           # manifest.json: format, versions, origin, directories, checksums
-│   │   └── archive.rs            # zip writer; reader that checks entries against the manifest
+│   │   ├── archive.rs            # zip writer; reader that checks entries against the manifest
+│   │   └── restore.rs            # prepare (unpack, check, upgrade a copy) → apply (back up, move in, undo)
 │   │
 │   ├── web/
 │   │   ├── mod.rs                # rust-embed `web/`, asset handler, cache headers, pages
@@ -227,8 +230,10 @@ nanocloud/
 data/                             # --data DIR | NANOCLOUD_DATA | install.env DATA_DIR | ./data (Docker: /data)
 ├── config.toml                   # optional; generated with commented defaults on first run
 ├── nanocloud.db (+ -wal, -shm)
-├── backups/                      # pre-migration / pre-update DB snapshots (last N),
+├── nanocloud.lock                # locked by `serve` while it runs; `restore` takes it too
+├── backups/                      # pre-migration / pre-update DB snapshots, pre-restore archives (last N each),
 │                                 #   and `nanocloud backup` archives (never pruned)
+├── restore/                      # only during a restore: work-<pid>-<n>/ with the unpacked backup
 ├── storage/                      # default storage_dir — THE shared space
 │   └── .nanocloud/uploads/       # in-progress upload files <id>.part (always inside storage_dir)
 ```

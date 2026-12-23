@@ -1,4 +1,4 @@
-//! Database snapshots with `VACUUM INTO`.
+//! Database snapshots with `VACUUM INTO`, and the SQL a restore needs.
 //!
 //! `VACUUM INTO` writes a complete, compacted copy of the database to a new
 //! file. It reads from a consistent snapshot, so it is safe while the server
@@ -67,7 +67,7 @@ pub fn pre_migration_backup(
     );
     let path = dir.join(name);
     vacuum_into(conn, &path)?;
-    prune(dir, PRE_MIGRATION_PREFIX, keep);
+    prune(dir, PRE_MIGRATION_PREFIX, ".db", keep);
     Ok(path)
 }
 
@@ -90,7 +90,7 @@ pub fn pre_update_backup(
     );
     let path = dir.join(name);
     vacuum_into(conn, &path)?;
-    prune(dir, PRE_UPDATE_PREFIX, keep);
+    prune(dir, PRE_UPDATE_PREFIX, ".db", keep);
     Ok(path)
 }
 
@@ -122,7 +122,7 @@ pub fn newest_usable(dir: &Path, max_schema: u32) -> Option<PathBuf> {
 
 /// Step-by-step instructions for going back to an older NanoCloud's
 /// database, shown when a database is newer than this binary.
-pub fn restore_instructions(db: &Path, backups: &Path, max_schema: u32) -> String {
+pub fn restore_instructions(data_dir: &Path, backups: &Path, max_schema: u32) -> String {
     let Some(backup) = newest_usable(backups, max_schema) else {
         return format!(
             "  No backup in {} can be used by this version. Install the newer \
@@ -130,25 +130,40 @@ pub fn restore_instructions(db: &Path, backups: &Path, max_schema: u32) -> Strin
             backups.display()
         );
     };
-    let db = db.display();
     format!(
-        "  To use this version anyway, restore the newest backup it can read:\n    \
-         {backup}\n  \
+        "  To use this version anyway, restore the newest backup it can read:\n  \
          1. Stop NanoCloud.\n  \
-         2. Move {db} and, if present, {db}-wal and {db}-shm somewhere safe.\n  \
-         3. Copy the backup to {db}.\n  \
-         4. Start NanoCloud again.\n  \
+         2. Run: nanocloud --data {} restore {}\n  \
+         3. Start NanoCloud again.\n  \
          Changes made after the backup was taken are lost; going back to the newer \
          version (`nanocloud update --rollback`) keeps them.",
-        backup = backup.display(),
+        data_dir.display(),
+        backup.display(),
     )
 }
 
-/// Deletes all but the newest `keep` backups named `<prefix>…` in `dir`.
+/// The first problem `PRAGMA integrity_check` finds, if any.
+pub fn integrity_problem(conn: &Connection) -> rusqlite::Result<Option<String>> {
+    let result: String = conn.query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))?;
+    Ok((result != "ok").then_some(result))
+}
+
+/// Readies a restored database for its first start: the sessions and
+/// uploads in it belong to another time (everyone logs in again; the
+/// upload files no longer match), and it is left as a single file.
+pub fn prepare_restored(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch("DELETE FROM sessions; DELETE FROM uploads;")?;
+    // The server switches it back to WAL when it opens it.
+    let _: String = conn.pragma_update_and_check(None, "journal_mode", "DELETE", |r| r.get(0))?;
+    Ok(())
+}
+
+/// Deletes all but the newest `keep` backups named `<prefix>…<suffix>` in
+/// `dir`.
 ///
 /// Best effort: a backup that cannot be deleted is logged and left alone,
 /// because failing the upgrade over a stale file would be worse.
-fn prune(dir: &Path, prefix: &str, keep: usize) {
+pub fn prune(dir: &Path, prefix: &str, suffix: &str, keep: usize) {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(err) => {
@@ -164,7 +179,7 @@ fn prune(dir: &Path, prefix: &str, keep: usize) {
         .filter(|path| {
             path.file_name()
                 .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with(prefix) && name.ends_with(".db"))
+                .is_some_and(|name| name.starts_with(prefix) && name.ends_with(suffix))
         })
         .collect();
     backups.sort();
@@ -219,7 +234,7 @@ mod tests {
         )
         .unwrap();
 
-        prune(dir.path(), PRE_MIGRATION_PREFIX, 2);
+        prune(dir.path(), PRE_MIGRATION_PREFIX, ".db", 2);
 
         let mut left: Vec<String> = std::fs::read_dir(dir.path())
             .unwrap()
@@ -281,10 +296,10 @@ mod tests {
         );
         assert_eq!(pick(0), None);
 
-        let text = restore_instructions(Path::new("/d/nanocloud.db"), dir.path(), 2);
+        let text = restore_instructions(Path::new("/d"), dir.path(), 2);
+        assert!(text.contains("nanocloud --data /d restore "), "{text}");
         assert!(text.contains("schema0002.db"), "{text}");
-        assert!(text.contains("/d/nanocloud.db-wal"), "{text}");
-        let none = restore_instructions(Path::new("/d/nanocloud.db"), dir.path(), 0);
+        let none = restore_instructions(Path::new("/d"), dir.path(), 0);
         assert!(none.contains("No backup"), "{none}");
     }
 }

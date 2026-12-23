@@ -4,7 +4,9 @@
 //! data/
 //! ├── config.toml                 generated with commented defaults
 //! ├── nanocloud.db                (created by the database layer)
+//! ├── nanocloud.lock              held by the running server (see [`lock`])
 //! ├── backups/
+//! ├── restore/                    only while a backup is being restored
 //! └── storage/                    the shared space (can live elsewhere)
 //!     └── .nanocloud/uploads/     in-progress uploads
 //! ```
@@ -12,6 +14,7 @@
 //! Every step is idempotent, so running it on every start is safe.
 
 use std::{
+    fs::{File, TryLockError},
     io,
     path::{Path, PathBuf},
 };
@@ -36,6 +39,53 @@ pub enum DataDirError {
 
     #[error("cannot write {path}: {cause}")]
     WriteFile { path: PathBuf, cause: io::Error },
+
+    #[error("NanoCloud is running on the data directory {}", .0.display())]
+    Locked(PathBuf),
+}
+
+/// Name of the lock file in the data directory.
+const LOCK_FILE_NAME: &str = "nanocloud.lock";
+
+/// Proof that this process has the data directory to itself: no server
+/// runs on it, and no restore replaces its files. Released when dropped,
+/// or when the process ends, however it ends.
+#[derive(Debug)]
+pub struct DataLock {
+    _file: File,
+}
+
+/// Takes the data directory's lock, creating the directory if needed.
+/// Fails with [`DataDirError::Locked`] while another process holds it.
+pub fn lock(data_dir: &Path) -> Result<DataLock, DataDirError> {
+    ensure_dir(data_dir)?;
+    let path = data_dir.join(LOCK_FILE_NAME);
+    let write_error = |cause| DataDirError::WriteFile {
+        path: path.clone(),
+        cause,
+    };
+    let file = match File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+    {
+        // Made by another user (`sudo nanocloud restore`): a lock works on
+        // a file opened for reading too.
+        Err(err) if err.kind() == io::ErrorKind::PermissionDenied => File::open(&path),
+        opened => opened,
+    }
+    .map_err(write_error)?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => return Err(DataDirError::Locked(data_dir.to_path_buf())),
+        // Some network filesystems cannot lock; NanoCloud works without.
+        Err(TryLockError::Error(err)) if err.kind() == io::ErrorKind::Unsupported => {
+            tracing::warn!("cannot lock {}: {err}", path.display());
+        }
+        Err(TryLockError::Error(err)) => return Err(write_error(err)),
+    }
+    Ok(DataLock { _file: file })
 }
 
 /// What [`prepare`] did, so the startup banner can report it.
@@ -233,6 +283,17 @@ mod tests {
         let advice = systemd_allow_advice(Path::new("/home/nobody/no-such-folder"), "");
         assert!(advice.contains("ProtectHome=read-only"));
         assert!(advice.contains("Create the folder first"));
+    }
+
+    #[test]
+    fn only_one_lock_at_a_time() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+
+        let held = lock(&data).unwrap();
+        assert!(matches!(lock(&data), Err(DataDirError::Locked(_))));
+        drop(held);
+        lock(&data).unwrap();
     }
 
     #[test]

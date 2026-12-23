@@ -66,8 +66,8 @@ example `/`. Choose the folder that holds only the files.
 A newer NanoCloud has upgraded the database, and an older one was started
 afterwards (after `nanocloud update --rollback`, say). Either run the
 newer version again, or restore a backup that the older version can read:
-the message lists the matching backup in `backups/` and the commands to
-restore it.
+the message names the matching backup in `backups/` and the
+[`nanocloud restore`](CLI.md#restore) command that restores it.
 
 **The service keeps restarting**
 Look at `journalctl -u nanocloud -n 50` for the `Error:` line.

@@ -19,7 +19,7 @@
 //! Exit codes, for scripts: see [`codes`].
 
 use std::{
-    io::{self, BufRead, IsTerminal, Write},
+    io::{self, IsTerminal, Write},
     path::{Path, PathBuf},
     process::{Command, ExitCode},
 };
@@ -28,7 +28,11 @@ use anyhow::Context;
 use clap::Args;
 use semver::Version;
 
-use super::{location::DataLocation, open_existing_db};
+use super::{
+    location::DataLocation,
+    open_existing_db,
+    prompt::{confirm, field},
+};
 use crate::{
     config::{self, Config, Overrides},
     db::{backup, migrate},
@@ -50,7 +54,7 @@ pub mod codes {
     /// `--check`: a newer version is available.
     pub const UPDATE_AVAILABLE: u8 = 3;
     /// The question was answered "no" (or could not be asked).
-    pub const CANCELLED: u8 = 4;
+    pub const CANCELLED: u8 = crate::cli::prompt::CANCELLED;
     /// Not possible for this install (a container).
     pub const UNSUPPORTED: u8 = 5;
 }
@@ -366,35 +370,6 @@ fn systemd_service_active() -> bool {
 }
 
 // ------------------------------------------------------------ helpers
-
-/// Asks a yes/no question. `default` is the answer to a bare Enter; `yes`
-/// (`--yes`) answers yes without asking. Without a terminal to ask on, the
-/// answer is no.
-fn confirm(question: &str, default: bool, yes: bool) -> io::Result<bool> {
-    let hint = if default { "[Y/n]" } else { "[y/N]" };
-    if yes {
-        println!("{question} {hint} yes (--yes)");
-        return Ok(true);
-    }
-    if !io::stdin().is_terminal() {
-        println!("{question} {hint} no (no terminal to ask on; pass --yes to answer yes)");
-        return Ok(false);
-    }
-    print!("{question} {hint} ");
-    io::stdout().flush()?;
-    let mut answer = String::new();
-    io::stdin().lock().read_line(&mut answer)?;
-    Ok(match answer.trim().to_ascii_lowercase().as_str() {
-        "" => default,
-        "y" | "yes" => true,
-        _ => false,
-    })
-}
-
-/// One line of the aligned summary: `Latest version  : 4.1.0`.
-fn field(label: &str, value: &str) {
-    println!("{label:<15} : {value}");
-}
 
 /// Starts a line of progress (`Verifying SHA-256 … `), finished by the
 /// caller's `OK`.

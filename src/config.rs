@@ -132,7 +132,17 @@ impl Config {
     /// Loads `<data_dir>/config.toml` (if it exists) and merges it with the
     /// overrides and the defaults.
     pub fn load(data_dir: &Path, overrides: Overrides) -> Result<Self, ConfigError> {
-        let path = data_dir.join(CONFIG_FILE_NAME);
+        Self::load_from(data_dir, &data_dir.join(CONFIG_FILE_NAME), overrides)
+    }
+
+    /// [`load`](Self::load) with the config file at `path` instead, e.g. one
+    /// about to be restored into `data_dir`.
+    pub fn load_from(
+        data_dir: &Path,
+        path: &Path,
+        overrides: Overrides,
+    ) -> Result<Self, ConfigError> {
+        let path = path.to_path_buf();
         let file = match std::fs::read_to_string(&path) {
             Ok(text) => parse_file(&text, &path)?,
             Err(err) if err.kind() == io::ErrorKind::NotFound => FileSettings::default(),

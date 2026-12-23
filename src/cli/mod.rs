@@ -10,6 +10,8 @@ mod doctor;
 mod health;
 mod location;
 mod migrate;
+mod prompt;
+mod restore;
 mod serve;
 mod update;
 mod user;
@@ -55,6 +57,9 @@ pub enum Command {
     Migrate(migrate::MigrateArgs),
     /// Back up the database and config.toml to a .zip file (safe while running).
     Backup(backup::BackupArgs),
+    /// Restore a backup made with `backup` (or a database snapshot); run it
+    /// while NanoCloud is stopped.
+    Restore(restore::RestoreArgs),
     /// Administrator recovery: reset a password, create an admin, setup link.
     Admin(admin::AdminArgs),
     /// Inspect user accounts.
@@ -70,8 +75,8 @@ pub enum Command {
 
 /// Executes the parsed command line and returns the process exit code.
 ///
-/// Most commands exit with 0 or, on error, 1; `update` and `doctor` have
-/// more codes for scripts (see their modules).
+/// Most commands exit with 0 or, on error, 1; `update`, `restore` and
+/// `doctor` have more codes for scripts (see their modules).
 pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     let command = chosen_command(cli.command, cli.update);
     let data = DataLocation::resolve(cli.data)?;
@@ -84,6 +89,7 @@ pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::User(args) => user::run(&data, &args),
         Command::Health(args) => health::run(&data, &args),
         Command::Update(args) => return update::run(&data, &args),
+        Command::Restore(args) => return restore::run(&data, &args),
         Command::Doctor(args) => return doctor::run(&data, &args),
     };
     done.map(|()| ExitCode::SUCCESS)

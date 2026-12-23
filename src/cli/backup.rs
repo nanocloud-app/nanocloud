@@ -15,6 +15,7 @@ use crate::{
     backup::{self, Origin},
     clock,
     config::{Config, Overrides},
+    db::audit::{self, Action, Actor, Entry},
 };
 
 #[derive(Debug, Args)]
@@ -39,6 +40,12 @@ pub fn run(data: &DataLocation, args: &BackupArgs) -> anyhow::Result<()> {
 
     let manifest = backup::create(&conn, &config, Origin::Cli, &target)
         .with_context(|| format!("backup to {} failed", target.display()))?;
+
+    let path = target.to_string_lossy();
+    let entry = Entry::new(Actor::Cli, Action::BackupCreated).target(&path);
+    if let Err(err) = audit::record(&conn, &entry) {
+        tracing::warn!("the backup is not in the audit log: {err}");
+    }
 
     let size = std::fs::metadata(&target).map_or(0, |m| m.len());
     let contents: Vec<&str> = manifest.files.iter().map(|f| f.name.as_str()).collect();

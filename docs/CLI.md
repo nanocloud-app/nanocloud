@@ -10,7 +10,7 @@ and `nanocloud --version` for the version.
 | Group | Commands |
 |-------|----------|
 | Run | [`serve`](#serve), [`health`](#health) |
-| Maintain | [`migrate`](#migrate), [`backup`](#backup), [`update`](#update), [`doctor`](#doctor) |
+| Maintain | [`migrate`](#migrate), [`backup`](#backup), [`restore`](#restore), [`update`](#update), [`doctor`](#doctor) |
 | Accounts | [`admin`](#admin), [`user`](#user) |
 
 ## Global option
@@ -146,6 +146,83 @@ only as Argon2 hashes) and the audit log, with IP addresses.
 Backups made this way are never deleted automatically, not even in
 `backups/`. Up to NanoCloud 4.0, this command wrote a bare database file
 instead.
+
+### restore
+
+Restore a backup made by `backup`, or one of the automatic database
+snapshots in `backups/` (`pre-migration-…db`, `pre-update-…db`, which hold
+the database only). NanoCloud must be stopped. The data directory may be
+new and empty: on a new machine, restore first, then start NanoCloud.
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `<FILE>` | The backup: a `.zip` or a `.db` file. |
+| `--check` | Check the backup and show what a restore would do; change nothing. Works while NanoCloud runs. |
+| `--keep-config` | Restore the database only, and keep the current `config.toml`. |
+| `-y`, `--yes` | Do not ask for confirmation. |
+
+```sh
+nanocloud restore --check /backups/nanocloud-2026-12-07.zip
+sudo systemctl stop nanocloud
+sudo nanocloud restore /backups/nanocloud-2026-12-07.zip
+sudo systemctl start nanocloud
+```
+
+Before asking, it checks the whole backup without changing anything: the
+archive against its manifest, the database's integrity, its upgrade to this
+version's schema (an older backup is upgraded; one from a newer NanoCloud
+is refused), and the backup's `config.toml`. It then shows what it found:
+
+```text
+Backup          : /backups/nanocloud-2026-12-07.zip
+Made            : 2026-12-07 10:15:00 UTC by NanoCloud 4.1.0 (linux-x64)
+Database schema : 2
+config.toml     : replaced by the backup's
+Storage         : /srv/nanocloud/files
+Restore into    : /var/lib/nanocloud (from /etc/nanocloud/install.env)
+Warning: The backup comes from the data directory /home/pi/nanocloud, not /var/lib/nanocloud.
+```
+
+The warnings, each worth checking before going ahead:
+
+| Warning | Meaning |
+|---------|---------|
+| `The backup was made on <platform> and this is <platform>: check the paths in config.toml.` | Another operating system: paths in `config.toml`, such as `storage_dir`, may not exist here. |
+| `The backup comes from the data directory <dir>, not <dir>.` | The backup is from another data directory or machine. |
+| `The backup's storage folder was <dir>; after the restore it is <dir>.` | The files must be at the new place (a relative or default `storage_dir` moves with the data directory). |
+| `The storage folder <dir> does not exist, so NanoCloud would start with an empty one. Copy the files there first, or set storage_dir in config.toml.` | The storage is not part of the backup; restore it separately. |
+| `<dir>/config.toml is replaced, and not backed up: there is no database to back up with it.` | A data directory with a `config.toml` but no database. |
+
+After `Replace the database and config.toml in <dir>? [y/N]`, it:
+
+1. ends every session in the restored database (everyone logs in again)
+   and every unfinished upload, and records `backup.restore` in its audit
+   log;
+2. backs up what it replaces to `backups/pre-restore-<time>.zip` (the
+   newest `backups_to_keep` of these are kept), and prints where;
+3. moves the restored files into place; if a move fails, the previous ones
+   are put back.
+
+Run as root (`sudo`), it gives the restored files the owner of the data
+directory, so the service can still open them. The files in the storage
+are not touched.
+
+| Exit code | Meaning |
+|-----------|---------|
+| `0` | Restored (with `--check`: the backup can be restored). |
+| `1` | Error; the current database and `config.toml` are as they were. |
+| `4` | Cancelled; nothing was changed. Without a terminal to ask on, the answer is no unless `--yes` is given. |
+
+Errors it reports:
+
+| Message | Meaning |
+|---------|---------|
+| `NanoCloud is running on the data directory <dir>.` | Stop it first (the message shows how for a systemd service). |
+| `<file> is not a NanoCloud backup: <reason>` | Neither a backup archive nor a database file. |
+| `<file> needs a newer NanoCloud: …, and this version reads up to schema <N>. Update NanoCloud first.` | The backup is from a newer NanoCloud. |
+| `the database in <file> cannot be restored: <reason>` | Damaged, or not a NanoCloud database. |
+| `config.toml in the backup is invalid: <reason>` | Fix it after restoring, with `--keep-config`. |
+| `<name> in the backup is damaged (its size or checksum does not match)` | The archive was changed or truncated. |
 
 ### update
 
