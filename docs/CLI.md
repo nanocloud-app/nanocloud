@@ -153,6 +153,8 @@ Restore a backup made by `backup`, or one of the automatic database
 snapshots in `backups/` (`pre-migration-…db`, `pre-update-…db`, which hold
 the database only). NanoCloud must be stopped. The data directory may be
 new and empty: on a new machine, restore first, then start NanoCloud.
+An administrator can also restore while NanoCloud runs, over the
+[HTTP API](API.md#backups): the server then restarts itself to apply it.
 
 | Argument / option | Description |
 |-------------------|-------------|

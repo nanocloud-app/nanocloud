@@ -538,3 +538,67 @@ fn restore_refuses_what_is_not_a_backup() {
     assert!(!data.path().join("nanocloud.db").exists());
     assert!(!data.path().join("restore").exists());
 }
+
+/// An admin restores a backup over the API: the running `serve` stops,
+/// restores it and starts again on the backup's data, in the same process.
+#[test]
+fn a_restore_over_the_api_restarts_the_server() {
+    let data = listening_on_a_free_port();
+    let create = |user: &str| {
+        let output = nanocloud(
+            data.path(),
+            &["admin", "create", "--user", user, "--password-stdin"],
+            Some(&format!("{ADMIN_PASSWORD}\n")),
+        );
+        assert!(output.status.success(), "{output:?}");
+    };
+    let mut server = start_server(data.path());
+    let healthy = wait_until_healthy(data.path()).expect("the server became healthy");
+    create(ADMIN_NAME);
+    let backup = data.path().join("before.zip");
+    let output = nanocloud(data.path(), &["backup", backup.to_str().unwrap()], None);
+    assert!(output.status.success(), "{output:?}");
+    create("later");
+
+    let base = stdout(&healthy)
+        .trim()
+        .strip_prefix("ok (")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .expect("health prints the address")
+        .to_owned();
+
+    let login = ureq::post(format!("{base}/api/v1/auth/login"))
+        .header("content-type", "application/json")
+        .send(format!(
+            r#"{{"username":"{ADMIN_NAME}","password":"{ADMIN_PASSWORD}"}}"#
+        ))
+        .expect("the admin logs in");
+    let cookie = login
+        .headers()
+        .get("set-cookie")
+        .and_then(|value| value.to_str().ok()?.split(';').next())
+        .expect("a session cookie")
+        .to_owned();
+    let response = ureq::post(format!("{base}/api/v1/admin/restore"))
+        .header("cookie", &cookie)
+        .send(std::fs::read(&backup).unwrap())
+        .expect("the restore is accepted");
+    assert_eq!(response.status(), 202);
+
+    // Back on the backup's data, in the same process.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let restored = loop {
+        let list = stdout(&nanocloud(data.path(), &["user", "list"], None));
+        if !list.contains("later") || std::time::Instant::now() > deadline {
+            break !list.contains("later");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    let healthy = wait_until_healthy(data.path());
+    let running = server.try_wait().unwrap().is_none();
+    server.kill().unwrap();
+    server.wait().unwrap();
+    assert!(restored, "the account made after the backup is gone");
+    assert!(healthy.is_some(), "the server answers after the restore");
+    assert!(running, "the server restarted in the same process");
+}

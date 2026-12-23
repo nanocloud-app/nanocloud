@@ -37,16 +37,17 @@ nanocloud/
 │   ├── hash.rs                   # SHA-256 + hex helpers (checksums, build ID, tokens)
 │   ├── net.rs                    # Client { ip, https }: peer address + trusted-proxy headers
 │   ├── error.rs                  # AppError (thiserror) + IntoResponse → JSON {error:{code,message}}
-│   ├── state.rs                  # AppState { cfg, db, disk_cache, throttle, assets, build_id }
+│   ├── state.rs                  # AppState { cfg, db, disk_cache, throttle, assets, build_id, lifecycle }
 │   ├── server/
 │   │   ├── mod.rs                # tower layers, janitor, graceful shutdown (drain timeout, WAL checkpoint)
+│   │   ├── lifecycle.rs          # Lifecycle: the stop signal, and a restore waiting for the restart
 │   │   └── conn.rs               # hyper accept loop: 30 s header timeout (also ends idle keep-alive),
 │   │                             #   120 s idle timeout while a request is in progress
 │   ├── jobs.rs                   # janitor: expired sessions, stale uploads, throttle GC, disk cache
 │   │
 │   ├── cli/
 │   │   ├── mod.rs                # clap definitions (Cli, Command enum, `--update` alias)
-│   │   ├── serve.rs              # bootstrap → setup token → bind → startup banner → server::run
+│   │   ├── serve.rs              # lock → [bootstrap → bind → banner → server::run → apply a restore]…
 │   │   ├── admin.rs              # admin reset-password | create | setup-token
 │   │   ├── user.rs               # user list
 │   │   ├── migrate.rs            # migrate --status | --dry-run
@@ -145,7 +146,8 @@ nanocloud/
 │       │   ├── users.rs          # users CRUD, role, disable, permissions, password reset, sign out
 │       │   ├── sessions.rs       # every active session, revoke
 │       │   ├── settings.rs       # runtime settings view + validated PATCH
-│       │   └── overview.rs       # GET /admin/overview (stats), GET /admin/audit (paged)
+│       │   ├── overview.rs       # GET /admin/overview (stats), GET /admin/audit (paged)
+│       │   └── backup.rs         # GET /admin/backup (download), POST /admin/restore[/check] (raw body)
 │
 ├── web/                          # frontend — vanilla HTML/CSS/ES modules, embedded at build time
 │   ├── index.html                # file manager (template: {{BUILD}}, {{IMPORTMAP}})
@@ -190,10 +192,10 @@ nanocloud/
 │   ├── startup.rs                # first start, restart, downgrade guard, config errors
 │   ├── web.rs                    # page rendering, import map, cache headers, /info
 │   ├── auth.rs                   # setup, login/logout, sessions, CSRF, throttle, headers, page gating
-│   ├── admin.rs                  # admin-only routes, last-admin guard, accounts, settings, sessions, audit
+│   ├── admin.rs                  # admin-only routes, last-admin guard, accounts, settings, sessions, audit, backup/restore
 │   ├── me.rs                     # preferences (incl. restart), password change, own sessions
 │   ├── update.rs                 # /info/update states and cache; `nanocloud update` end to end on a binary copy
-│   ├── cli.rs                    # admin/user/health/doctor commands run as a process against a live server
+│   ├── cli.rs                    # admin/user/health/doctor/backup/restore commands run as a process against a live server
 │   ├── fs.rs                     # list, hidden items, bad paths, symlinks, ops, audit, permission matrix, search
 │   ├── uploads.rs                # chunked and whole-file uploads, resume, limits, new item modes
 │   ├── streaming.rs              # ranges, 304/If-Range, types and disposition, access, rate limit
@@ -271,6 +273,6 @@ Timestamps are unix seconds (INTEGER). Paths are stored relative to the storage 
 | `/api/v1/fs/*` | principal + perms | list, search, mkdir, rename, move, delete |
 | `/api/v1/files/content` | principal | download / stream (Range, conditional) |
 | `/api/v1/uploads/*` | principal + `upload` | chunked & single uploads |
-| `/api/v1/admin/*` | admin | users, sessions, settings, overview, audit |
+| `/api/v1/admin/*` | admin | users, sessions, settings, overview, audit, backup, restore |
 
 Conventions: JSON in and out; errors are `{ "error": { "code": "permission_denied", "message": "…" } }` with matching HTTP status; paths are passed as `path=` query or body fields (`/`-separated, relative to the storage root).
