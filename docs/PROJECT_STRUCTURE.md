@@ -209,6 +209,7 @@ nanocloud/
 │   ├── uninstall.sh / uninstall.ps1
 │   ├── smoke-test.sh             # CI check of a binary: --version, serve, health, setup link
 │   ├── smoke-test-docker.sh      # CI check of the container image: version, user, health, port, clean stop
+│   ├── set-version.sh            # release helper: bumps Cargo.toml/Cargo.lock, prints the tag steps
 │   └── Caddyfile.example         # HTTPS reverse proxy in 3 lines
 │
 ├── docs/                         # user and contributor documentation (this file included)

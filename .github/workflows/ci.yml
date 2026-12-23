@@ -111,6 +111,7 @@ jobs:
       - run: shellcheck --shell=sh packaging/uninstall.sh
       - run: shellcheck packaging/smoke-test.sh
       - run: shellcheck packaging/smoke-test-docker.sh
+      - run: shellcheck --shell=sh packaging/set-version.sh
       # The Windows installers cannot run here; at least they must parse.
       - name: Parse the PowerShell scripts
         shell: pwsh
