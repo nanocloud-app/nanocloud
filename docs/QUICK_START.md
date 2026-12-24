@@ -239,8 +239,7 @@ Press **F1** inside NanoCloud to see these in the app.
 
 | Action | Result |
 |--------|--------|
-| Mouse back button | Go up one folder |
-| Browser back / swipe back | Go to the previous folder |
+| Back / Forward (browser, mouse buttons, swipe back) | Go to the previous / next folder |
 | Right-click, or press and hold a selected item | Context menu |
 | Press and hold an unselected item (500 ms) | Start selecting |
 | Tap while items are selected | Toggle the selection |
