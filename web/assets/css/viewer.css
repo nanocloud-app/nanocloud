@@ -215,6 +215,41 @@ html.viewer-open body {
   cursor: grabbing;
 }
 
+/* ── Video and audio ── */
+
+.viewer-media {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.viewer-video video {
+  display: block;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.viewer-audio {
+  padding: var(--space-6);
+  text-align: center;
+}
+
+.viewer-audio audio {
+  width: min(480px, 100%);
+  margin-top: var(--space-2);
+}
+
+.viewer-media-notice {
+  max-width: 40rem;
+  margin: 0;
+  padding: 0 var(--space-4);
+  color: var(--viewer-stage-muted);
+  text-align: center;
+}
+
 /* ── Can't be shown ── */
 
 .viewer-fallback {
@@ -227,14 +262,16 @@ html.viewer-open body {
   text-align: center;
 }
 
-.viewer-fallback .file-icon {
+.viewer-fallback .file-icon,
+.viewer-audio .file-icon {
   width: 72px;
   height: 72px;
   margin: 0;
   font-size: 36px;
 }
 
-.viewer-fallback-name {
+.viewer-fallback-name,
+.viewer-media-name {
   max-width: 100%;
   margin: 0;
   overflow-wrap: anywhere;

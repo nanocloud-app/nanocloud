@@ -13,6 +13,8 @@ import { showError } from '../toast.js';
  */
 export const RENDERERS = {
   image: () => import('./renderers/image.js'),
+  video: () => import('./renderers/media.js'),
+  audio: () => import('./renderers/media.js'),
 };
 
 let viewer = null;
