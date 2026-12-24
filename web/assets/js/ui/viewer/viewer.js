@@ -11,6 +11,9 @@
 //   closing leaves it, Back closes;
 // - the keyboard while open (a key layer, see inputHandlers.js), the
 //   pointer gestures, and focus;
+// - the bar's file actions (itemActions.js), following what they did: a
+//   renamed file stays shown under its new name, a deleted or moved one
+//   gives way to the next;
 // - choosing and mounting the renderer for each file, and preloading the
 //   images next to it.
 //
@@ -20,7 +23,10 @@ import { getCurrentPath, getVisibleItems, onVisibleItemsChange } from '../../sta
 import { contentUrl } from '../../api.js';
 import { viewerKind } from '../../fileTypes.js';
 import { pushView, replaceView, leaveView, replaceFolder } from '../../nav.js';
-import { itemPath } from '../itemActions.js';
+import {
+  itemPath, downloadItem, openInNewTab, shareSelectedItem,
+  renameSelectedItem, moveSelectedItems, deleteSelectedItems,
+} from '../itemActions.js';
 import { pushKeyLayer, popKeyLayer } from '../inputHandlers.js';
 import { rememberFocus, restoreFocus } from '../modal.js';
 import { showError } from '../toast.js';
@@ -39,13 +45,31 @@ const CHROME_IDLE_MS = 3000;
 const IMMERSIVE_KINDS = new Set(['image', 'video']);
 
 /**
+ * The bar's actions (`data-action` in index.html) on the file shown.
+ * Rename, move and delete resolve with what happened, or null.
+ */
+const ACTIONS = {
+  download: item => downloadItem(item),
+  open: item => openInNewTab(item),
+  share: item => shareSelectedItem(item),
+  rename: item => renameSelectedItem(item),
+  move: item => moveSelectedItems([item]),
+  delete: item => deleteSelectedItems([item]),
+};
+
+/**
  * The open viewer, or null.
  * @type {null | {
- *   path: string, gallery: Object[], index: number, opener: Element|null,
+ *   path: string, gallery: Object[], index: number, view: string|null,
+ *   opener: Element|null,
  *   listeners: AbortController, toolbar: Object, layer: Object,
  *   stopSync: Function, shown: Object|null, mounted: Object[],
- *   preloads: Map<string, {release: Function}>, idleTimer: number
+ *   preloads: Map<string, {release: Function}>, idleTimer: number,
+ *   acting: boolean, deferred: Object[]|null,
+ *   renamed: {from: string, to: string}|null
  * }}
+ * `view` is the full path of the file shown: kept apart from the item, which
+ * a deep search rename or move changes in place.
  */
 let session = null;
 
@@ -162,6 +186,7 @@ function start(gallery, index, path) {
     path,
     gallery,
     index,
+    view: null,
     opener: rememberFocus(),
     listeners,
     layer,
@@ -170,12 +195,16 @@ function start(gallery, index, path) {
       onPrevious: () => step(-1),
       onNext: () => step(1),
       onWrap: toggleWrap,
+      onAction: act,
     }),
     stopSync: onVisibleItemsChange(syncGallery),
     shown: null,
     mounted: [],
     preloads: new Map(),
     idleTimer: 0,
+    acting: false,
+    deferred: null,
+    renamed: null,
   };
 
   for (const background of document.querySelectorAll(BACKGROUND)) background.inert = true;
@@ -246,10 +275,14 @@ function step(delta) {
  */
 function go(index, { history: updateHistory }) {
   const item = session.gallery[index];
+  const view = itemPath(item);
   session.index = index;
-  if (updateHistory) replaceView(session.path, itemPath(item));
+  if (updateHistory) replaceView(session.path, view);
   session.toolbar.update({ item, index, count: session.gallery.length });
-  if (itemPath(item) !== (session.shown && itemPath(session.shown.item))) render(item);
+  if (view !== session.view) {
+    session.view = view;
+    render(item);
+  }
   preloadAround(index);
   wakeChrome();
 }
@@ -330,20 +363,60 @@ function preloadAround(index) {
 }
 
 /**
- * Keeps the gallery in step with the list: the same file stays shown;
- * a file gone gives way to the one now at its place; nothing left closes.
+ * Keeps the gallery in step with the list: the same file stays shown (by
+ * its new name after a rename here); a file gone gives way to the one now
+ * at its place; nothing left closes.
  */
 function syncGallery(items) {
   const s = session;
+  if (s.acting) {
+    s.deferred = items;
+    return;
+  }
+  let current = s.view;
+  if (s.renamed?.from === current) {
+    // The list doesn't have the new name yet: wait for its refresh.
+    if (indexOfPath(items, current) >= 0) return;
+    current = s.renamed.to;
+    s.renamed = null;
+  }
   const gallery = galleryFrom(items);
   if (!gallery.length) {
     close();
     return;
   }
-  const current = itemPath(s.gallery[s.index]);
-  const index = indexOfPath(gallery, current);
+  const found = indexOfPath(gallery, current);
+  const index = found >= 0 ? found : Math.min(s.index, gallery.length - 1);
+  const changed = itemPath(gallery[index]) !== s.view;
   s.gallery = gallery;
-  go(index >= 0 ? index : Math.min(s.index, gallery.length - 1), { history: index < 0 });
+  go(index, { history: changed });
+}
+
+/**
+ * Runs a bar action on the file shown, then follows its outcome. Until
+ * then the gallery stays as it is: the list can change first (deep search
+ * results update at once), and only the outcome tells a rename from a
+ * delete.
+ * @param {string} name - A key of ACTIONS.
+ */
+async function act(name) {
+  const s = session;
+  if (!s || !ACTIONS[name]) return;
+  s.acting = true;
+  let outcome;
+  try {
+    outcome = await ACTIONS[name](s.gallery[s.index]);
+  } finally {
+    s.acting = false;
+  }
+  if (session !== s || (!outcome && !s.deferred)) return;
+
+  if (outcome?.renamed) s.renamed = outcome.renamed;
+  // The list may still show what was deleted or moved: its refresh follows.
+  const gone = new Set(outcome?.deleted ?? outcome?.moved ?? []);
+  const items = s.deferred ?? getVisibleItems();
+  s.deferred = null;
+  syncGallery(items.filter(item => !gone.has(itemPath(item))));
 }
 
 // =====================================

@@ -40,7 +40,8 @@ export function initContextMenu() {
  * Show context menu at specified coordinates
  * @param {number} x - Client X coordinate
  * @param {number} y - Client Y coordinate
- * @param {Array<Object>} items - Array of menu items { label, icon, action, disabled, danger }
+ * @param {Array<Object>} items - Array of menu items { label, icon, action, disabled, danger, title }
+ *   (`title`: a tooltip, e.g. why the item is disabled)
  * @param {Function} onClose - Optional callback when menu closes
  */
 export function showContextMenu(x, y, items, onClose = null) {
@@ -64,6 +65,7 @@ export function showContextMenu(x, y, items, onClose = null) {
     if (item.disabled) {
       menuBtn.disabled = true;
     }
+    if (item.title) menuBtn.title = item.title;
     
     menuBtn.innerHTML = `
       <span class="context-menu-icon">${item.icon || ''}</span>
@@ -85,8 +87,9 @@ export function showContextMenu(x, y, items, onClose = null) {
   backdropEl.classList.add('visible');
   contextMenuEl.classList.add('visible');
   
-  // Position menu with boundary checking
-  const rect = contextMenuEl.getBoundingClientRect();
+  // Position menu with boundary checking. The size without the opening
+  // transform (a scaled box would leave the menu a little off-screen).
+  const rect = { width: contextMenuEl.offsetWidth, height: contextMenuEl.offsetHeight };
   const winWidth = window.innerWidth;
   const winHeight = window.innerHeight;
   

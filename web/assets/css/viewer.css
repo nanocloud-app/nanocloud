@@ -97,6 +97,11 @@ html.viewer-open body {
   display: none;
 }
 
+/* Only where the bar leaves actions out (responsive.css). */
+.viewer-more {
+  display: none;
+}
+
 .viewer-btn:hover:not(:disabled) {
   background: var(--color-bg-tertiary);
 }
