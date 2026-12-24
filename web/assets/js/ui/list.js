@@ -21,7 +21,6 @@ import {
   VIEW_MODE_GRID,
   VIEW_MODE_LIST,
 } from '../constants.js';
-import { joinPath } from '../utils.js';
 import { listFolder, contentUrl } from '../api.js';
 import { navigateTo, folderLink, replaceFolder } from '../nav.js';
 import {
@@ -32,7 +31,11 @@ import {
   requestRefresh,
   isOperationAllowed,
   hasPathChanged,
-  showHiddenItems
+  showHiddenItems,
+  itemId as idOf,
+  setVisibleItems,
+  getVisibleItems,
+  findVisibleItem
 } from '../state.js';
 import { showError } from './toast.js';
 import {
@@ -54,14 +57,14 @@ import {
   selectRange
 } from './selection.js';
 import { initContextMenu, showContextMenu, hideContextMenu } from './contextMenu.js';
-import { updateInputHandlerItems } from './inputHandlers.js';
 import {
   deleteItem,
   deleteSelectedItems,
   renameSelectedItem,
   moveSelectedItems,
   shareSelectedItem,
-  updateItemActionsItems
+  downloadItem,
+  itemPath
 } from './itemActions.js';
 import {
   initFilterSort,
@@ -113,8 +116,8 @@ let listViewBtn = null;
 
 // Application State
 let currentViewMode = VIEW_MODE_LIST; // Default to list view
-let currentItems = [];                // Currently rendered items (filtered/sorted)
-let rawItems = [];                    // Raw items from API before filtering
+let rawItems = [];
+let latestLoad = 0;                   // Counts loadFolder() calls                    // Raw items from API before filtering
 let currentSearchMode = 'normal';     // 'normal', 'quick', or 'deep'
 
 /**
@@ -162,8 +165,10 @@ export function initList(refs) {
   });
 
   // NOTE: Touch handlers and keyboard shortcuts are initialized by main.js
-  // via initInputHandlers(). list.js only needs to keep the items reference
-  // in sync via updateInputHandlerItems() after each render.
+  // via initInputHandlers(). They read the items shown from state.js, which
+  // every render here updates (setVisibleItems).
+
+
 
   // Setup Selection Bar buttons (Select All, Delete, etc.)
   setupSelectionButtons();
@@ -226,8 +231,7 @@ function handleListClick(event) {
     event.stopPropagation();
     const itemEl = deleteBtn.closest('.file-card, .file-list-item, .search-result-item');
     if (itemEl) {
-      const itemId = itemEl.dataset.id || itemEl.dataset.name;
-      const item = currentItems.find(i => (i.fullPath || i.name) === itemId);
+      const item = findVisibleItem(itemEl.dataset.id || itemEl.dataset.name);
       if (item) {
         deleteItem(item);
       }
@@ -258,7 +262,7 @@ function handleListClick(event) {
   const itemId = itemEl.dataset.id || itemEl.dataset.name;
   if (!itemId) return;
 
-  const entry = currentItems.find(i => (i.fullPath || i.name) === itemId);
+  const entry = findVisibleItem(itemId);
   if (!entry) return;
 
   // ── Shift+Click: range selection ──────────────────────────────────────────
@@ -266,7 +270,7 @@ function handleListClick(event) {
     event.preventDefault();
     const pivot = getPivot();
     if (pivot) {
-      selectRange(currentItems, pivot, itemId);
+      selectRange(getVisibleItems(), pivot, itemId);
     } else {
       // No pivot yet — treat this click as the start of a range
       toggleItemSelection(itemId, true);
@@ -332,7 +336,7 @@ function handleContextMenu(event) {
   const itemId = target.dataset.id || target.dataset.name;
   if (!itemId) return;
 
-  const item = currentItems.find(i => (i.fullPath || i.name) === itemId);
+  const item = findVisibleItem(itemId);
   if (!item) return;
 
   if (!isSelected(itemId)) {
@@ -368,7 +372,7 @@ export function buildContextMenuItems(contextItem = null) {
     const selectedItems = getSelectedItems();
     selectedCount    = selectedItems.size;
     const selectedIds = Array.from(selectedItems);
-    firstItem        = currentItems.find(i => selectedIds.includes(i.fullPath || i.name));
+    firstItem        = getVisibleItems().find(i => selectedIds.includes(idOf(i)));
     isSingleSelection = selectedCount === 1;
     isFolder         = firstItem && firstItem.type === 'dir';
   }
@@ -394,7 +398,7 @@ export function buildContextMenuItems(contextItem = null) {
       label: 'Download',
       icon: '⬇️',
       action: () => {
-        downloadFile(firstItem.fullPath || joinPath(getCurrentPath(), firstItem.name));
+        downloadItem(firstItem);
         deselectAll();
       }
     });
@@ -471,7 +475,7 @@ function setupSelectionButtons() {
   if (selectAllBtn) {
     selectAllBtn.addEventListener('click', () => {
       hideContextMenu();
-      selectAll(currentItems);
+      selectAll(getVisibleItems());
     });
   }
 
@@ -582,7 +586,7 @@ function switchView(mode) {
     fileListEl.className = mode === VIEW_MODE_GRID ? 'file-grid' : 'file-list';
   }
 
-  renderItems(currentItems);
+  applyFilterSortAndRender();
   setPref('viewMode', mode);
 }
 
@@ -777,16 +781,13 @@ export function renderItems(items) {
 function renderNormalItems(items, mode, query) {
   if (!fileListEl || !emptyStateEl) return;
 
-  currentItems = items || [];
+  const shown = items || [];
   fileListEl.innerHTML = '';
 
-  setExistingNamesFromList(currentItems);
+  setExistingNamesFromList(shown);
+  setVisibleItems(shown);
 
-  // Sync items reference in inputHandlers
-  updateInputHandlerItems(currentItems);
-  updateItemActionsItems(currentItems);
-
-  if (!currentItems || currentItems.length === 0) {
+  if (shown.length === 0) {
     if (mode === 'quick' && query) {
       showEmptySearchState(query);
     } else {
@@ -808,7 +809,7 @@ function renderNormalItems(items, mode, query) {
     const title = document.createElement('div');
     title.className = 'search-results-title';
     // textContent is safe — no HTML injection possible.
-    title.textContent = `🔍 Search Results (${currentItems.length} items found)`;
+    title.textContent = `🔍 Search Results (${shown.length} items found)`;
 
     const info = document.createElement('div');
     info.className = 'search-results-info';
@@ -831,9 +832,9 @@ function renderNormalItems(items, mode, query) {
   }
 
   if (currentViewMode === VIEW_MODE_GRID) {
-    renderGridView(currentItems);
+    renderGridView(shown);
   } else {
-    renderListView(currentItems);
+    renderListView(shown);
   }
 }
 
@@ -843,15 +844,13 @@ function renderNormalItems(items, mode, query) {
 function renderDeepSearchResults(items, query) {
   if (!fileListEl || !emptyStateEl) return;
 
-  currentItems = items || [];
+  const shown = items || [];
   fileListEl.innerHTML = '';
   emptyStateEl.style.display = 'none';
 
-  // Sync items reference in inputHandlers
-  updateInputHandlerItems(currentItems);
-  updateItemActionsItems(currentItems);
+  setVisibleItems(shown);
 
-  if (!currentItems || currentItems.length === 0) {
+  if (shown.length === 0) {
     showEmptySearchState(query);
     return;
   }
@@ -864,7 +863,7 @@ function renderDeepSearchResults(items, query) {
 
   const title = document.createElement('div');
   title.className = 'search-results-title';
-  title.textContent = `🔍 Deep Search Results (${currentItems.length} items found)`;
+  title.textContent = `🔍 Deep Search Results (${shown.length} items found)`;
 
   const info = document.createElement('div');
   info.className = 'search-results-info';
@@ -885,7 +884,7 @@ function renderDeepSearchResults(items, query) {
   header.appendChild(exitBtn);
   fileListEl.appendChild(header);
 
-  currentItems.forEach(item => {
+  shown.forEach(item => {
     const resultItem = createDeepSearchResultItem(item);
     fileListEl.appendChild(resultItem);
   });
@@ -925,7 +924,7 @@ function createDeepSearchResultItem(item) {
   const li = document.createElement('li');
   li.className = 'search-result-item';
 
-  const itemId = item.fullPath || item.name;
+  const itemId = idOf(item);
   li.dataset.name = item.name;
   li.dataset.id   = itemId;
   li.dataset.type = item.type;
@@ -1117,21 +1116,6 @@ function renderListView(items) {
 }
 
 /**
- * Saves a file. The server sends it as an attachment, so the browser
- * downloads it and the page stays where it is.
- * @param {string} path - Storage path of the file
- */
-function downloadFile(path) {
-  const link = document.createElement('a');
-  link.href = contentUrl(path, { download: true });
-  link.download = '';
-  link.rel = 'noopener';
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-}
-
-/**
  * Handle standard item click action (Navigate or Download/Open).
  * Also pushes a history entry so the browser back button navigates up.
  *
@@ -1141,7 +1125,7 @@ function handleItemClick(entry) {
   // Always clear selection when performing a primary action
   deselectAll();
 
-  const path = entry.fullPath || joinPath(getCurrentPath(), entry.name);
+  const path = itemPath(entry);
   if (entry.type === 'dir') {
     // Adds a history entry, so browser back / swipe-back navigates up.
     navigateTo(path);
@@ -1157,9 +1141,13 @@ function handleItemClick(entry) {
  * @param {string} path - Folder to load ('' for the root)
  */
 async function loadFolder(path) {
+  // Only the newest load may render: an older answer arriving after it
+  // (quick navigation, a slow server) is dropped.
+  const load = ++latestLoad;
   setListLoading(true);
   try {
     const resp = await listFolder(path, { hidden: showHiddenItems() });
+    if (load !== latestLoad) return;
 
     setCurrentPath(resp.path);
     updateBreadcrumbs(resp.path ? resp.path.split('/') : []);
@@ -1171,6 +1159,7 @@ async function loadFolder(path) {
 
     renderItems(resp.items);
   } catch (err) {
+    if (load !== latestLoad) return;
     showError(`Cannot open this folder: ${err.message || err}`);
     // 404: gone or never visible; 400: not a folder, or a malformed link.
     const unreachable = err.status === 404 || err.status === 400;
@@ -1179,7 +1168,7 @@ async function loadFolder(path) {
       await loadFolder('');
     }
   } finally {
-    setListLoading(false);
+    if (load === latestLoad) setListLoading(false);
   }
 }
 

@@ -51,11 +51,11 @@ async function errorFrom(response) {
  * Performs a request and returns the fetch Response (still unread) once it
  * is known to be successful.
  */
-async function send(method, path, { query, body, signal, keepalive } = {}) {
+async function send(method, path, { query, body, headers, signal, keepalive } = {}) {
   // `keepalive` lets a request finish after the page is closed.
-  const init = { method, credentials: 'same-origin', cache: 'no-store', signal, keepalive };
+  const init = { method, credentials: 'same-origin', cache: 'no-store', signal, keepalive, headers: { ...headers } };
   if (body !== undefined) {
-    init.headers = { 'Content-Type': 'application/json' };
+    init.headers['Content-Type'] = 'application/json';
     init.body = JSON.stringify(body);
   }
 
@@ -309,6 +309,64 @@ export function deleteItems(paths) {
  */
 export function contentUrl(path, { download = false } = {}) {
   return apiUrl('files/content', { path, download });
+}
+
+/** A NUL byte this close to the start means the file is not text. */
+const BINARY_SNIFF_BYTES = 8 * 1024;
+
+/**
+ * Reads up to `maxBytes` of a text file, starting at `offset`, with a Range
+ * request. Resolves with `{text, binary, nextOffset}`:
+ * - `text` is decoded as UTF-8; invalid bytes become U+FFFD;
+ * - `binary` is set (and `text` empty) when the start of the file holds a
+ *   NUL byte;
+ * - `nextOffset` is where the next read goes on, or null at the end of the
+ *   file. A character cut in two by `maxBytes` is left for that next read.
+ */
+export async function readText(path, { offset = 0, maxBytes, signal } = {}) {
+  let response;
+  try {
+    response = await send('GET', 'files/content', {
+      query: { path },
+      headers: { Range: `bytes=${offset}-${offset + maxBytes - 1}` },
+      signal,
+    });
+  } catch (err) {
+    // 416: nothing at `offset`, i.e. an empty file.
+    if (err.status === 416) return { text: '', binary: false, nextOffset: null };
+    throw err;
+  }
+
+  let bytes = new Uint8Array(await response.arrayBuffer());
+  let total;
+  if (response.status === 206) {
+    total = Number(/\/(\d+)$/.exec(response.headers.get('Content-Range') || '')?.[1]);
+  } else {
+    // The whole file came back (a proxy dropped the Range header).
+    total = bytes.length;
+    bytes = bytes.subarray(offset, offset + maxBytes);
+  }
+
+  if (offset === 0 && bytes.subarray(0, BINARY_SNIFF_BYTES).includes(0)) {
+    return { text: '', binary: true, nextOffset: null };
+  }
+  const more = Number.isFinite(total) ? offset + bytes.length < total : bytes.length >= maxBytes;
+  const keep = more ? wholeCharactersLength(bytes) : bytes.length;
+  return {
+    text: new TextDecoder().decode(bytes.subarray(0, keep)),
+    binary: false,
+    nextOffset: more ? offset + keep : null,
+  };
+}
+
+/** The length of `bytes` without a UTF-8 character cut off at its end. */
+function wholeCharactersLength(bytes) {
+  let start = bytes.length - 1;
+  while (start >= 0 && bytes.length - start < 4 && (bytes[start] & 0xc0) === 0x80) start--;
+  if (start < 0) return bytes.length;
+  const lead = bytes[start];
+  const needed = lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+  return bytes.length - start >= needed ? bytes.length : start;
 }
 
 // ------------------------------------------------------------ uploads

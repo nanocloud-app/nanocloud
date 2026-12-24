@@ -10,8 +10,10 @@
  * Initialization (called once from main.js after all modules are ready):
  *   initInputHandlers(config)
  *
- * Item list update (called from list.js after every render):
- *   updateInputHandlerItems(items)
+ * Overlays that take the keyboard while open (the viewer) register as a key
+ * layer: pushKeyLayer(layer) / popKeyLayer(layer). The top layer gets every
+ * key first and the list shortcuts are off meanwhile. Modals and the context
+ * menu opened above a layer still come before it.
  */
 
 import { KEYBOARD_SHORTCUTS, LONG_PRESS_DURATION_MS } from '../constants.js';
@@ -23,14 +25,23 @@ import {
   isSelected,
   setPivot
 } from './selection.js';
-import { showContextMenu } from './contextMenu.js';
+import { showContextMenu, hideContextMenu, isContextMenuVisible } from './contextMenu.js';
+import { isModalOpen } from './modal.js';
+import { getVisibleItems } from '../state.js';
 
 // =====================================
 // MODULE STATE
 // =====================================
 
-/** Current rendered items array — kept in sync via updateInputHandlerItems() */
-let currentItems = [];
+/**
+ * Active key layers, the newest last.
+ * @typedef {Object} KeyLayer
+ * @property {(event: KeyboardEvent) => boolean} onKey - Handles a key;
+ *   true if it did (the key then goes nowhere else).
+ * @property {() => void} [onBack] - The mouse Back button.
+ * @type {KeyLayer[]}
+ */
+const keyLayers = [];
 
 /** Callbacks injected at init time */
 let callbacks = {
@@ -96,13 +107,23 @@ export function initInputHandlers(config) {
 }
 
 /**
- * Update the current items reference after every render.
- * Called from list.js whenever the item list changes.
- *
- * @param {Array} items
+ * Give the keyboard (and the mouse Back button) to an overlay until
+ * popKeyLayer(layer).
+ * @param {KeyLayer} layer
  */
-export function updateInputHandlerItems(items) {
-  currentItems = items || [];
+export function pushKeyLayer(layer) {
+  keyLayers.push(layer);
+}
+
+/** @param {KeyLayer} layer - As given to pushKeyLayer. */
+export function popKeyLayer(layer) {
+  const index = keyLayers.lastIndexOf(layer);
+  if (index >= 0) keyLayers.splice(index, 1);
+}
+
+/** The newest key layer, or null. */
+function topKeyLayer() {
+  return keyLayers[keyLayers.length - 1] || null;
 }
 
 /**
@@ -138,14 +159,19 @@ function handleKeyDown(event) {
     return;
   }
 
-  // ── Global shortcuts (no modifier required for F-keys) ──────────────────
+  // ── The context menu and modals, then a key layer ────────────────────────
 
-  // Upload: Ctrl/Cmd + U
-  if (ctrl && key === KEYBOARD_SHORTCUTS.UPLOAD) {
-    event.preventDefault();
-    callbacks.onUpload?.();
+  const layer = topKeyLayer();
+  if (key === KEYBOARD_SHORTCUTS.ESCAPE && isContextMenuVisible()) {
+    hideContextMenu();
+    // Over a layer only the menu closes; over the list Escape goes on to
+    // close modals and clear the selection, as it always has.
+    if (layer) return;
+  } else if (layer && !isModalOpen() && !isContextMenuVisible() && layer.onKey(event)) {
     return;
   }
+
+  // ── Global shortcuts (no modifier required for F-keys) ──────────────────
 
   // Refresh: F5 or Ctrl/Cmd + R
   if (key === KEYBOARD_SHORTCUTS.REFRESH_ALT || (ctrl && key === KEYBOARD_SHORTCUTS.REFRESH)) {
@@ -164,7 +190,17 @@ function handleKeyDown(event) {
   // Close modals / deselect: Escape
   if (key === KEYBOARD_SHORTCUTS.ESCAPE) {
     callbacks.onCloseModals?.();
-    deselectAll();
+    if (!layer) deselectAll();
+    return;
+  }
+
+  // The list's own shortcuts are off while a layer covers the list.
+  if (layer) return;
+
+  // Upload: Ctrl/Cmd + U
+  if (ctrl && key === KEYBOARD_SHORTCUTS.UPLOAD) {
+    event.preventDefault();
+    callbacks.onUpload?.();
     return;
   }
 
@@ -175,7 +211,7 @@ function handleKeyDown(event) {
   // Select All: Ctrl/Cmd + A
   if (ctrl && key === KEYBOARD_SHORTCUTS.SELECT_ALL) {
     event.preventDefault();
-    selectAll(currentItems);
+    selectAll(getVisibleItems());
     return;
   }
 
@@ -213,7 +249,7 @@ function handleKeyDown(event) {
 
 /**
  * Handle mouse extra buttons:
- *   button 3 = browser Back  → navigate up
+ *   button 3 = browser Back  → the key layer's onBack, else navigate up
  *   button 4 = browser Forward → no-op (prevent default to avoid accidental navigation)
  *
  * @param {MouseEvent} event
@@ -221,7 +257,9 @@ function handleKeyDown(event) {
 function handleMouseButtons(event) {
   if (event.button === 3) {
     event.preventDefault();
-    callbacks.onNavigateUp?.();
+    const layer = topKeyLayer();
+    if (layer) layer.onBack?.();
+    else callbacks.onNavigateUp?.();
   } else if (event.button === 4) {
     // Forward button — prevent default browser forward navigation
     // (we don't implement forward history in this app)

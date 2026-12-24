@@ -1,5 +1,6 @@
 // ui/contextMenu.js
-// Custom context menu implementation
+// Custom context menu implementation. Escape closes it: inputHandlers.js,
+// the one keyboard dispatcher, does that.
 
 // DOM reference
 let contextMenuEl = null;
@@ -32,19 +33,6 @@ export function initContextMenu() {
   } else {
     contextMenuEl = document.getElementById('contextMenu');
     backdropEl = document.querySelector('.context-menu-backdrop');
-  }
-  
-  // Add global keyboard listener for Escape key
-  document.addEventListener('keydown', handleKeyDown);
-}
-
-/**
- * Handle keyboard events
- * @param {KeyboardEvent} e 
- */
-function handleKeyDown(e) {
-  if (e.key === 'Escape' && isContextMenuVisible()) {
-    hideContextMenu();
   }
 }
 

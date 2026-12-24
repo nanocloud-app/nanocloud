@@ -90,27 +90,6 @@ export const VIEW_MODE_LIST = 'list';
 export const VIEW_MODE_STORAGE_KEY = 'nanocloud-view-mode';
 
 // =====================================
-// FILE TYPES
-// =====================================
-
-/** File extensions that can be viewed inline in browser */
-export const VIEWABLE_EXTENSIONS = [
-  'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg',
-  'mp4', 'webm', 'ogg',
-  'mp3', 'wav', 'flac', 'aac',
-  'pdf'
-];
-
-/** File type categories for icon assignment */
-export const FILE_TYPE_CATEGORIES = {
-  IMAGE: ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'ico', 'tiff', 'tif'],
-  VIDEO: ['mp4', 'avi', 'mov', 'wmv', 'flv', 'webm', 'mkv', 'mpeg', 'mpg', 'm4v'],
-  AUDIO: ['mp3', 'wav', 'ogg', 'flac', 'aac', 'm4a', 'wma', 'opus'],
-  DOCUMENT: ['pdf', 'doc', 'docx', 'txt', 'rtf', 'odt', 'xls', 'xlsx', 'ppt', 'pptx', 'csv'],
-  ARCHIVE: ['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz', 'iso']
-};
-
-// =====================================
 // KEYBOARD SHORTCUTS
 // =====================================
 
