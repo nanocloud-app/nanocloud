@@ -222,10 +222,15 @@
     }
   }
 
-  /* Mobile modal adjustments */
+  /* Mobile modal adjustments: pin to the top so an input stays above the
+     on-screen keyboard. */
+  .modal {
+    align-items: flex-start;
+  }
+
   .modal-content {
     width: 95%;
-    max-height: 85vh;
+    max-height: 85dvh;
     margin: var(--space-4);
   }
 
@@ -426,7 +431,38 @@
   }
 
   .modal-content {
-    max-height: 80vh;
+    max-height: 80dvh;
+  }
+}
+
+/* Short viewports (phones in landscape, or with the keyboard open): the
+   whole modal scrolls instead of its body, whose 90vh-based cap would
+   shrink to nothing. */
+@media (max-height: 500px) {
+  .modal {
+    align-items: flex-start;
+  }
+
+  .modal-content {
+    max-height: 95dvh;
+    margin: 2.5dvh auto 0;
+    overflow-y: auto;
+  }
+
+  .modal-header,
+  .modal-body,
+  .modal-footer {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .modal-body,
+  .info-modal-body {
+    max-height: none;
+  }
+
+  /* A sticky footer would cover the input in so little height. */
+  .modal-footer {
+    position: static;
   }
 }
 
