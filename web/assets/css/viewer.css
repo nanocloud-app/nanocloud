@@ -1,0 +1,255 @@
+/* =====================================
+   FILE VIEWER
+   One overlay over the list (ui/viewer/): a bar on top, the stage below
+   with the file and the previous/next buttons beside it. The stage is
+   dark in every theme; the bar follows the theme. The overrides for each
+   screen class are in responsive.css.
+   ===================================== */
+
+/* No page scrolling under the viewer. */
+html.viewer-open,
+html.viewer-open body {
+  overflow: hidden;
+}
+
+.viewer {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  z-index: var(--z-viewer);
+  display: grid;
+  grid-template-rows: var(--viewer-bar-h) minmax(0, 1fr);
+  background: var(--viewer-stage-bg);
+  color: var(--viewer-stage-text);
+}
+
+.viewer[hidden] {
+  display: none;
+}
+
+/* ── Bar ── */
+
+.viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 0 var(--space-2);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  border-bottom: 1px solid var(--color-border-secondary);
+  transition: opacity var(--transition-normal);
+}
+
+.viewer-heading {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+
+.viewer-title {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.viewer-position {
+  flex-shrink: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.viewer-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.viewer-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-lg);
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.viewer-btn:hover:not(:disabled) {
+  background: var(--color-bg-tertiary);
+}
+
+.viewer-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.viewer-btn:focus-visible,
+.viewer-nav:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
+
+/* ── Stage ── */
+
+.viewer-main {
+  position: relative;
+  min-height: 0;
+}
+
+/* Horizontal swipes are the viewer's; vertical scrolling and pinch stay
+   the browser's (see gestures.js). */
+.viewer-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: pan-y pinch-zoom;
+  outline: none;
+}
+
+/* Each renderer fills the stage; the next file is laid over the current
+   one until it is ready. */
+.viewer-stage > * {
+  position: absolute;
+  inset: 0;
+}
+
+.viewer-nav {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 64px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-lg);
+  background: var(--viewer-stage-scrim);
+  color: var(--viewer-stage-text);
+  font-size: 28px;
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition: opacity var(--transition-normal), background var(--transition-fast);
+}
+
+.viewer-nav:hover {
+  background: rgba(0, 0, 0, 0.75);
+}
+
+.viewer-nav[hidden] {
+  display: none;
+}
+
+.viewer-prev {
+  left: var(--space-3);
+}
+
+.viewer-next {
+  right: var(--space-3);
+}
+
+/* Shown only when loading takes a while. */
+.viewer-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 36px;
+  height: 36px;
+  margin: -18px 0 0 -18px;
+  border-color: rgba(255, 255, 255, 0.2);
+  border-top-color: var(--viewer-stage-text);
+  opacity: 0;
+  animation: spin 1s linear infinite, viewer-appear 0s linear 400ms forwards;
+}
+
+@keyframes viewer-appear {
+  to { opacity: 1; }
+}
+
+/* ── Image ── */
+
+.viewer-image {
+  display: flex;
+  overflow: hidden;
+}
+
+/* margin: auto centres without cutting off a zoomed image's edges. */
+.viewer-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.viewer-image.zoomed {
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y pinch-zoom;
+  cursor: grab;
+}
+
+.viewer-image.zoomed img {
+  max-width: none;
+  max-height: none;
+}
+
+.viewer-image.dragging {
+  cursor: grabbing;
+}
+
+/* ── Can't be shown ── */
+
+.viewer-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  text-align: center;
+}
+
+.viewer-fallback .file-icon {
+  width: 72px;
+  height: 72px;
+  margin: 0;
+  font-size: 36px;
+}
+
+.viewer-fallback-name {
+  max-width: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: var(--font-weight-semibold);
+}
+
+.viewer-fallback-text {
+  margin: 0;
+  color: var(--viewer-stage-muted);
+}
+
+.viewer-fallback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+}
