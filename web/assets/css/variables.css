@@ -152,11 +152,21 @@
   --z-dropdown:       1000;
   --z-sticky:         1020;
   --z-fixed:          1030;
+  --z-viewer:         1035; /* over the page; under modals, menus, toasts */
   --z-modal-backdrop: 1040;
   --z-modal:          1050;
   --z-popover:        1060;
   --z-tooltip:        1070;
   --z-toast:          1080;
+
+  /* ── Viewer ──
+     The stage behind a photo or video is dark in every theme; the
+     toolbar uses the theme's own surface tokens. */
+  --viewer-stage-bg:     #0b0b0b;
+  --viewer-stage-text:   var(--gray-100);
+  --viewer-stage-muted:  var(--gray-400);
+  --viewer-stage-scrim:  rgba(0, 0, 0, 0.55); /* side buttons, bar over the stage */
+  --viewer-bar-h:        56px;
 }
 
 

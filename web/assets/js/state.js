@@ -1,6 +1,7 @@
 // state.js
 // Centralized client-side state: the current folder, the names in it, the
-// refresh bookkeeping, and who is looking at the page (from api/v1/me).
+// list as shown, the refresh bookkeeping, and who is looking at the page
+// (from api/v1/me).
 
 import { REFRESH_DEBOUNCE_MS } from './constants.js';
 import { getPref, setPref } from './prefs.js';
@@ -22,6 +23,13 @@ let session = {
 
 /** Set of names (files + dirs) present in the current directory for duplicate checks. */
 const nameSet = new Set();
+
+/**
+ * The list as shown: the current folder after filter and sort, or the deep
+ * search results. Published by the list on every render.
+ */
+let visibleItems = [];
+const visibleItemsListeners = new Set();
 
 /** Request tracking for preventing duplicate refresh calls */
 let currentRequestId = 0;
@@ -97,6 +105,47 @@ export function hasExistingName(name) {
 }
 
 // =====================================
+// THE LIST AS SHOWN
+// =====================================
+
+/**
+ * An item's id in the list and in the selection: its name in a folder,
+ * its full path in deep search results.
+ * @param {{name: string, fullPath?: string}} item
+ */
+export function itemId(item) {
+  return item.fullPath || item.name;
+}
+
+/**
+ * Replace the items shown (in display order) and tell the listeners.
+ * @param {Array<Object>} items
+ */
+export function setVisibleItems(items) {
+  visibleItems = items || [];
+  for (const listener of visibleItemsListeners) listener(visibleItems);
+}
+
+/** The items shown, in display order. Do not mutate. */
+export function getVisibleItems() {
+  return visibleItems;
+}
+
+/** The shown item with this id (see itemId), or null. */
+export function findVisibleItem(id) {
+  return visibleItems.find(item => itemId(item) === id) || null;
+}
+
+/**
+ * Call `listener(items)` whenever the items shown change.
+ * @returns {Function} Stops the calls.
+ */
+export function onVisibleItemsChange(listener) {
+  visibleItemsListeners.add(listener);
+  return () => visibleItemsListeners.delete(listener);
+}
+
+// =====================================
 // REQUEST TRACKING & AUTO-REFRESH
 // =====================================
 
@@ -116,11 +165,13 @@ export function registerAutoRefresh(callback) {
  */
 export function setCurrentPathWithRefresh(path) {
   const targetPath = path || '';
-  
+
   // Only request refresh if target path is different from current state
   if (currentPath !== targetPath) {
-    // Pass target path to requestRefresh instead of setting state immediately
-    requestRefresh(false, targetPath);
+    // Forced: the debounce is for background refreshes. A navigation must
+    // never be dropped, however soon it follows the last one (two quick
+    // Backs); the list ignores answers that arrive after a newer request.
+    requestRefresh(true, targetPath);
   }
 }
 

@@ -27,7 +27,7 @@ import { initList, fetchAndRenderList, buildContextMenuItems } from './ui/list.j
 import { initToast, showError, showInfo, showPending } from './ui/toast.js';
 import { requestRefresh as stateRequestRefresh, setCurrentPathWithRefresh } from './state.js';
 import { getMe, logout, createFolder } from './api.js';
-import { navigateTo, pathFromHash, replaceFolder } from './nav.js';
+import { navigateTo, parseLocation, replaceFolder } from './nav.js';
 import { uploadFiles } from './uploader.js';
 import { renderUpdateSection } from './updateChecker.js';
 import { isSearchActive, resetSearch } from './ui/filterSort.js';
@@ -516,7 +516,7 @@ async function initializeApp() {
     // Open the folder named in the URL (#/a/b), if any. Set NOW, before
     // setupGlobalEventHandlers() stamps it into the initial history entry,
     // so browser-back from a subfolder returns to this folder.
-    setCurrentPath(pathFromHash());
+    setCurrentPath(parseLocation().folder);
 
     // Setup global drag-and-drop and browser history handlers
     setupGlobalEventHandlers();
@@ -674,24 +674,8 @@ function setupGlobalEventHandlers() {
 
   // ── Browser history navigation (back button / swipe-back / touch back) ──
   // When the user navigates into a folder, list.js pushes a history state.
-  // Pressing back pops that state and we navigate to the stored path.
-  window.addEventListener('popstate', (e) => {
-    // Clear any active selection before navigating — consistent with breadcrumb behaviour
-    deselectAll();
-
-    if (e.state && typeof e.state.path === 'string') {
-      // An entry added by navigateTo() (or the initial one, see above)
-      setCurrentPathWithRefresh(e.state.path);
-    } else {
-      // The URL fragment was edited by hand (or a #/ link inside the page
-      // was followed): it names the folder. Stamp it into the entry so a
-      // later back/forward lands here again.
-      const path = pathFromHash();
-      replaceFolder(path);
-      resetSearch();
-      setCurrentPathWithRefresh(path);
-    }
-  });
+  // Pressing back pops that state and we go where it points.
+  window.addEventListener('popstate', (e) => applyLocation(e.state));
 
   // Handle visibility change (refresh when tab becomes visible again)
   document.addEventListener('visibilitychange', () => {
@@ -699,6 +683,31 @@ function setupGlobalEventHandlers() {
       stateRequestRefresh();
     }
   });
+}
+
+/**
+ * Shows what a history entry names (see nav.js for its shape).
+ *
+ * @param {{path: string, view: string|null}|null} state - The entry's
+ *   state; null when the fragment was edited by hand or a `#/` link inside
+ *   the page was followed.
+ */
+function applyLocation(state) {
+  // Clear any active selection before navigating — consistent with breadcrumb behaviour
+  deselectAll();
+
+  if (state && typeof state.path === 'string') {
+    // An entry added by navigateTo() (or the initial one, see above)
+    setCurrentPathWithRefresh(state.path);
+    return;
+  }
+
+  // The fragment names the folder. Stamp it into the entry so a later
+  // back/forward lands here again.
+  const { folder } = parseLocation();
+  replaceFolder(folder);
+  resetSearch();
+  setCurrentPathWithRefresh(folder);
 }
 
 // =====================================

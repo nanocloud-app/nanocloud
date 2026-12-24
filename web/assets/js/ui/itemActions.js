@@ -1,5 +1,7 @@
 // ui/itemActions.js
-// File and directory operations (delete, rename, move, share)
+// File and directory operations (download, share, rename, move, delete),
+// shared by the list and the viewer. Rename, move and delete resolve with
+// what happened, so the caller can follow the item.
 //
 // Move and delete send all chosen items in one request. The server handles
 // each item on its own and reports which ones failed and why, so one locked
@@ -7,7 +9,7 @@
 
 import { listFolder, renameItem, moveItems, deleteItems, contentUrl } from '../api.js';
 import { folderLink } from '../nav.js';
-import { getCurrentPath, requestRefresh, showHiddenItems } from '../state.js';
+import { getCurrentPath, requestRefresh, showHiddenItems, itemId, findVisibleItem } from '../state.js';
 import { joinPath } from '../utils.js';
 import { MODAL_HIDDEN_CLASS } from '../constants.js';
 import { openModal, closeModal } from './modal.js';
@@ -19,15 +21,13 @@ import { getSearchMode, removeSearchResult, renameSearchResult, moveSearchResult
 /** Per-item failures shown as separate toasts; the rest are summarised. */
 const MAX_FAILURE_TOASTS = 3;
 
-let currentItems = [];
-
 /**
  * The storage path of an item: deep search results carry it, items of the
  * open folder are inside the current path.
  * @param {Object} item
  * @returns {string}
  */
-function itemPath(item) {
+export function itemPath(item) {
   return item.fullPath || joinPath(getCurrentPath(), item.name);
 }
 
@@ -90,18 +90,25 @@ function capitalize(text) {
 function selectedItemObjects() {
   const items = [];
   for (const id of getSelectedItems()) {
-    const item = currentItems.find(i => (i.fullPath || i.name) === id);
+    const item = findVisibleItem(id);
     if (item) items.push(item);
   }
   return items;
 }
 
 /**
- * Update current items reference
- * @param {Array} items - Updated items array
+ * Saves a file. The server sends it as an attachment, so the browser
+ * downloads it and the page stays where it is.
+ * @param {Object} item - A file of the list
  */
-export function updateItemActionsItems(items) {
-  currentItems = items;
+export function downloadItem(item) {
+  const link = document.createElement('a');
+  link.href = contentUrl(itemPath(item), { download: true });
+  link.download = '';
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 }
 
 /**
@@ -172,15 +179,14 @@ export async function shareSelectedItem(targetItem = null) {
       return;
     }
     
-    const itemId = Array.from(selectedItems)[0];
-    item = currentItems.find(i => (i.fullPath || i.name) === itemId);
-    
+    item = findVisibleItem(Array.from(selectedItems)[0]);
+
     if (!item) {
       showError('Item not found');
       return;
     }
   }
-  
+
   try {
     const shareUrl = getShareUrl(item);
     const success = await copyToClipboard(shareUrl);
@@ -199,39 +205,45 @@ export async function shareSelectedItem(targetItem = null) {
 /**
  * Delete a single item (the 🗑️ button on an item).
  * @param {Object} entry - Item to delete
+ * @returns {Promise<{deleted: string[]}|null>} The paths deleted, or null
+ *   if the user cancelled.
  */
 export async function deleteItem(entry) {
   const message = entry.type === 'dir'
     ? `Delete folder "${entry.name}" and all its contents?`
     : `Delete "${entry.name}"?`;
-  if (!confirm(message)) return;
-  await deleteAndReport([entry]);
+  if (!confirm(message)) return null;
+  return deleteAndReport([entry]);
 }
 
 /**
  * Delete the selected items (or the given ones).
  * @param {Array} targetItems - Optional array of specific items to delete
+ * @returns {Promise<{deleted: string[]}|null>} As deleteItem.
  */
 export async function deleteSelectedItems(targetItems = null) {
   const items = targetItems || selectedItemObjects();
-  if (items.length === 0) return;
+  if (items.length === 0) return null;
 
   const message = items.length === 1
     ? `Delete "${items[0].name}"?`
     : `Delete ${items.length} selected items?`;
-  if (!confirm(message)) return;
+  if (!confirm(message)) return null;
 
-  await deleteAndReport(items);
+  const outcome = await deleteAndReport(items);
   deselectAll();
+  return outcome;
 }
 
-/** Deletes items in one request and updates the UI. */
+/** Deletes items in one request and updates the UI. Resolves with `{deleted}`. */
 async function deleteAndReport(items) {
-  const ids = items.map(item => item.fullPath || item.name);
+  const ids = items.map(itemId);
+  let deleted = [];
   setItemsPending(ids, true);
   const pending = showPending(pendingMessage('Deleting', items));
   try {
     const result = await deleteItems(items.map(itemPath));
+    deleted = result.done;
     reportBatch(result, 'deleted', pending);
 
     // requestRefresh only reloads the open folder, so deep search results
@@ -241,7 +253,7 @@ async function deleteAndReport(items) {
       const isGone = path => result.done.some(done => path === done || path.startsWith(done + '/'));
       items
         .filter(item => isGone(itemPath(item)))
-        .forEach(item => removeSearchResult(item.fullPath || item.name));
+        .forEach(item => removeSearchResult(itemId(item)));
     }
   } catch (err) {
     pending.resolve('error', `Error deleting: ${err.message || err}`);
@@ -250,34 +262,34 @@ async function deleteAndReport(items) {
   // redraws the list anyway.
   setItemsPending(ids, false);
   requestRefresh(true);
+  return { deleted };
 }
 
 /**
  * Rename selected item (only works with single selection)
  * @param {Object} targetItem - Optional specific item to rename
+ * @returns {Promise<{renamed: {from: string, to: string}}|null>} Settles
+ *   when the rename dialog closes: the old and new path, or null if
+ *   nothing was renamed.
  */
 export async function renameSelectedItem(targetItem = null) {
   let item = targetItem;
-  let itemId = null;
-  
+
   if (!item) {
     const selectedItems = getSelectedItems();
     if (selectedItems.size !== 1) {
       showWarning('Please select exactly one item to rename');
-      return;
+      return null;
     }
-    
-    itemId = Array.from(selectedItems)[0];
-    item = currentItems.find(i => (i.fullPath || i.name) === itemId);
-    
+
+    item = findVisibleItem(Array.from(selectedItems)[0]);
+
     if (!item) {
       showError('Item not found');
-      return;
+      return null;
     }
-  } else {
-    itemId = item.fullPath || item.name;
   }
-  
+
   const itemName = item.name;
   
   // Show rename modal
@@ -290,7 +302,7 @@ export async function renameSelectedItem(targetItem = null) {
   
   if (!renameModal || !renameInput) {
     showError('Rename modal not found');
-    return;
+    return null;
   }
   
   // Clear previous messages
@@ -301,7 +313,10 @@ export async function renameSelectedItem(targetItem = null) {
   openModal(renameModal);
   renameInput.focus();
   renameInput.select();
-  
+
+  let settle;
+  const outcome = new Promise(resolve => { settle = resolve; });
+
   // Handle rename confirmation
   // Guards against a second Enter while the first rename is on its way.
   let busy = false;
@@ -330,15 +345,17 @@ export async function renameSelectedItem(targetItem = null) {
     setButtonBusy(renameConfirmBtn, 'Renaming…');
     setDisabled(locked, true);
     try {
-      await renameItem(itemPath(item), newName);
+      const from = itemPath(item);
+      const { path: to } = await renameItem(from, newName);
       // Done with this modal: its listeners must not fire for the next one.
       cleanup();
+      settle({ renamed: { from, to } });
 
       showSuccess(`Renamed "${itemName}" to "${newName}"`);
       
       // If in deep search, update the item in the search results
       if (getSearchMode() === 'deep') {
-        renameSearchResult(itemId, newName);
+        renameSearchResult(itemId(item), newName);
       }
       
       closeModal(renameModal);
@@ -362,8 +379,9 @@ export async function renameSelectedItem(targetItem = null) {
   const handleCancel = () => {
     closeModal(renameModal);
     cleanup();
+    settle(null);
   };
-  
+
   // Cleanup function
   const cleanup = () => {
     renameConfirmBtn.removeEventListener('click', handleRename);
@@ -385,16 +403,20 @@ export async function renameSelectedItem(targetItem = null) {
   renameCancelBtn.addEventListener('click', handleCancel);
   renameModalClose.addEventListener('click', handleCancel);
   renameInput.addEventListener('keypress', handleKeyPress);
+  return outcome;
 }
 
 /**
  * Move selected items (or the given ones) into a folder chosen in the
  * move modal.
  * @param {Array} targetItems - Optional array of specific items to move
+ * @returns {Promise<{moved: string[], to: string}|null>} Settles when the
+ *   move dialog closes: the paths moved and the folder they went to, or
+ *   null if the user cancelled.
  */
 export async function moveSelectedItems(targetItems = null) {
   const items = targetItems || selectedItemObjects();
-  if (items.length === 0) return;
+  if (items.length === 0) return null;
 
   // Show move modal
   const moveModal = document.getElementById('moveModal');
@@ -406,7 +428,7 @@ export async function moveSelectedItems(targetItems = null) {
 
   if (!moveModal || !folderTree) {
     showError('Move modal not found');
-    return;
+    return null;
   }
 
   /** Shows an error line inside the modal. */
@@ -422,6 +444,9 @@ export async function moveSelectedItems(targetItems = null) {
   folderTree.innerHTML = '<div class="list-loading">Loading folders...</div>';
 
   openModal(moveModal);
+
+  let settle;
+  const outcome = new Promise(resolve => { settle = resolve; });
 
   // null until the user picks a folder ('' is the root, a valid choice).
   let selectedPath = null;
@@ -467,11 +492,12 @@ export async function moveSelectedItems(targetItems = null) {
         const moved = new Set(result.done);
         toMove
           .filter(item => moved.has(itemPath(item)))
-          .forEach(item => moveSearchResult(item.fullPath || item.name, selectedPath));
+          .forEach(item => moveSearchResult(itemId(item), selectedPath));
       }
 
       closeModal(moveModal);
       cleanup();
+      settle({ moved: result.done, to: selectedPath });
       deselectAll();
       requestRefresh(true);
     } catch (err) {
@@ -490,6 +516,7 @@ export async function moveSelectedItems(targetItems = null) {
   const handleCancel = () => {
     closeModal(moveModal);
     cleanup();
+    settle(null);
   };
 
   // Cleanup function
@@ -503,6 +530,7 @@ export async function moveSelectedItems(targetItems = null) {
   moveConfirmBtn.addEventListener('click', handleMove);
   moveCancelBtn.addEventListener('click', handleCancel);
   moveModalClose.addEventListener('click', handleCancel);
+  return outcome;
 }
 
 /** The folder containing a path ('' for top-level items). */
