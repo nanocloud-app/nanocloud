@@ -163,7 +163,8 @@ nanocloud/
 │           ├── constants.js      # API base, chunk defaults
 │           ├── state.js          # session (principal, permissions), hidden-items choice
 │           ├── api.js            # every /api/v1 call, ApiError, streamed search
-│           ├── nav.js            # deep links `#/a/b`, history entries for the back button
+│           ├── nav.js            # deep links `#/a/b` (`?view=` for the viewer), history entries for the back button
+│           ├── fileTypes.js      # file types: list icon, and how the viewer shows each
 │           ├── prefs.js          # server-synced prefs ↔ localStorage mirror
 │           ├── banners.js        # stale-build reload banner
 │           ├── updateChecker.js  # Info dialog: running version; update status for admins
@@ -171,6 +172,12 @@ nanocloud/
 │           ├── upload/
 │           │   └── chunked.js    # UploadTask: whole or chunked, parallel chunks, resume, retry, pause/cancel
 │           ├── ui/               # file manager UI modules
+│           │   └── viewer/
+│           │       ├── launcher.js   # loads with the page: which files open, loads the rest on first use
+│           │       ├── viewer.js     # the overlay: gallery, history entry, keys, following list changes
+│           │       ├── toolbar.js    # the bar: title, position, actions, ⋯ menu on narrow screens
+│           │       ├── gestures.js   # swipe, tap, double tap
+│           │       └── renderers/    # image.js, media.js (video, audio), text.js, fallback.js
 │           └── pages/
 │               ├── authForm.js   # shared helpers of the login and setup pages
 │               ├── login.js
