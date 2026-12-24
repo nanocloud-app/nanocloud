@@ -52,7 +52,9 @@ Nothing is copied into a database, and nothing leaves your network.
 
 - Uploads of any size that resume after an interruption, and drag and drop
   for whole folders
-- Videos, music, photos and PDFs that play in the browser (with seeking)
+- A built-in viewer for photos, videos, music and text files: step through
+  a folder with the arrow keys or a swipe, and download, share, rename or
+  delete from it. PDFs and other files open in the browser as before
 - Search, multi-select, right-click menus and
   [keyboard shortcuts](docs/QUICK_START.md#keyboard-shortcuts-and-gestures)
 - Light and dark themes ([dark grid view](docs/images/desktop-grid-dark.png))

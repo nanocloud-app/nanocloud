@@ -264,6 +264,17 @@ builds read it from disk, so a change to JS or CSS needs no rebuild.
 - **Modules.** `api.js` makes every API call. `state.js` holds the
   current folder and visitor. `ui/` holds the file list, dialogs and
   menus. `pages/` holds the login, setup, account and admin pages.
+- **Viewer** (`ui/viewer/`). Photos, video, audio and text open in an
+  overlay over the list, read from the same `files/content` endpoint as a
+  download, so it needs nothing from the server. `fileTypes.js` says
+  which files it shows and how. Only `launcher.js` loads with the page;
+  the overlay and each renderer (image, media, text) are fetched the first
+  time they are needed. The overlay has a history entry (`#/folder?view=`),
+  so Back closes it. Its actions are the list's own (`itemActions.js`),
+  with the same permission checks, and it follows the list as files are
+  renamed, moved or deleted. Nothing is rendered as HTML: images go
+  through `<img>` (no script runs from an SVG) and text through
+  text nodes.
 
 ## Background work and shutdown
 
