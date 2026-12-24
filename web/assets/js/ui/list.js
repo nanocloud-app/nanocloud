@@ -23,6 +23,7 @@ import {
 } from '../constants.js';
 import { listFolder, contentUrl } from '../api.js';
 import { navigateTo, folderLink, replaceFolder } from '../nav.js';
+import { canView, viewFile } from './viewer/launcher.js';
 import {
   setExistingNamesFromList,
   setCurrentPath,
@@ -220,7 +221,7 @@ export function initList(refs) {
  * 3. Shift+Click range selection
  * 4. Ctrl/Cmd+Click multi-selection
  * 5. Selection-mode toggle (when items already selected)
- * 6. Item navigation/download (plain click)
+ * 6. Item navigation / viewer / new tab (plain click)
  *
  * @param {MouseEvent} event - The click event
  */
@@ -391,8 +392,21 @@ export function buildContextMenuItems(contextItem = null) {
     });
   }
 
+  // Action: Open in new tab (Single File the viewer shows): the browser's
+  // own view, as a plain click gives for other files.
+  if (isSingleSelection && !isFolder && canView(firstItem.name)) {
+    items.push({
+      label: 'Open in new tab',
+      icon: '↗️',
+      action: () => {
+        openInNewTab(firstItem);
+        deselectAll();
+      }
+    });
+  }
+
   // Action: Download (Single File). A plain click shows media and documents
-  // in the browser; this always saves the file.
+  // in the browser or the viewer; this always saves the file.
   if (isSingleSelection && !isFolder) {
     items.push({
       label: 'Download',
@@ -982,7 +996,12 @@ function createClickableBreadcrumb(item) {
  * Handle navigation when a Deep Search result name is clicked.
  */
 function handleDeepSearchResultClick(item) {
-  // A new tab, so the search results stay open in this one.
+  // The viewer opens over the results; anything else opens in a new tab,
+  // so the search results stay open in this one.
+  if (item.type !== 'dir' && canView(item.name)) {
+    viewFile(item);
+    return;
+  }
   const url = item.type === 'dir' ? folderLink(item.fullPath) : contentUrl(item.fullPath);
   window.open(url, '_blank', 'noopener');
 }
@@ -1116,8 +1135,10 @@ function renderListView(items) {
 }
 
 /**
- * Handle standard item click action (Navigate or Download/Open).
- * Also pushes a history entry so the browser back button navigates up.
+ * Handle standard item click action: a folder opens, a file the viewer
+ * shows opens in it, any other file opens in a new tab (the browser shows
+ * or downloads it). Folders and the viewer push a history entry, so the
+ * browser back button returns.
  *
  * @param {Object} entry
  */
@@ -1129,9 +1150,16 @@ function handleItemClick(entry) {
   if (entry.type === 'dir') {
     // Adds a history entry, so browser back / swipe-back navigates up.
     navigateTo(path);
+  } else if (canView(entry.name)) {
+    viewFile(entry);
   } else {
-    window.open(contentUrl(path), '_blank', 'noopener');
+    openInNewTab(entry);
   }
+}
+
+/** Opens a file in a new tab: the browser shows it, or downloads it. */
+function openInNewTab(entry) {
+  window.open(contentUrl(itemPath(entry)), '_blank', 'noopener');
 }
 
 /**

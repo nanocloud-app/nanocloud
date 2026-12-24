@@ -283,6 +283,30 @@
 
 /* Small mobile (480px and below) */
 @media (max-width: 480px) {
+  /* Viewer: a slimmer bar, the position under the name; swipe instead of
+     side buttons. */
+  .viewer {
+    --viewer-bar-h: 48px;
+  }
+
+  .viewer-heading {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .viewer-title {
+    font-size: var(--font-size-sm);
+  }
+
+  .viewer-position {
+    font-size: var(--font-size-xs);
+  }
+
+  .viewer-nav {
+    display: none;
+  }
+
   .file-grid {
     grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
     gap: var(--space-2);
@@ -463,6 +487,83 @@
   /* A sticky footer would cover the input in so little height. */
   .modal-footer {
     position: static;
+  }
+
+  /* Viewer: the bar lies over the stage, and hides (with the side
+     buttons) after a while or on a tap; see viewer.js. */
+  .viewer {
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .viewer-main {
+    grid-row: 1;
+  }
+
+  .viewer-bar {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 1;
+    height: var(--viewer-bar-h);
+    background: var(--viewer-stage-scrim);
+    color: var(--viewer-stage-text);
+    border-bottom: none;
+  }
+
+  .viewer-position {
+    color: var(--viewer-stage-muted);
+  }
+
+  .viewer-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.15);
+  }
+
+  .viewer-nav {
+    width: 40px;
+    height: 48px;
+  }
+
+  .viewer.chrome-hidden .viewer-bar,
+  .viewer.chrome-hidden .viewer-nav {
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+
+/* Large screens and TVs: the bar's contents keep a readable width, the
+   side buttons grow. */
+@media (min-width: 1600px) {
+  .viewer-bar {
+    padding-inline: var(--space-6);
+  }
+
+  .viewer-btn {
+    width: 48px;
+    height: 48px;
+    font-size: 24px;
+  }
+
+  .viewer-nav {
+    width: 64px;
+    height: 88px;
+    font-size: 36px;
+  }
+
+  .viewer-prev {
+    left: var(--space-6);
+  }
+
+  .viewer-next {
+    right: var(--space-6);
+  }
+}
+
+/* Touch screens: every viewer control is at least 44px. */
+@media (pointer: coarse) {
+  .viewer-btn {
+    min-width: 44px;
+    min-height: 44px;
   }
 }
 

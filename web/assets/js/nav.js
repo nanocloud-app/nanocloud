@@ -99,6 +99,12 @@ export function replaceView(path, view) {
   history.replaceState({ path, view, pushed }, '', locationHash({ folder: path, view }));
 }
 
+/** Points the current history entry at a folder, or a file over it. */
+export function replaceLocation(path, view) {
+  if (view) replaceView(path, view);
+  else replaceFolder(path);
+}
+
 /**
  * Leaves the viewer's history entry for the folder `path`. An entry
  * pushView() added is left with Back, so Forward reopens the file; one the

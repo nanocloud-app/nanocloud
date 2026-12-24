@@ -28,6 +28,7 @@
     <link rel="stylesheet" href="assets/css/base.css?v={{BUILD}}">
     <link rel="stylesheet" href="assets/css/layout.css?v={{BUILD}}">
     <link rel="stylesheet" href="assets/css/components.css?v={{BUILD}}">
+    <link rel="stylesheet" href="assets/css/viewer.css?v={{BUILD}}">
     <link rel="stylesheet" href="assets/css/utilities.css?v={{BUILD}}">
     <link rel="stylesheet" href="assets/css/responsive.css?v={{BUILD}}">
 </head>
@@ -408,6 +409,30 @@
                 </div>
             </div>
         </div>
+    </div>
+
+    <!-- File viewer (ui/viewer/): photos, video, audio and text over the list -->
+    <div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-labelledby="viewerTitle" hidden>
+        <div class="viewer-bar">
+            <button class="viewer-btn" id="viewerClose" type="button" title="Close (Esc)" aria-label="Close">
+                <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-x"/></svg>
+            </button>
+            <div class="viewer-heading">
+                <h2 class="viewer-title" id="viewerTitle"></h2>
+                <span class="viewer-position" id="viewerPosition"></span>
+            </div>
+            <div class="viewer-actions" id="viewerActions"></div>
+        </div>
+        <div class="viewer-main">
+            <div class="viewer-stage" id="viewerStage" tabindex="-1"></div>
+            <button class="viewer-nav viewer-prev" id="viewerPrev" type="button" title="Previous (←)" aria-label="Previous">
+                <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-chevron-left"/></svg>
+            </button>
+            <button class="viewer-nav viewer-next" id="viewerNext" type="button" title="Next (→)" aria-label="Next">
+                <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-chevron-right"/></svg>
+            </button>
+        </div>
+        <div class="sr-only" id="viewerStatus" aria-live="polite"></div>
     </div>
 
     <!-- Floating Action Button -->

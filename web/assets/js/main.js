@@ -27,7 +27,8 @@ import { initList, fetchAndRenderList, buildContextMenuItems } from './ui/list.j
 import { initToast, showError, showInfo, showPending } from './ui/toast.js';
 import { requestRefresh as stateRequestRefresh, setCurrentPathWithRefresh } from './state.js';
 import { getMe, logout, createFolder } from './api.js';
-import { navigateTo, parseLocation, replaceFolder } from './nav.js';
+import { navigateTo, parseLocation, replaceLocation } from './nav.js';
+import { applyViewLocation } from './ui/viewer/launcher.js';
 import { uploadFiles } from './uploader.js';
 import { renderUpdateSection } from './updateChecker.js';
 import { isSearchActive, resetSearch } from './ui/filterSort.js';
@@ -516,18 +517,21 @@ async function initializeApp() {
     // Open the folder named in the URL (#/a/b), if any. Set NOW, before
     // setupGlobalEventHandlers() stamps it into the initial history entry,
     // so browser-back from a subfolder returns to this folder.
-    setCurrentPath(parseLocation().folder);
+    const start = parseLocation();
+    setCurrentPath(start.folder);
 
     // Setup global drag-and-drop and browser history handlers
-    setupGlobalEventHandlers();
+    setupGlobalEventHandlers(start);
     setupUserMenu();
     setupHiddenItemsOption();
 
     // Who is this? Needed before listing: admins may see hidden items.
     await loadSession();
 
-    // Load initial file listing
+    // Load initial file listing, then the file named in the URL
+    // (#/a?view=b.jpg), if any
     await fetchAndRenderList();
+    if (start.view) applyViewLocation(start.folder, start.view);
 
     // Ensure FAB is visible on first load
     showFab();
@@ -603,12 +607,12 @@ function updateUIForConfiguration() {
 // (drag-and-drop + browser history navigation)
 // Note: keyboard shortcuts and mouse back button are handled by inputHandlers.js
 // =====================================
-function setupGlobalEventHandlers() {
-  // Stamp the initial page-load history entry with the current path.
+function setupGlobalEventHandlers(start) {
+  // Stamp the initial page-load history entry with the start location.
   // The browser never sets state on the very first entry (state === null).
   // Without this, a mobile swipe-back to the first entry fires popstate with
   // e.state === null and the handler below has nothing to navigate to.
-  replaceFolder(getCurrentPath());
+  replaceLocation(start.folder, start.view);
 
   // Global drag and drop for the entire page
   let dragCounter = 0;
@@ -686,7 +690,8 @@ function setupGlobalEventHandlers() {
 }
 
 /**
- * Shows what a history entry names (see nav.js for its shape).
+ * Shows what a history entry names (see nav.js for its shape): its folder,
+ * and the file in the viewer, if any.
  *
  * @param {{path: string, view: string|null}|null} state - The entry's
  *   state; null when the fragment was edited by hand or a `#/` link inside
@@ -696,18 +701,24 @@ function applyLocation(state) {
   // Clear any active selection before navigating — consistent with breadcrumb behaviour
   deselectAll();
 
+  let path;
+  let view;
   if (state && typeof state.path === 'string') {
-    // An entry added by navigateTo() (or the initial one, see above)
-    setCurrentPathWithRefresh(state.path);
-    return;
+    // An entry added by navigateTo() or the viewer (or the initial one, see above)
+    path = state.path;
+    view = typeof state.view === 'string' ? state.view : null;
+  } else {
+    // The fragment names the location. Stamp it into the entry so a later
+    // back/forward lands here again.
+    ({ folder: path, view } = parseLocation());
+    replaceLocation(path, view);
+    resetSearch();
   }
 
-  // The fragment names the folder. Stamp it into the entry so a later
-  // back/forward lands here again.
-  const { folder } = parseLocation();
-  replaceFolder(folder);
-  resetSearch();
-  setCurrentPathWithRefresh(folder);
+  // The viewer opens, moves or closes; the list shows the folder (a no-op
+  // when it already does, as when the viewer opens or closes over it).
+  applyViewLocation(path, view);
+  setCurrentPathWithRefresh(path);
 }
 
 // =====================================
