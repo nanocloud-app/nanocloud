@@ -65,6 +65,8 @@ import {
   moveSelectedItems,
   shareSelectedItem,
   downloadItem,
+  openInNewTab,
+  checkItemAction,
   itemPath
 } from './itemActions.js';
 import {
@@ -72,7 +74,6 @@ import {
   applySortAndFilter,
   resetSearch,
   isSearchActive,
-  getSearchMode,
   setFilterSortCallback,
 } from './filterSort.js';
 
@@ -451,13 +452,11 @@ export function buildContextMenuItems(contextItem = null) {
   }
 
   // Action: Move (If allowed, disabled in Deep Search)
-  const moveCheck  = isOperationAllowed('move');
-  const searchMode = getSearchMode();
   items.push({
     label: selectedCount > 1 ? `Move ${selectedCount} items` : 'Move',
     icon: '📁',
     action: contextItem ? () => moveSelectedItems([contextItem]) : moveSelectedItems,
-    disabled: !moveCheck.allowed || searchMode === 'deep'
+    disabled: !checkItemAction('move').allowed
   });
 
   // Separator
@@ -756,28 +755,16 @@ function updateUploadControlsState() {
 }
 
 /**
- * Disable the "Move" button during Deep Search.
+ * The "Move" button's state: off in deep search and without permission.
  */
 function updateMoveButtonState() {
   const moveSelectedBtn = document.getElementById('moveSelectedBtn');
   if (!moveSelectedBtn) return;
 
-  const searchMode = getSearchMode();
-  const moveCheck  = isOperationAllowed('move');
-
-  if (searchMode === 'deep') {
-    moveSelectedBtn.disabled = true;
-    moveSelectedBtn.title    = 'Move not available in deep search';
-    moveSelectedBtn.classList.add('btn--disabled');
-  } else if (!moveCheck.allowed) {
-    moveSelectedBtn.disabled = true;
-    moveSelectedBtn.title    = moveCheck.reason;
-    moveSelectedBtn.classList.add('btn--disabled');
-  } else {
-    moveSelectedBtn.disabled = false;
-    moveSelectedBtn.title    = 'Move selected items';
-    moveSelectedBtn.classList.remove('btn--disabled');
-  }
+  const check = checkItemAction('move');
+  moveSelectedBtn.disabled = !check.allowed;
+  moveSelectedBtn.title    = check.allowed ? 'Move selected items' : check.reason;
+  moveSelectedBtn.classList.toggle('btn--disabled', !check.allowed);
 }
 
 /**
@@ -1155,11 +1142,6 @@ function handleItemClick(entry) {
   } else {
     openInNewTab(entry);
   }
-}
-
-/** Opens a file in a new tab: the browser shows it, or downloads it. */
-function openInNewTab(entry) {
-  window.open(contentUrl(itemPath(entry)), '_blank', 'noopener');
 }
 
 /**

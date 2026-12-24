@@ -279,12 +279,21 @@
   .version-desc {
     font-size: var(--font-size-xs);
   }
+
+  /* Viewer: Download and Share stay in the bar, the rest go under ⋯. */
+  .viewer-action:not(.viewer-action-primary) {
+    display: none;
+  }
+
+  .viewer-more {
+    display: inline-flex;
+  }
 }
 
 /* Small mobile (480px and below) */
 @media (max-width: 480px) {
-  /* Viewer: a slimmer bar, the position under the name; swipe instead of
-     side buttons. */
+  /* Viewer: a slimmer bar, the position under the name, every action
+     under ⋯; swipe instead of side buttons. */
   .viewer {
     --viewer-bar-h: 48px;
     --viewer-gutter: var(--space-4);
@@ -305,6 +314,10 @@
   }
 
   .viewer-nav {
+    display: none;
+  }
+
+  .viewer-action {
     display: none;
   }
 

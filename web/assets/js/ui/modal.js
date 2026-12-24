@@ -28,9 +28,9 @@ export function restoreFocus(opener, overlay) {
   if (!active || !overlay.contains(active)) return;
   if (opener && opener.isConnected && typeof opener.focus === 'function') {
     opener.focus();
-  } else {
-    active.blur();
   }
+  // No opener, or one that can't take focus (the page itself).
+  if (overlay.contains(document.activeElement)) active.blur();
 }
 
 /** Whether any modal is shown. */

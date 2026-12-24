@@ -1,6 +1,7 @@
 // ui/itemActions.js
-// File and directory operations (download, share, rename, move, delete),
-// shared by the list and the viewer. Rename, move and delete resolve with
+// File and directory operations (open in a new tab, download, share,
+// rename, move, delete) and whether they are allowed, shared by the list
+// and the viewer. Rename, move and delete resolve with
 // what happened, so the caller can follow the item.
 //
 // Move and delete send all chosen items in one request. The server handles
@@ -9,7 +10,7 @@
 
 import { listFolder, renameItem, moveItems, deleteItems, contentUrl } from '../api.js';
 import { folderLink } from '../nav.js';
-import { getCurrentPath, requestRefresh, showHiddenItems, itemId, findVisibleItem } from '../state.js';
+import { getCurrentPath, requestRefresh, showHiddenItems, itemId, findVisibleItem, isOperationAllowed } from '../state.js';
 import { joinPath } from '../utils.js';
 import { MODAL_HIDDEN_CLASS } from '../constants.js';
 import { openModal, closeModal } from './modal.js';
@@ -94,6 +95,25 @@ function selectedItemObjects() {
     if (item) items.push(item);
   }
   return items;
+}
+
+/**
+ * Whether an operation on items can be offered now, and why not: the
+ * visitor's permissions (state.js), and no moves out of deep search
+ * results.
+ * @param {'rename'|'move'|'delete'} operation
+ * @returns {{allowed: boolean, reason: string}}
+ */
+export function checkItemAction(operation) {
+  if (operation === 'move' && getSearchMode() === 'deep') {
+    return { allowed: false, reason: 'Move not available in deep search' };
+  }
+  return isOperationAllowed(operation);
+}
+
+/** Opens a file in a new tab: the browser shows it, or downloads it. */
+export function openInNewTab(item) {
+  window.open(contentUrl(itemPath(item)), '_blank', 'noopener');
 }
 
 /**
