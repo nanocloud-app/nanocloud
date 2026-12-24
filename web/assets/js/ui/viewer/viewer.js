@@ -180,7 +180,7 @@ function listed(path, view) {
 function start(gallery, index, path) {
   const el = root();
   const listeners = new AbortController();
-  const layer = { onKey: handleKey, onBack: close };
+  const layer = { onKey: handleKey };
 
   session = {
     path,

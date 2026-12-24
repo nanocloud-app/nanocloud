@@ -38,7 +38,6 @@ import { getVisibleItems } from '../state.js';
  * @typedef {Object} KeyLayer
  * @property {(event: KeyboardEvent) => boolean} onKey - Handles a key;
  *   true if it did (the key then goes nowhere else).
- * @property {() => void} [onBack] - The mouse Back button.
  * @type {KeyLayer[]}
  */
 const keyLayers = [];
@@ -97,8 +96,8 @@ export function initInputHandlers(config) {
   // Register global keyboard listener
   document.addEventListener('keydown', handleKeyDown);
 
-  // Register mouse back/forward button listener
-  document.addEventListener('mousedown', handleMouseButtons);
+  // The mouse Back and Forward buttons are the browser's: they move through
+  // the history entries nav.js adds, and main.js follows (popstate).
 
   // Register touch handlers on the file list element
   if (config.fileListEl) {
@@ -107,8 +106,7 @@ export function initInputHandlers(config) {
 }
 
 /**
- * Give the keyboard (and the mouse Back button) to an overlay until
- * popKeyLayer(layer).
+ * Give the keyboard to an overlay until popKeyLayer(layer).
  * @param {KeyLayer} layer
  */
 export function pushKeyLayer(layer) {
@@ -131,7 +129,6 @@ function topKeyLayer() {
  */
 export function cleanupInputHandlers() {
   document.removeEventListener('keydown', handleKeyDown);
-  document.removeEventListener('mousedown', handleMouseButtons);
 }
 
 // =====================================
@@ -241,30 +238,6 @@ function handleKeyDown(event) {
     return;
   }
 
-}
-
-// =====================================
-// MOUSE BACK / FORWARD BUTTONS
-// =====================================
-
-/**
- * Handle mouse extra buttons:
- *   button 3 = browser Back  → the key layer's onBack, else navigate up
- *   button 4 = browser Forward → no-op (prevent default to avoid accidental navigation)
- *
- * @param {MouseEvent} event
- */
-function handleMouseButtons(event) {
-  if (event.button === 3) {
-    event.preventDefault();
-    const layer = topKeyLayer();
-    if (layer) layer.onBack?.();
-    else callbacks.onNavigateUp?.();
-  } else if (event.button === 4) {
-    // Forward button — prevent default browser forward navigation
-    // (we don't implement forward history in this app)
-    event.preventDefault();
-  }
 }
 
 // =====================================
