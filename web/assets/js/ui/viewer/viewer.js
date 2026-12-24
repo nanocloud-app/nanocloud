@@ -169,6 +169,7 @@ function start(gallery, index, path) {
       onClose: close,
       onPrevious: () => step(-1),
       onNext: () => step(1),
+      onWrap: toggleWrap,
     }),
     stopSync: onVisibleItemsChange(syncGallery),
     shown: null,
@@ -286,11 +287,22 @@ async function render(item) {
 function mountShown(s, shown, renderer) {
   shown.renderer = renderer;
   s.mounted.push(renderer);
+  s.toolbar.setWrap(renderer.setWrapped ? renderer.wrapped : null);
   Promise.resolve(renderer.ready).finally(() => {
     if (session !== s || s.shown !== shown || shown.renderer !== renderer) return;
     for (const old of s.mounted) if (old !== renderer) old.unmount();
     s.mounted = [renderer];
+    // The file that went may have had the focus (a text): keep the keys.
+    if (!root().contains(document.activeElement)) stage().focus({ preventScroll: true });
   });
+}
+
+/** Switches line wrapping for the file shown, when it has lines. */
+function toggleWrap() {
+  const renderer = session?.shown?.renderer;
+  if (!renderer?.setWrapped) return;
+  renderer.setWrapped(!renderer.wrapped);
+  session.toolbar.setWrap(renderer.wrapped);
 }
 
 /** Preloads the images just before and after `index`; drops the rest. */

@@ -9,12 +9,17 @@ import { showError } from '../toast.js';
 /**
  * The renderer for each viewer kind (see fileTypes.js), fetched when a
  * file of that kind is first shown. Every renderer has the same contract:
- * `mount(stage, { item, src, signal, fail }) → { unmount(), ready? }`.
+ * `mount(stage, { item, src, signal, fail }) → { unmount(), ready? }`,
+ * where `ready` settles once the file is on screen and `fail(message)`
+ * swaps in the "can't be shown" panel. Optional parts the viewer uses
+ * when present: `toggleZoom(point)` and `zoomed` (images), `wrapped` and
+ * `setWrapped(on)` (text).
  */
 export const RENDERERS = {
   image: () => import('./renderers/image.js'),
   video: () => import('./renderers/media.js'),
   audio: () => import('./renderers/media.js'),
+  text: () => import('./renderers/text.js'),
 };
 
 let viewer = null;

@@ -287,6 +287,7 @@
      side buttons. */
   .viewer {
     --viewer-bar-h: 48px;
+    --viewer-gutter: var(--space-4);
   }
 
   .viewer-heading {
@@ -519,9 +520,14 @@
     background: rgba(255, 255, 255, 0.15);
   }
 
-  .viewer-nav {
-    width: 40px;
-    height: 48px;
+  .viewer {
+    --viewer-nav-w: 40px;
+    --viewer-nav-h: 48px;
+  }
+
+  /* The bar covers the top of a text. */
+  .viewer-text {
+    padding-top: calc(var(--viewer-bar-h) + var(--space-2));
   }
 
   .viewer.chrome-hidden .viewer-bar,
@@ -531,9 +537,15 @@
   }
 }
 
-/* Large screens and TVs: the bar's contents keep a readable width, the
-   side buttons grow. */
+/* Large screens and TVs: larger controls, and text in a readable
+   column. */
 @media (min-width: 1600px) {
+  .viewer {
+    --viewer-nav-w: 64px;
+    --viewer-nav-h: 88px;
+    --viewer-nav-inset: var(--space-6);
+  }
+
   .viewer-bar {
     padding-inline: var(--space-6);
   }
@@ -545,17 +557,19 @@
   }
 
   .viewer-nav {
-    width: 64px;
-    height: 88px;
     font-size: 36px;
   }
 
-  .viewer-prev {
-    left: var(--space-6);
+  /* Centred while the lines fit; wider text starts at the gutter. */
+  .viewer-text-body {
+    width: fit-content;
+    min-width: min(100ch, 100%);
+    margin-inline: auto;
   }
 
-  .viewer-next {
-    right: var(--space-6);
+  .viewer-text.wrapped .viewer-text-body {
+    width: auto;
+    max-width: 100ch;
   }
 }
 

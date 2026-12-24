@@ -21,6 +21,11 @@ html.viewer-open body {
   grid-template-rows: var(--viewer-bar-h) minmax(0, 1fr);
   background: var(--viewer-stage-bg);
   color: var(--viewer-stage-text);
+  /* The side buttons, and the room kept free for them beside a text. */
+  --viewer-nav-w: 48px;
+  --viewer-nav-h: 64px;
+  --viewer-nav-inset: var(--space-3);
+  --viewer-gutter: calc(var(--viewer-nav-w) + 2 * var(--viewer-nav-inset));
 }
 
 .viewer[hidden] {
@@ -88,6 +93,10 @@ html.viewer-open body {
   cursor: pointer;
 }
 
+.viewer-btn[hidden] {
+  display: none;
+}
+
 .viewer-btn:hover:not(:disabled) {
   background: var(--color-bg-tertiary);
 }
@@ -133,8 +142,8 @@ html.viewer-open body {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 64px;
+  width: var(--viewer-nav-w);
+  height: var(--viewer-nav-h);
   padding: 0;
   border: none;
   border-radius: var(--radius-lg);
@@ -155,11 +164,11 @@ html.viewer-open body {
 }
 
 .viewer-prev {
-  left: var(--space-3);
+  left: var(--viewer-nav-inset);
 }
 
 .viewer-next {
-  right: var(--space-3);
+  right: var(--viewer-nav-inset);
 }
 
 /* Shown only when loading takes a while. */
@@ -248,6 +257,61 @@ html.viewer-open body {
   padding: 0 var(--space-4);
   color: var(--viewer-stage-muted);
   text-align: center;
+}
+
+/* ── Text ── */
+
+/* The font is set here so that ch, in the column width, is a monospace
+   character. Unwrapped lines pan sideways under the finger, so a swipe
+   only changes file on wrapped text. */
+.viewer-text {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-4) var(--viewer-gutter);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-sm);
+  touch-action: pan-x pan-y pinch-zoom;
+  outline: none;
+}
+
+.viewer-text.wrapped {
+  touch-action: pan-y pinch-zoom;
+}
+
+.viewer-text-body {
+  margin: 0;
+  font: inherit;
+  line-height: 1.6;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.viewer-text.wrapped .viewer-text-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Stays in view when long lines are scrolled sideways. */
+.viewer-text-more {
+  position: sticky;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--viewer-stage-muted);
+  font-family: var(--font-family-primary);
+}
+
+.viewer-text-more[hidden] {
+  display: none;
+}
+
+.viewer-text-more p {
+  margin: 0;
 }
 
 /* ── Can't be shown ── */

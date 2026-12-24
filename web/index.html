@@ -421,7 +421,11 @@
                 <h2 class="viewer-title" id="viewerTitle"></h2>
                 <span class="viewer-position" id="viewerPosition"></span>
             </div>
-            <div class="viewer-actions" id="viewerActions"></div>
+            <div class="viewer-actions" id="viewerActions">
+                <button class="viewer-btn" id="viewerWrap" type="button" title="Wrap lines" aria-label="Wrap lines" aria-pressed="false" hidden>
+                    <svg class="icon" aria-hidden="true"><use href="assets/images/icons.svg?v={{BUILD}}#i-wrap-text"/></svg>
+                </button>
+            </div>
         </div>
         <div class="viewer-main">
             <div class="viewer-stage" id="viewerStage" tabindex="-1"></div>

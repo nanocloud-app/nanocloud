@@ -1,6 +1,7 @@
 // ui/viewer/gestures.js
 // Pointer gestures on the viewer's stage:
-// - a horizontal swipe goes to the previous or next file;
+// - a horizontal swipe goes to the previous or next file (not a drag
+//   that selects text);
 // - a tap (touch or pen) shows or hides the bar;
 // - a double tap or double click toggles the zoom.
 // Vertical scrolling and pinch-zoom stay the browser's: the stage's
@@ -67,7 +68,7 @@ export function attachGestures(stage, { onSwipe, onTap, onDoubleTap, canSwipe },
     const elapsed = event.timeStamp - begun.time;
 
     if (Math.abs(dx) >= SWIPE_MIN_PX && Math.abs(dx) >= SWIPE_RATIO * Math.abs(dy)
-        && elapsed <= SWIPE_MAX_MS && canSwipe()) {
+        && elapsed <= SWIPE_MAX_MS && canSwipe() && !selectsIn(stage)) {
       onSwipe(dx < 0 ? 1 : -1);
       return;
     }
@@ -91,4 +92,10 @@ export function attachGestures(stage, { onSwipe, onTap, onDoubleTap, canSwipe },
   });
 
   signal.addEventListener('abort', () => clearTimeout(tapTimer));
+}
+
+/** Whether text inside `stage` is selected (the drag was a selection). */
+function selectsIn(stage) {
+  const selection = document.getSelection();
+  return !!selection && !selection.isCollapsed && stage.contains(selection.anchorNode);
 }
