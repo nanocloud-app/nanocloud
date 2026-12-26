@@ -5,12 +5,15 @@
 // film doesn't keep a connection open or count against the rate limit.
 // Audio gets a card with the file's icon and name above the player.
 
-import { viewerKind } from '../../../fileTypes.js';
+import { viewerKind, mediaType } from '../../../fileTypes.js';
 import { createFileIconElement } from '../../fileIcons.js';
 
 const NETWORK_ERROR = 'The file stopped loading. Check the connection and try again.';
 const UNPLAYABLE = 'This browser can\u2019t play this file.';
 const NO_PICTURE = 'No picture to show: the file has only sound, or this browser can\u2019t decode its video.';
+
+/** How long a file of a type the browser disowns gets to start. */
+const DOUBTFUL_WAIT_MS = 8000;
 
 /**
  * @param {HTMLElement} stage
@@ -49,6 +52,7 @@ export function mount(stage, { item, src, signal, fail }) {
     frame.prepend(notice);
   });
 
+  giveUpIfStuck(player, item.name, { signal, fail });
   player.src = src;
   frame.append(player);
   stage.append(frame);
@@ -63,4 +67,18 @@ export function mount(stage, { item, src, signal, fail }) {
       player.load();
     },
   };
+}
+
+/**
+ * A browser may try a file whose type it says it can't play, and then
+ * load forever without an error (Safari with a large MKV). Such a file is
+ * taken as unplayable if its metadata hasn't come in a few seconds.
+ */
+function giveUpIfStuck(player, name, { signal, fail }) {
+  const type = mediaType(name);
+  if (!type || player.canPlayType(type) !== '') return;
+  const timer = setTimeout(() => fail(UNPLAYABLE), DOUBTFUL_WAIT_MS);
+  const stop = () => clearTimeout(timer);
+  for (const event of ['loadedmetadata', 'error']) player.addEventListener(event, stop, { once: true, signal });
+  signal.addEventListener('abort', stop, { once: true });
 }

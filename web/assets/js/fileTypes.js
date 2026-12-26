@@ -23,6 +23,18 @@ const TYPES = [
   ['font', null, '', 'ttf otf woff woff2 eot'],
 ];
 
+/**
+ * The type each video and audio file is served with (as src/stream/mime.rs
+ * does), to ask the browser whether it can play it.
+ */
+const MEDIA_TYPES = new Map(Object.entries({
+  mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
+  ogv: 'video/ogg', mkv: 'video/x-matroska', '3gp': 'video/3gpp',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav',
+  flac: 'audio/flac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/opus',
+  weba: 'audio/webm',
+}));
+
 /** Text files that usually have no extension (compared in lower case). */
 const TEXT_NAMES = ['readme', 'license', 'licence', 'changelog', 'makefile', 'dockerfile'];
 
@@ -33,12 +45,17 @@ for (const [category, viewer, viewable, other] of TYPES) {
 }
 const TEXT_FILE = { category: 'document', viewer: 'text' };
 
+/** The extension in lower case, or null (none, or a name like `.bashrc`). */
+function extensionOf(name) {
+  const dot = name ? name.lastIndexOf('.') : -1;
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : null;
+}
+
 function typeOf(name) {
   if (!name) return null;
-  const lower = name.toLowerCase();
-  const dot = lower.lastIndexOf('.');
-  if (dot > 0) return BY_EXTENSION.get(lower.slice(dot + 1)) || null;
-  return TEXT_NAMES.includes(lower) ? TEXT_FILE : null;
+  const ext = extensionOf(name);
+  if (ext !== null) return BY_EXTENSION.get(ext) || null;
+  return TEXT_NAMES.includes(name.toLowerCase()) ? TEXT_FILE : null;
 }
 
 /**
@@ -58,4 +75,13 @@ export function fileKind(name) {
  */
 export function viewerKind(name) {
   return typeOf(name)?.viewer || null;
+}
+
+/**
+ * The media type of a video or audio file the viewer plays, such as
+ * `video/mp4`, or null for other files.
+ * @param {string} name
+ */
+export function mediaType(name) {
+  return MEDIA_TYPES.get(extensionOf(name)) ?? null;
 }
