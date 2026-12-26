@@ -13,6 +13,7 @@ import {
   adminResetPassword, adminRevokeUserSessions, adminGetSettings,
 } from '../../api.js';
 import { showSuccess } from '../../ui/toast.js';
+import { confirmDialog, promptDialog } from '../../ui/dialog.js';
 import { h, fill, withBusy, dateTime, timeAgo, cell } from '../console.js';
 import { renderPermissions, readPermissions } from './permissions.js';
 
@@ -167,16 +168,19 @@ async function update(user, changes, control) {
 }
 
 async function rename(user, button) {
-  const name = prompt(`New username for ${user.username}:`, user.username);
+  const name = await promptDialog(`New username for ${user.username}:`, {
+    value: user.username,
+    confirmLabel: 'Rename',
+  });
   if (name === null || name.trim() === '' || name.trim() === user.username) return;
   await update(user, { username: name.trim() }, button);
 }
 
 async function resetPassword(user, button) {
-  const password = prompt(
+  const password = await promptDialog(
     `New password for ${user.username}.\nLeave empty to generate one.\n` +
       'The user is signed out everywhere.',
-    '',
+    { type: 'password', autocomplete: 'new-password', confirmLabel: 'Set password' },
   );
   if (password === null) return;
   const result = await withBusy(button, () => adminResetPassword(user.id, password));
@@ -192,15 +196,14 @@ async function signOut(user, button, isSelf) {
   const question = isSelf
     ? 'Sign out all your other devices?'
     : `Sign ${user.username} out on every device?`;
-  if (!confirm(question)) return;
+  if (!(await confirmDialog(question, { confirmLabel: 'Sign out' }))) return;
   const result = await withBusy(button, () => adminRevokeUserSessions(user.id));
   if (result) showSuccess(`Ended ${result.revoked} session${result.revoked === 1 ? '' : 's'}.`);
 }
 
 async function remove(user, button) {
-  if (!confirm(`Delete the account ${user.username}? Their files stay. This cannot be undone.`)) {
-    return;
-  }
+  const question = `Delete the account ${user.username}? Their files stay. This cannot be undone.`;
+  if (!(await confirmDialog(question, { confirmLabel: 'Delete', danger: true }))) return;
   const done = await withBusy(button, () => adminDeleteUser(user.id).then(() => true));
   if (done) showSuccess(`Deleted ${user.username}.`);
   await renderUsers();
