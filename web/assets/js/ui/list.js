@@ -36,7 +36,8 @@ import {
   itemId as idOf,
   setVisibleItems,
   getVisibleItems,
-  findVisibleItem
+  findVisibleItem,
+  setLoadingPath
 } from '../state.js';
 import { showError } from './toast.js';
 import {
@@ -1154,6 +1155,7 @@ async function loadFolder(path) {
   // Only the newest load may render: an older answer arriving after it
   // (quick navigation, a slow server) is dropped.
   const load = ++latestLoad;
+  setLoadingPath(path);
   setListLoading(true);
   try {
     const resp = await listFolder(path, { hidden: showHiddenItems() });
@@ -1178,7 +1180,10 @@ async function loadFolder(path) {
       await loadFolder('');
     }
   } finally {
-    if (load === latestLoad) setListLoading(false);
+    if (load === latestLoad) {
+      setLoadingPath(null);
+      setListLoading(false);
+    }
   }
 }
 
