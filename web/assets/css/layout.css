@@ -12,7 +12,7 @@
 /* The file page's header (see "SITE HEADER" in components.css) sits above
    the content; the console pages put their tabs right under it. */
 body:not(.console-page) .site-header {
-  margin-bottom: var(--space-6);
+  margin-bottom: var(--space-12);
 }
 
 /* Main Content */
