@@ -213,15 +213,9 @@
     }
   }
 
-  /* Mobile modal adjustments: pin to the top so an input stays above the
-     on-screen keyboard. */
-  .modal {
-    align-items: flex-start;
-  }
-
   .modal-content {
     width: 95%;
-    max-height: 85dvh;
+    max-height: 85cqh;
     margin: var(--space-4);
   }
 
@@ -460,21 +454,16 @@
   }
 
   .modal-content {
-    max-height: 80dvh;
+    max-height: 80cqh;
   }
 }
 
-/* Short viewports (phones in landscape, or with the keyboard open): the
-   whole modal scrolls instead of its body, whose 90vh-based cap would
-   shrink to nothing. */
-@media (max-height: 500px) {
-  .modal {
-    align-items: flex-start;
-  }
-
+/* Little visible height (phones in landscape, or with the keyboard open):
+   the whole modal scrolls instead of its body, whose cap would shrink to
+   nothing. */
+@container (max-height: 500px) {
   .modal-content {
-    max-height: 95dvh;
-    margin: 2.5dvh auto 0;
+    max-height: 95cqh;
     overflow-y: auto;
   }
 
@@ -493,7 +482,9 @@
   .modal-footer {
     position: static;
   }
+}
 
+@media (max-height: 500px) {
   /* Viewer: the bar lies over the stage, and hides (with the side
      buttons) after a while or on a tap; see viewer.js. */
   .viewer {
@@ -586,11 +577,17 @@
   }
 }
 
-/* Touch screens: every viewer control is at least 44px. */
+/* Touch screens: every viewer control is at least 44px, and fields use
+   16px text, as iOS zooms the page into a field with smaller text. */
 @media (pointer: coarse) {
   .viewer-btn {
     min-width: 44px;
     min-height: 44px;
+  }
+
+  .file-input,
+  .search-input {
+    font-size: max(var(--font-size-base), 16px);
   }
 }
 
