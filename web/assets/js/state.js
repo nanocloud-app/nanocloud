@@ -10,6 +10,9 @@ import { getPref, setPref } from './prefs.js';
 let currentPath = '';
 let previousPath = '';
 
+/** The folder of the newest listing still loading, or null. */
+let loadingPath = null;
+
 /**
  * The visitor, as reported by api/v1/me. Until it has loaded nothing is
  * allowed, so no button flashes up only to disappear again.
@@ -53,6 +56,15 @@ export function getCurrentPath() {
 export function setCurrentPath(path) {
   previousPath = currentPath;
   currentPath = path || '';
+}
+
+/**
+ * Record the folder whose listing is loading (null once the newest load
+ * is done). Called by the list.
+ * @param {string|null} path
+ */
+export function setLoadingPath(path) {
+  loadingPath = path;
 }
 
 /**
@@ -166,8 +178,11 @@ export function registerAutoRefresh(callback) {
 export function setCurrentPathWithRefresh(path) {
   const targetPath = path || '';
 
-  // Only request refresh if target path is different from current state
-  if (currentPath !== targetPath) {
+  // Only if the list isn't showing or loading that folder already. The
+  // folder loading counts: Back pressed before a new folder has arrived
+  // returns to the folder still shown, which must be listed again so that
+  // the late answer is dropped.
+  if ((loadingPath ?? currentPath) !== targetPath) {
     // Forced: the debounce is for background refreshes. A navigation must
     // never be dropped, however soon it follows the last one (two quick
     // Backs); the list ignores answers that arrive after a newer request.
