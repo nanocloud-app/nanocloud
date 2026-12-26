@@ -6,6 +6,7 @@
 
 import { changePassword, mySessions, revokeMySession, revokeMyOtherSessions } from '../api.js';
 import { showSuccess } from '../ui/toast.js';
+import { confirmDialog } from '../ui/dialog.js';
 import { initConsolePage, sessionsTable, withBusy, fill } from './console.js';
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -67,7 +68,7 @@ async function renderSessions() {
 }
 
 async function revoke(session, button) {
-  if (session.current && !confirm('Sign out of this browser?')) return;
+  if (session.current && !(await confirmDialog('Sign out of this browser?', { confirmLabel: 'Sign out' }))) return;
   const done = await withBusy(button, () => revokeMySession(session.id).then(() => true));
   if (!done) return;
   if (session.current) {
@@ -81,7 +82,7 @@ async function revoke(session, button) {
 function setupRevokeOthers() {
   const button = document.getElementById('revokeOthersBtn');
   button.addEventListener('click', async () => {
-    if (!confirm('Sign out on every other device?')) return;
+    if (!(await confirmDialog('Sign out on every other device?', { confirmLabel: 'Sign out' }))) return;
     const result = await withBusy(button, revokeMyOtherSessions);
     if (!result) return;
     showSuccess(result.revoked === 1 ? 'Signed out 1 other session.' : `Signed out ${result.revoked} other sessions.`);

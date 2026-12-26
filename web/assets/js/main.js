@@ -8,6 +8,7 @@ import {
   DRAG_HOVER_CLASS,
 } from './constants.js';
 import { openModal, closeModal } from './ui/modal.js';
+import { promptDialog } from './ui/dialog.js';
 import {
   getCurrentPath,
   setCurrentPath,
@@ -434,7 +435,7 @@ async function handleCreateFolder() {
   // Close the upload modal if it's open
   hideModal();
 
-  const name = prompt('New folder name:');
+  const name = await promptDialog('New folder name:', { confirmLabel: 'Create' });
   if (name == null) return;
 
   const trimmed = String(name).trim();

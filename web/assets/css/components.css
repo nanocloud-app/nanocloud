@@ -1052,6 +1052,22 @@
   z-index: 10;
 }
 
+/* Questions asked in a modal (ui/dialog.js) */
+.dialog-content {
+  max-width: 440px;
+}
+
+.dialog-message {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: var(--color-text-primary);
+}
+
+.dialog-input {
+  margin-top: var(--space-4);
+}
+
 /* ===== FORMS ===== */
 .server-info {
   background: var(--color-info-bg);
