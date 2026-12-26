@@ -49,10 +49,11 @@ jobs:
       ARCH: ${{ matrix.arch }}
       PLATFORM: ${{ matrix.platform }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
-          name: archive-${{ matrix.platform }}
+          # All the Linux and macOS archives; one is used.
+          name: archives-unix
           path: dist
 
       # packaging/Dockerfile copies <arch>/nanocloud from its build context.

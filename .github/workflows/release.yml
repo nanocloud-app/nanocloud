@@ -8,14 +8,16 @@
 # on main, so that guarantee holds for every release.
 #
 #   gate         tag matches Cargo.toml, and the commit is on main
-#   build        release build, package and smoke test of all platforms
-#                (build.yml, the same file the pull requests use)
+#   build        release build, package and check of all platforms, all
+#                built on Linux (build.yml, the same file the pull
+#                requests use)
 #   docker-test  the container image is built and run, nothing is pushed
 #                (docker-test.yml)
 #   release      checksums, notes, GitHub release       (needs all of the above)
 #   docker       multi-architecture image to Docker Hub (docker.yml)
 #
-# Nothing is published unless the build and every smoke test passed.
+# Nothing is published unless the build, every smoke test and the binary
+# checks passed.
 #
 # Released platforms: linux-x64, linux-arm64, mac-arm64 (Apple silicon only),
 # win-x64 and win-arm64. The asset names are a contract with
@@ -51,7 +53,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # All branches are needed to see whether the commit is on main.
           fetch-depth: 0
@@ -103,13 +105,13 @@ jobs:
     env:
       VERSION: ${{ needs.gate.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The notes list the commits since the previous tag.
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          pattern: archive-*
+          pattern: archives-*
           path: dist
           merge-multiple: true
 
@@ -134,7 +136,7 @@ jobs:
       # Immutable releases accept files only before they are published, so
       # the release is created as a draft, gets all its files, and is
       # published in the next step.
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
           name: NanoCloud ${{ env.VERSION }}

@@ -6,22 +6,30 @@
 #   ci.yml       profile: debug    on every pull request
 #   release.yml  profile: release  when a version tag is pushed
 #
-# So a pull request already proves that every platform builds (including the
-# cross-compiled ones, which are the usual source of surprises) and that the
-# result starts, before anything is tagged. The release then builds the
-# optimised flavour the same way.
+# So a pull request already proves that every platform builds (all of them
+# are cross-compiled, the usual source of surprises) and that the result
+# starts, before anything is tagged. The release then builds the optimised
+# flavour the same way.
 #
 # Platforms (the names are a contract with `nanocloud update`, install.sh and
-# install.ps1, see `version::platform()` in src/version.rs):
+# install.ps1, see `version::platform()` in src/version.rs), all built on
+# Linux:
 #
-#   linux-x64    static musl binary, cross-compiled with cargo-zigbuild
-#   linux-arm64  static musl binary, cross-compiled with cargo-zigbuild
-#   mac-arm64    native build (Apple silicon only)
-#   win-x64      native build
-#   win-arm64    cross-compiled on the x64 runner, tested on an ARM64 runner
+#   linux-x64    x86_64-unknown-linux-musl    static, cargo-zigbuild
+#   linux-arm64  aarch64-unknown-linux-musl   static, cargo-zigbuild
+#   mac-arm64    aarch64-apple-darwin         cargo-zigbuild, Apple silicon only
+#   win-x64      x86_64-pc-windows-gnu        Ubuntu's MinGW-w64
+#   win-arm64    aarch64-pc-windows-gnullvm   llvm-mingw
 #
-# Each platform becomes the archive nanocloud-<version>-<platform>.tar.gz
-# (.zip on Windows) and is uploaded as the artifact archive-<platform>. The
+# The macOS build needs no Apple SDK: on macOS NanoCloud links only
+# libSystem and libiconv, and zig's linker adds the ad-hoc code signature
+# Apple silicon requires. No Mac runs it here, so packaging/check-binary.py
+# checks it instead. The Windows binaries are checked the same way for DLLs
+# that Windows lacks, and the smoke-windows job runs both on an ARM64 runner
+# (x64 through Windows' emulation).
+#
+# Each build job uploads its archives, nanocloud-<version>-<platform>.tar.gz
+# (.zip on Windows), as the artifact archives-unix or archives-windows. The
 # archives are the same files whether the profile is debug or release. Only
 # the profile of the binary inside differs.
 #
@@ -58,7 +66,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: version
         env:
           PROFILE: ${{ inputs.profile }}
@@ -71,118 +79,177 @@ jobs:
           echo "Building $version ($PROFILE)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+  # Two Linux jobs, one per toolchain, each building its platforms in one
+  # cargo invocation (cargo builds the targets in parallel).
   build:
-    name: Build ${{ matrix.platform }}
+    name: Build ${{ matrix.name }}
     needs: meta
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     strategy:
-      # Let the other platforms finish, so one run shows every problem.
+      # Let the other job finish, so one run shows every problem.
       fail-fast: false
       matrix:
         include:
-          # Linux: static musl binaries, so they run on any distribution and
-          # in the empty (FROM scratch) container image.
-          - { platform: linux-x64, target: x86_64-unknown-linux-musl, os: ubuntu-latest, zig: true }
-          - { platform: linux-arm64, target: aarch64-unknown-linux-musl, os: ubuntu-latest, zig: true }
-          - { platform: mac-arm64, target: aarch64-apple-darwin, os: macos-latest }
-          - { platform: win-x64, target: x86_64-pc-windows-msvc, os: windows-latest }
-          # Cross-compiled on the x64 runner, which has the MSVC ARM64 tools
-          # and clang (ring needs clang for this target). It cannot run
-          # there, so the smoke-win-arm64 job tests it (`cross: true` skips
-          # the smoke test below).
-          - { platform: win-arm64, target: aarch64-pc-windows-msvc, os: windows-latest, cross: true }
+          - name: Linux & macOS
+            group: unix
+            platforms: >-
+              linux-x64=x86_64-unknown-linux-musl
+              linux-arm64=aarch64-unknown-linux-musl
+              mac-arm64=aarch64-apple-darwin
+          - name: Windows
+            group: windows
+            platforms: >-
+              win-x64=x86_64-pc-windows-gnu
+              win-arm64=aarch64-pc-windows-gnullvm
     env:
       VERSION: ${{ needs.meta.outputs.version }}
       PROFILE: ${{ inputs.profile }}
+      # <platform>=<target> pairs.
+      PLATFORMS: ${{ matrix.platforms }}
     defaults:
       run:
-        # Git Bash on Windows, so one script serves every platform.
+        # Explicit, for pipefail.
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      # rust-toolchain.toml pins the compiler; the target is added on top.
-      - run: rustup target add ${{ matrix.target }}
+      - uses: actions/checkout@v7
+      # rust-toolchain.toml pins the compiler; the targets are added on top.
+      - run: rustup target add $(for p in $PLATFORMS; do echo "${p#*=}"; done)
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}-${{ inputs.profile }}
+          key: ${{ matrix.group }}-${{ inputs.profile }}
 
-      - if: matrix.zig
-        uses: mlugg/setup-zig@v2
-        with:
-          version: 0.14.1
-      - if: matrix.zig
+      # zig from PyPI, pinned by hash, in a virtualenv on the PATH: there
+      # cargo-zigbuild finds it as `python3 -m ziglang`. (mlugg/setup-zig
+      # would do, but still runs on Node 20.)
+      - name: Install zig and cargo-zigbuild
+        if: matrix.group == 'unix'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install --quiet --require-hashes -r <(echo \
+            "ziglang==0.14.1 --hash=sha256:6eb9d4d759b292c83810dbee2e9e8e3fbfbf01d864e6e9811bae711fd74e1c2f")
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+      - if: matrix.group == 'unix'
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-zigbuild
 
+      # win-x64 uses Ubuntu's MinGW-w64 (GCC), win-arm64 llvm-mingw (clang),
+      # which Ubuntu does not package. llvm-mingw stays off the PATH: it has
+      # its own x86_64-w64-mingw32-gcc, which would replace Ubuntu's.
+      - name: Install MinGW-w64 and llvm-mingw
+        if: matrix.group == 'windows'
+        env:
+          LLVM_MINGW: llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64
+          LLVM_MINGW_SHA256: 7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-mingw-w64-x86-64-win32 zip > /dev/null
+          curl -fsSL -o "$RUNNER_TEMP/llvm-mingw.tar.xz" \
+            "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$LLVM_MINGW.tar.xz"
+          echo "$LLVM_MINGW_SHA256  $RUNNER_TEMP/llvm-mingw.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/llvm-mingw.tar.xz" -C "$RUNNER_TEMP"
+          echo "LLVM_MINGW_BIN=$RUNNER_TEMP/$LLVM_MINGW/bin" >> "$GITHUB_ENV"
+
       - name: Build
+        env:
+          # macOS 11 is Rust's minimum; zig would default to 13.
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+          # SQLite calls GetTickCount64, which older MinGW-w64 headers hide
+          # unless the target is at least Windows Vista (7 here).
+          CFLAGS_x86_64_pc_windows_gnu: -D_WIN32_WINNT=0x0601
+          # crt-static links libunwind into the binary; without it the
+          # binary needs libunwind.dll, which Windows does not have.
+          CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_RUSTFLAGS: -C target-feature=+crt-static
         run: |
           flag=""
           [ "$PROFILE" = release ] && flag="--release"
-          if [ "${{ matrix.zig }}" = true ]; then
-            cargo zigbuild $flag --locked --target ${{ matrix.target }}
+          targets=$(for p in $PLATFORMS; do echo "--target ${p#*=}"; done)
+          if [ "${{ matrix.group }}" = unix ]; then
+            cargo zigbuild $flag --locked $targets
           else
-            cargo build $flag --locked --target ${{ matrix.target }}
+            export CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_LINKER="$LLVM_MINGW_BIN/aarch64-w64-mingw32-clang"
+            export CC_aarch64_pc_windows_gnullvm="$LLVM_MINGW_BIN/aarch64-w64-mingw32-clang"
+            export AR_aarch64_pc_windows_gnullvm="$LLVM_MINGW_BIN/llvm-ar"
+            cargo build $flag --locked $targets
           fi
 
       # The archive holds the binary, the licence, the readme and the docs/
       # tree it links to, and on Linux the reference systemd unit (install.sh
       # writes its own).
       - name: Package
-        id: package
         run: |
-          name="nanocloud-$VERSION-${{ matrix.platform }}"
-          exe=nanocloud
-          [ "${{ runner.os }}" = Windows ] && exe=nanocloud.exe
-          mkdir -p "dist/$name"
-          cp "target/${{ matrix.target }}/$PROFILE/$exe" LICENSE README.md "dist/$name/"
-          cp -r docs "dist/$name/"
-          case "${{ matrix.platform }}" in linux-*) cp packaging/nanocloud.service "dist/$name/" ;; esac
-          cd dist
-          if [ "${{ runner.os }}" = Windows ]; then
-            7z a -tzip "$name.zip" "$name" > /dev/null
-          else
-            tar -czf "$name.tar.gz" "$name"
-          fi
-          echo "binary=dist/$name/$exe" >> "$GITHUB_OUTPUT"
-          ls -l "$name/$exe" "$name".*
+          for p in $PLATFORMS; do
+            platform=${p%%=*} target=${p#*=}
+            name="nanocloud-$VERSION-$platform"
+            exe=nanocloud
+            case "$platform" in win-*) exe=nanocloud.exe ;; esac
+            mkdir -p "dist/$name"
+            cp "target/$target/$PROFILE/$exe" LICENSE README.md "dist/$name/"
+            cp -r docs "dist/$name/"
+            case "$platform" in linux-*) cp packaging/nanocloud.service "dist/$name/" ;; esac
+            case "$platform" in
+              win-*) (cd dist && zip -qr "$name.zip" "$name") ;;
+              *) tar -czf "dist/$name.tar.gz" -C dist "$name" ;;
+            esac
+            ls -l "dist/$name/$exe" "dist/$name".*
+          done
 
-      # The ARM Linux binary runs through QEMU on the x64 runner, which is
-      # slow (a debug build even more so); the smoke test allows for it.
-      - if: matrix.platform == 'linux-arm64'
-        uses: docker/setup-qemu-action@v3
-      - name: Smoke test
-        if: ${{ !matrix.cross }}
-        run: packaging/smoke-test.sh "${{ steps.package.outputs.binary }}" "$VERSION"
+      - name: Check the macOS and Windows binaries
+        run: |
+          for p in $PLATFORMS; do
+            platform=${p%%=*}
+            case "$platform" in
+              mac-*) packaging/check-binary.py "$platform" "dist/nanocloud-$VERSION-$platform/nanocloud" ;;
+              win-*) packaging/check-binary.py "$platform" "dist/nanocloud-$VERSION-$platform/nanocloud.exe" ;;
+            esac
+          done
 
-      - uses: actions/upload-artifact@v4
+      # The ARM Linux binary runs through QEMU, which is slow (a debug build
+      # even more so); the smoke test allows for it.
+      - if: matrix.group == 'unix'
+        uses: docker/setup-qemu-action@v4
+      - name: Smoke test the Linux binaries
+        if: matrix.group == 'unix'
+        run: |
+          for platform in linux-x64 linux-arm64; do
+            packaging/smoke-test.sh "dist/nanocloud-$VERSION-$platform/nanocloud" "$VERSION"
+          done
+
+      - uses: actions/upload-artifact@v7
         with:
-          name: archive-${{ matrix.platform }}
-          # Only the archive: the staging directory's name has dots, too.
+          name: archives-${{ matrix.group }}
+          # Only the archives: the staging directories' names have dots, too.
           path: |
             dist/nanocloud-*.tar.gz
             dist/nanocloud-*.zip
           if-no-files-found: error
-          # Only the release job and the Docker test use these, within the
-          # same run. Keep release ones a little longer for troubleshooting.
+          # Only the release job, the Docker test and the Windows smoke test
+          # use these, within the same run. Keep release ones a little longer
+          # for troubleshooting.
           retention-days: ${{ inputs.profile == 'release' && 7 || 1 }}
 
-  # The cross-compiled Windows ARM64 binary, run on a real ARM64 runner.
-  smoke-win-arm64:
-    name: Smoke test win-arm64
+  # Both Windows binaries on a real Windows machine: ARM64 natively, x64
+  # through Windows' x64 emulation.
+  smoke-windows:
+    name: Smoke test Windows
     needs: [meta, build]
     runs-on: windows-11-arm
     env:
       VERSION: ${{ needs.meta.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
-          name: archive-win-arm64
+          name: archives-windows
           path: dist
       - name: Unpack
         shell: powershell
-        run: Expand-Archive "dist/nanocloud-$env:VERSION-win-arm64.zip" -DestinationPath dist
+        run: |
+          foreach ($p in 'win-arm64', 'win-x64') {
+            Expand-Archive "dist/nanocloud-$env:VERSION-$p.zip" -DestinationPath dist
+          }
       - name: Smoke test
         shell: bash
-        run: packaging/smoke-test.sh "dist/nanocloud-$VERSION-win-arm64/nanocloud.exe" "$VERSION"
+        run: |
+          packaging/smoke-test.sh "dist/nanocloud-$VERSION-win-arm64/nanocloud.exe" "$VERSION" 18080
+          packaging/smoke-test.sh "dist/nanocloud-$VERSION-win-x64/nanocloud.exe" "$VERSION" 18081
