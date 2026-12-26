@@ -966,12 +966,16 @@
 }
 
 /* ===== MODALS ===== */
+/* A modal covers the visible part of the window (ui/viewport.js), not the
+   whole of it, so an on-screen keyboard pushes it up instead of hiding
+   it. It is a size container: the sizes below are shares of that part. */
 .modal {
   position: fixed;
-  top: 0;
+  top: var(--visible-top, 0px);
   left: 0;
   right: 0;
-  bottom: 0;
+  height: var(--visible-height, 100%);
+  container-type: size;
   background: var(--color-bg-overlay);
   backdrop-filter: blur(4px);
   display: flex;
@@ -979,7 +983,10 @@
   justify-content: center;
   z-index: var(--z-modal);
   opacity: 1;
-  transition: opacity var(--transition-normal);
+  transition:
+    opacity var(--transition-normal),
+    top var(--transition-normal),
+    height var(--transition-normal);
 }
 
 .modal.hidden {
@@ -993,7 +1000,7 @@
   box-shadow: var(--shadow-2xl);
   width: 90%;
   max-width: 600px;
-  max-height: 90vh;
+  max-height: 90cqh;
   overflow: hidden;
   transform: scale(1);
   transition: transform var(--transition-normal);
@@ -1025,11 +1032,11 @@
 .modal-body {
   padding: var(--space-6);
   overflow-y: auto;
-  max-height: calc(90vh - 200px);
+  max-height: calc(90cqh - 200px);
 }
 
 .info-modal-body {
-  max-height: calc(90vh - 140px);
+  max-height: calc(90cqh - 140px);
   overflow-y: auto;
 }
 
