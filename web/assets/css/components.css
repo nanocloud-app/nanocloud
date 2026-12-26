@@ -1714,8 +1714,10 @@ body.drag-active::after {
   flex-shrink: 0;
 }
 
+/* min-width: 0 lets it shrink to the dialog on a narrow screen. */
 .update-details {
   flex: 1;
+  min-width: 0;
 }
 
 .update-version-info {
@@ -1807,8 +1809,7 @@ body.drag-active::after {
   font-size: var(--font-size-sm);
   color: var(--color-text-primary);
   user-select: all;
-  overflow-x: auto;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .update-links {
