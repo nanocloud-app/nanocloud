@@ -196,15 +196,6 @@
     overflow: hidden;
   }
 
-  /* Hide action buttons on mobile */
-  .file-list-actions {
-    display: none;
-  }
-
-  .file-actions {
-    display: none;
-  }
-
   /* Visual feedback for press-and-hold selection */
   .file-card.selecting,
   .file-list-item.selecting {
@@ -583,6 +574,15 @@
   .viewer-text.wrapped .viewer-text-body {
     width: auto;
     max-width: 100ch;
+  }
+}
+
+/* No hover (touch screens): the item buttons that appear on hover are
+   left out; a long press opens the item's menu with the same actions. */
+@media (hover: none) {
+  .file-actions,
+  .file-list-actions {
+    display: none;
   }
 }
 
