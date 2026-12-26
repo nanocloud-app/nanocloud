@@ -724,10 +724,15 @@
   -webkit-touch-callout: none;
 }
 
-.file-card:hover {
-  border-color: var(--color-border-focus);
-  box-shadow: var(--shadow-lg);
-  transform: translateY(-2px);
+/* Hover effects only where there is a real hover. iOS turns a tap that
+   would reveal something on hover (the delete button) into a hover, so the
+   item would only open on a second tap. */
+@media (hover: hover) {
+  .file-card:hover {
+    border-color: var(--color-border-focus);
+    box-shadow: var(--shadow-lg);
+    transform: translateY(-2px);
+  }
 }
 
 .file-card.selected,
@@ -749,8 +754,10 @@
   -webkit-touch-callout: none;
 }
 
-.file-list-item:hover {
-  background: var(--color-bg-secondary);
+@media (hover: hover) {
+  .file-list-item:hover {
+    background: var(--color-bg-secondary);
+  }
 }
 
 .file-list-item.selected,
@@ -870,8 +877,12 @@
   transition: opacity var(--transition-fast);
 }
 
-.file-card:hover .file-actions {
-  opacity: 1;
+/* Revealed on hover (see the note on .file-card:hover). Touch screens
+   don't show them at all: a long press opens the item's menu instead. */
+@media (hover: hover) {
+  .file-card:hover .file-actions {
+    opacity: 1;
+  }
 }
 
 .file-list-actions {
@@ -881,8 +892,10 @@
   transition: opacity var(--transition-fast);
 }
 
-.file-list-item:hover .file-list-actions {
-  opacity: 1;
+@media (hover: hover) {
+  .file-list-item:hover .file-list-actions {
+    opacity: 1;
+  }
 }
 
 /* ===== EMPTY STATE ===== */
@@ -1927,11 +1940,13 @@ body.drag-active::after {
   background: var(--color-bg-elevated);
 }
 
-.search-result-item:hover {
-  background: var(--color-bg-secondary);
-  border-color: var(--color-border-focus);
-  box-shadow: var(--shadow-md);
-  transform: translateY(-1px);
+@media (hover: hover) {
+  .search-result-item:hover {
+    background: var(--color-bg-secondary);
+    border-color: var(--color-border-focus);
+    box-shadow: var(--shadow-md);
+    transform: translateY(-1px);
+  }
 }
 
 .search-result-item.selected,
