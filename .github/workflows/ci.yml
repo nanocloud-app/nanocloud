@@ -12,10 +12,13 @@
 #   lint       cargo fmt, clippy
 #   deny       licences and known security advisories of the dependencies
 #   packaging  the installer scripts and the systemd unit
-#   test       cargo test on Linux (x64, ARM), macOS and Windows
+#   test       cargo test on Linux (x64, ARM) and Windows (x64)
 #   build      debug build, package and smoke test of every released
 #              platform, through build.yml (the release uses the same file)
 #   docker     the container image is built and run, through docker-test.yml
+#
+# No macOS runner: they are expensive and often unavailable. The macOS
+# binary is cross-compiled and checked without running (see build.yml).
 #
 # Also runs for a merge queue (merge_group) and by hand (workflow_dispatch).
 
@@ -50,7 +53,7 @@ jobs:
     name: Cargo.lock is up to date
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # rust-toolchain.toml selects the pinned version.
       - run: rustup show
       - name: Check the lockfile
@@ -64,7 +67,7 @@ jobs:
     name: Format & Clippy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup show
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
@@ -73,23 +76,15 @@ jobs:
   test:
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    # An experimental platform may fail without failing the run (see below).
-    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
       matrix:
-        # The released platforms with a native runner: linux-x64, linux-arm64,
-        # mac-arm64 (Apple silicon) and win-x64.
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
-        experimental: [false]
-        include:
-          # win-arm64 is also released and gets a smoke test in build.yml.
-          # Running the whole test suite there is new, and the runner image
-          # may lack some tooling, so it cannot fail a pull request yet.
-          # Remove `experimental` once it has been stable for a while.
-          - { os: windows-11-arm, experimental: true }
+        # One runner per OS and, on Linux (Raspberry Pi and other ARM
+        # boards), per architecture. win-arm64 and mac-arm64 get no test
+        # run: build.yml runs win-arm64 and checks mac-arm64.
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup show
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked --all-features
@@ -98,14 +93,14 @@ jobs:
     name: Licences & advisories
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
 
   packaging:
     name: Packaging scripts
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # install.sh is POSIX sh (it runs on BusyBox systems, too).
       - run: shellcheck --shell=sh packaging/install.sh
       - run: shellcheck --shell=sh packaging/uninstall.sh
@@ -126,7 +121,7 @@ jobs:
           sudo install -m 755 /bin/true /usr/local/bin/nanocloud
           systemd-analyze verify packaging/nanocloud.service
 
-  # Debug builds of all five platforms, packaged and started. This is what
+  # Debug builds of all five platforms, packaged and checked. This is what
   # catches a cross-compile or packaging problem on the pull request instead
   # of on the tag.
   build:

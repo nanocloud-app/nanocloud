@@ -322,11 +322,14 @@ answer for an hour.
 - **CI** (`.github/workflows/ci.yml`) runs on pull requests only; `main`
   accepts changes only through a pull request that passed it. It checks
   that `Cargo.lock` matches `Cargo.toml`, runs `cargo fmt`, `clippy -D
-  warnings` and the tests on Linux (x64 and ARM), macOS and Windows, then
+  warnings` and the tests on Linux (x64 and ARM) and Windows, then
   `cargo deny` and the packaging checks. It also builds a debug flavour of
-  every released platform and smoke-tests it (`packaging/smoke-test.sh`),
-  and builds and runs the container image
-  (`packaging/smoke-test-docker.sh`).
+  every released platform, all cross-compiled on Linux, and smoke-tests it
+  (`packaging/smoke-test.sh`; Windows on an ARM64 runner, x64 through
+  emulation). No Mac runs in CI: `packaging/check-binary.py` checks the
+  macOS binary's architecture, minimum macOS version, code signature and
+  libraries instead, and the Windows binaries' DLLs. It also builds and
+  runs the container image (`packaging/smoke-test-docker.sh`).
 - **Releases** (`.github/workflows/release.yml`) run when a `v*` tag is
   pushed. They check that the tag matches `Cargo.toml` and is on `main`,
   then build the release flavour with the same `build.yml` the pull

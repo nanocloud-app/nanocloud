@@ -109,6 +109,9 @@ mod tests {
             ("x86_64-unknown-linux-musl", "linux-x64"),
             ("x86_64-unknown-linux-gnu", "linux-x64"),
             ("aarch64-apple-darwin", "mac-arm64"),
+            ("x86_64-pc-windows-gnu", "win-x64"),
+            ("aarch64-pc-windows-gnullvm", "win-arm64"),
+            // Earlier releases were MSVC builds.
             ("x86_64-pc-windows-msvc", "win-x64"),
             ("aarch64-pc-windows-msvc", "win-arm64"),
         ];
