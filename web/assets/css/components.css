@@ -724,10 +724,15 @@
   -webkit-touch-callout: none;
 }
 
-.file-card:hover {
-  border-color: var(--color-border-focus);
-  box-shadow: var(--shadow-lg);
-  transform: translateY(-2px);
+/* Hover effects only where there is a real hover. iOS turns a tap that
+   would reveal something on hover (the delete button) into a hover, so the
+   item would only open on a second tap. */
+@media (hover: hover) {
+  .file-card:hover {
+    border-color: var(--color-border-focus);
+    box-shadow: var(--shadow-lg);
+    transform: translateY(-2px);
+  }
 }
 
 .file-card.selected,
@@ -749,8 +754,10 @@
   -webkit-touch-callout: none;
 }
 
-.file-list-item:hover {
-  background: var(--color-bg-secondary);
+@media (hover: hover) {
+  .file-list-item:hover {
+    background: var(--color-bg-secondary);
+  }
 }
 
 .file-list-item.selected,
@@ -870,8 +877,12 @@
   transition: opacity var(--transition-fast);
 }
 
-.file-card:hover .file-actions {
-  opacity: 1;
+/* Revealed on hover (see the note on .file-card:hover). Touch screens
+   don't show them at all: a long press opens the item's menu instead. */
+@media (hover: hover) {
+  .file-card:hover .file-actions {
+    opacity: 1;
+  }
 }
 
 .file-list-actions {
@@ -881,8 +892,10 @@
   transition: opacity var(--transition-fast);
 }
 
-.file-list-item:hover .file-list-actions {
-  opacity: 1;
+@media (hover: hover) {
+  .file-list-item:hover .file-list-actions {
+    opacity: 1;
+  }
 }
 
 /* ===== EMPTY STATE ===== */
@@ -953,12 +966,16 @@
 }
 
 /* ===== MODALS ===== */
+/* A modal covers the visible part of the window (ui/viewport.js), not the
+   whole of it, so an on-screen keyboard pushes it up instead of hiding
+   it. It is a size container: the sizes below are shares of that part. */
 .modal {
   position: fixed;
-  top: 0;
+  top: var(--visible-top, 0px);
   left: 0;
   right: 0;
-  bottom: 0;
+  height: var(--visible-height, 100%);
+  container-type: size;
   background: var(--color-bg-overlay);
   backdrop-filter: blur(4px);
   display: flex;
@@ -966,7 +983,10 @@
   justify-content: center;
   z-index: var(--z-modal);
   opacity: 1;
-  transition: opacity var(--transition-normal);
+  transition:
+    opacity var(--transition-normal),
+    top var(--transition-normal),
+    height var(--transition-normal);
 }
 
 .modal.hidden {
@@ -980,7 +1000,7 @@
   box-shadow: var(--shadow-2xl);
   width: 90%;
   max-width: 600px;
-  max-height: 90vh;
+  max-height: 90cqh;
   overflow: hidden;
   transform: scale(1);
   transition: transform var(--transition-normal);
@@ -1012,11 +1032,11 @@
 .modal-body {
   padding: var(--space-6);
   overflow-y: auto;
-  max-height: calc(90vh - 200px);
+  max-height: calc(90cqh - 200px);
 }
 
 .info-modal-body {
-  max-height: calc(90vh - 140px);
+  max-height: calc(90cqh - 140px);
   overflow-y: auto;
 }
 
@@ -1030,6 +1050,22 @@
   position: sticky;
   bottom: 0;
   z-index: 10;
+}
+
+/* Questions asked in a modal (ui/dialog.js) */
+.dialog-content {
+  max-width: 440px;
+}
+
+.dialog-message {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: var(--color-text-primary);
+}
+
+.dialog-input {
+  margin-top: var(--space-4);
 }
 
 /* ===== FORMS ===== */
@@ -1581,11 +1617,7 @@ body.drag-active::after {
   animation: fadeIn 0.2s ease-out;
 }
 
-/* ===== GLOBAL MESSAGES ===== */
-#globalMessages {
-  margin-bottom: var(--space-6);
-}
-
+/* ===== MODAL MESSAGES ===== */
 .messages {
   margin-bottom: var(--space-4);
 }
@@ -1678,8 +1710,10 @@ body.drag-active::after {
   flex-shrink: 0;
 }
 
+/* min-width: 0 lets it shrink to the dialog on a narrow screen. */
 .update-details {
   flex: 1;
+  min-width: 0;
 }
 
 .update-version-info {
@@ -1771,8 +1805,7 @@ body.drag-active::after {
   font-size: var(--font-size-sm);
   color: var(--color-text-primary);
   user-select: all;
-  overflow-x: auto;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .update-links {
@@ -1927,11 +1960,13 @@ body.drag-active::after {
   background: var(--color-bg-elevated);
 }
 
-.search-result-item:hover {
-  background: var(--color-bg-secondary);
-  border-color: var(--color-border-focus);
-  box-shadow: var(--shadow-md);
-  transform: translateY(-1px);
+@media (hover: hover) {
+  .search-result-item:hover {
+    background: var(--color-bg-secondary);
+    border-color: var(--color-border-focus);
+    box-shadow: var(--shadow-md);
+    transform: translateY(-1px);
+  }
 }
 
 .search-result-item.selected,

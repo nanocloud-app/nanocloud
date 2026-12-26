@@ -14,6 +14,7 @@ import { getCurrentPath, requestRefresh, showHiddenItems, itemId, findVisibleIte
 import { joinPath } from '../utils.js';
 import { MODAL_HIDDEN_CLASS } from '../constants.js';
 import { openModal, closeModal } from './modal.js';
+import { confirmDialog } from './dialog.js';
 import { showSuccess, showError, showWarning, showPending } from './toast.js';
 import { setButtonBusy, setDisabled, setItemsPending } from './busy.js';
 import { getSelectedItems, deselectAll } from './selection.js';
@@ -232,7 +233,7 @@ export async function deleteItem(entry) {
   const message = entry.type === 'dir'
     ? `Delete folder "${entry.name}" and all its contents?`
     : `Delete "${entry.name}"?`;
-  if (!confirm(message)) return null;
+  if (!(await confirmDialog(message, { confirmLabel: 'Delete', danger: true }))) return null;
   return deleteAndReport([entry]);
 }
 
@@ -248,7 +249,7 @@ export async function deleteSelectedItems(targetItems = null) {
   const message = items.length === 1
     ? `Delete "${items[0].name}"?`
     : `Delete ${items.length} selected items?`;
-  if (!confirm(message)) return null;
+  if (!(await confirmDialog(message, { confirmLabel: 'Delete', danger: true }))) return null;
 
   const outcome = await deleteAndReport(items);
   deselectAll();

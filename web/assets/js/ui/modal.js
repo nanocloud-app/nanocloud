@@ -2,14 +2,21 @@
 // Shared open/close behaviour for every .modal element, so the
 // aria-hidden + focus handling lives in one place. The focus helpers are
 // shared with the other overlays (the viewer).
+//
+// A modal fits into the visible part of the window (ui/viewport.js), so
+// it moves up when an on-screen keyboard opens.
 
 import { MODAL_HIDDEN_CLASS, MODAL_ARIA_HIDDEN } from '../constants.js';
+import { trackVisibleViewport } from './viewport.js';
 
 /** Element that had focus when each modal opened, so close can restore it. */
 const openers = new WeakMap();
 
 /** Modals currently shown. */
 const shown = new Set();
+
+/** Modals that already follow the visible area. */
+const fitted = new WeakSet();
 
 /** The element to give focus back to when an overlay closes. */
 export function rememberFocus() {
@@ -44,6 +51,7 @@ export function isModalOpen() {
  */
 export function openModal(modal) {
   if (!modal) return;
+  fitToVisibleArea(modal);
   openers.set(modal, rememberFocus());
   shown.add(modal);
   modal.classList.remove(MODAL_HIDDEN_CLASS);
@@ -62,4 +70,21 @@ export function closeModal(modal) {
   shown.delete(modal);
   modal.classList.add(MODAL_HIDDEN_CLASS);
   modal.setAttribute(MODAL_ARIA_HIDDEN, 'true');
+}
+
+/**
+ * Lets a modal follow the visible area (see .modal in components.css).
+ * Once it has moved into a new one (the keyboard opened), the field being
+ * typed in is scrolled back into sight if the smaller modal hid it.
+ * @param {HTMLElement} modal
+ */
+function fitToVisibleArea(modal) {
+  trackVisibleViewport();
+  if (fitted.has(modal)) return;
+  fitted.add(modal);
+  modal.addEventListener('transitionend', event => {
+    if (event.target !== modal || !['top', 'height'].includes(event.propertyName)) return;
+    const field = document.activeElement;
+    if (field && field !== modal && modal.contains(field)) field.scrollIntoView({ block: 'nearest' });
+  });
 }

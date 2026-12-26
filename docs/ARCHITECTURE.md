@@ -70,7 +70,7 @@ A reviewer can check a rule in one place and know it holds everywhere.
 | `migrations/` | The schema, one SQL file per change. Never edited once released. |
 | `web/` | HTML, CSS and JavaScript modules (no build step, no framework). |
 | `tests/` | Integration tests, one file per area. |
-| `packaging/` | Dockerfile, compose file, systemd unit, installer, smoke test. |
+| `packaging/` | Dockerfile, compose file, systemd unit, installers and uninstallers, the CI smoke tests and binary checks, the release version helper, a Caddy example. |
 
 ## A request, step by step
 
@@ -123,7 +123,9 @@ SQLite in WAL mode, in `nanocloud.db` in the data directory.
   2. checks that applied migrations were not edited (checksums);
   3. backs up the database if anything is pending;
   4. applies everything pending in one transaction.
-  `tests/migrations.rs` runs every released schema up to the current one.
+  The unit tests in `db::migrate` apply the real migrations to an empty
+  database and cover the backup, edited migrations, failures and the
+  downgrade guard.
 - **Automatic backups** (`db::backup`). These are `VACUUM INTO` snapshots
   in `backups/`, taken before migrations and updates. The newest
   `backups_to_keep` of each kind are kept.
@@ -261,9 +263,26 @@ builds read it from disk, so a change to JS or CSS needs no rebuild.
 - **Access.** `web::mod` decides per page whether to show it or redirect
   (to `setup`, `login` or the file list). All URLs and redirects are
   relative, so NanoCloud works under a sub-path behind a proxy.
-- **Modules.** `api.js` makes every API call. `state.js` holds the
-  current folder and visitor. `ui/` holds the file list, dialogs and
-  menus. `pages/` holds the login, setup, account and admin pages.
+- **Modules.** `main.js` starts the file manager and wires the modules
+  together. `api.js` makes every API call. `state.js` holds the current
+  folder, the list as shown and the visitor with their permissions.
+  `nav.js` keeps the folder (and the open file) in the URL fragment, so
+  Back and bookmarks work. `prefs.js` keeps the display preferences, and
+  `fileTypes.js` is the one extension table. `uploader.js` and
+  `upload/chunked.js` send uploads.
+- **`ui/`** is the file manager's interface. `list.js` draws the folder;
+  `selection.js`, `filterSort.js` and `contextMenu.js` act on it;
+  `itemActions.js` carries out the file actions and checks they are
+  allowed. `inputHandlers.js` is the only keyboard dispatcher: an
+  overlay such as the viewer takes the keyboard by pushing a key layer.
+  Questions are asked in page dialogs (`dialog.js`, built on `modal.js`),
+  never with `window.confirm` or `prompt`, which iOS Safari does not
+  always show. `viewport.js` publishes the visible part of the window, so
+  modals stay above an on-screen keyboard. `ui/nav.js` (the header menu)
+  and `ui/theme.js` also serve the other pages.
+- **`pages/`** holds the login, setup, account and admin pages. The
+  account page and the admin console share `console.js` for the page
+  frame, the DOM helper and the sessions table.
 - **Viewer** (`ui/viewer/`). Photos, video, audio and text open in an
   overlay over the list, read from the same `files/content` endpoint as a
   download, so it needs nothing from the server. `fileTypes.js` says
@@ -322,11 +341,14 @@ answer for an hour.
 - **CI** (`.github/workflows/ci.yml`) runs on pull requests only; `main`
   accepts changes only through a pull request that passed it. It checks
   that `Cargo.lock` matches `Cargo.toml`, runs `cargo fmt`, `clippy -D
-  warnings` and the tests on Linux (x64 and ARM), macOS and Windows, then
+  warnings` and the tests on Linux (x64 and ARM) and Windows, then
   `cargo deny` and the packaging checks. It also builds a debug flavour of
-  every released platform and smoke-tests it (`packaging/smoke-test.sh`),
-  and builds and runs the container image
-  (`packaging/smoke-test-docker.sh`).
+  every released platform, all cross-compiled on Linux, and smoke-tests it
+  (`packaging/smoke-test.sh`; Windows on an ARM64 runner, x64 through
+  emulation). No Mac runs in CI: `packaging/check-binary.py` checks the
+  macOS binary's architecture, minimum macOS version, code signature and
+  libraries instead, and the Windows binaries' DLLs. It also builds and
+  runs the container image (`packaging/smoke-test-docker.sh`).
 - **Releases** (`.github/workflows/release.yml`) run when a `v*` tag is
   pushed. They check that the tag matches `Cargo.toml` and is on `main`,
   then build the release flavour with the same `build.yml` the pull
@@ -354,6 +376,5 @@ cargo deny check
   `web/assets/js/pages/admin/settings.js`.
 - **A schema change.** Add a new file `migrations/NNNN_name.sql` and an
   entry in `db::migrate::MIGRATIONS`. Never edit a released migration.
-  After a release, add its schema to `tests/fixtures/`.
 - **A command.** Add a file in `src/cli/` and a variant in
   `cli::Command`.

@@ -6,6 +6,7 @@
 
 import { adminOverview, adminListSessions, adminRevokeSession } from '../../api.js';
 import { showSuccess } from '../../ui/toast.js';
+import { confirmDialog } from '../../ui/dialog.js';
 import { formatBytes } from '../../utils.js';
 import { h, fill, withBusy, duration, dateTime, sessionsTable } from '../console.js';
 
@@ -71,7 +72,7 @@ async function revoke(session, button) {
   const question = session.current
     ? 'This is your own session: you will be logged out. Continue?'
     : `Sign ${session.username} out of this device?`;
-  if (!confirm(question)) return;
+  if (!(await confirmDialog(question, { confirmLabel: 'Sign out' }))) return;
   const done = await withBusy(button, () => adminRevokeSession(session.id).then(() => true));
   if (!done) return;
   if (session.current) {

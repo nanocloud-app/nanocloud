@@ -166,6 +166,17 @@
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
+/* Touch screens: 16px text, as iOS zooms the page into a field with
+   smaller text. */
+@media (pointer: coarse) {
+  .console-page input[type="text"],
+  .console-page input[type="password"],
+  .console-page input[type="number"],
+  .console-page select {
+    font-size: max(var(--font-size-base), 16px);
+  }
+}
+
 .console-field > input,
 .console-field > select {
   width: 100%;

@@ -250,9 +250,10 @@ Press **F1** inside NanoCloud to see these in the app.
 Photos, videos, music and text files open in a viewer over the folder.
 Its bar downloads, opens in a new tab, shares, renames, moves or deletes
 the file shown; on narrow screens some of these are under **⋯**. Other
-files (PDFs, archives) open in the browser as before. A viewer has its
-own address, so it can be bookmarked or shared with someone who has
-access.
+files (PDFs, archives) open in the browser as before. A video or song
+the browser can't play (an MKV in Safari, for one) offers a download
+instead. A viewer has its own address, so it can be bookmarked or shared
+with someone who has access.
 
 | Key or gesture | Action |
 |----------------|--------|

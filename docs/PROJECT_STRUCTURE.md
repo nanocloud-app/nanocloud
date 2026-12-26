@@ -37,16 +37,19 @@ nanocloud/
 │   ├── hash.rs                   # SHA-256 + hex helpers (checksums, build ID, tokens)
 │   ├── net.rs                    # Client { ip, https }: peer address + trusted-proxy headers
 │   ├── error.rs                  # AppError (thiserror) + IntoResponse → JSON {error:{code,message}}
-│   ├── state.rs                  # AppState { cfg, db, disk_cache, throttle, assets, build_id, lifecycle }
+│   ├── state.rs                  # AppState { config, db, storage, web, throttle, downloads, uploads,
+│   │                             #   setup, updates, started_at, lifecycle }
 │   ├── server/
 │   │   ├── mod.rs                # tower layers, janitor, graceful shutdown (drain timeout, WAL checkpoint)
 │   │   ├── lifecycle.rs          # Lifecycle: the stop signal, and a restore waiting for the restart
 │   │   └── conn.rs               # hyper accept loop: 30 s header timeout (also ends idle keep-alive),
 │   │                             #   120 s idle timeout while a request is in progress
-│   ├── jobs.rs                   # janitor: expired sessions, stale uploads, throttle GC, disk cache
+│   ├── jobs.rs                   # janitor: expired sessions, throttle counters, stale uploads, old audit
+│   │                             #   entries, PRAGMA optimize
 │   │
 │   ├── cli/
 │   │   ├── mod.rs                # clap definitions (Cli, Command enum, `--update` alias)
+│   │   ├── location.rs           # which data directory a command uses: --data / NANOCLOUD_DATA, install.env, ./data
 │   │   ├── serve.rs              # lock → [bootstrap → bind → banner → server::run → apply a restore]…
 │   │   ├── admin.rs              # admin reset-password | create | setup-token
 │   │   ├── user.rs               # user list
@@ -126,7 +129,7 @@ nanocloud/
 │   │
 │   ├── web/
 │   │   ├── mod.rs                # rust-embed `web/`, asset handler, cache headers, pages
-│   │   │                         #   (/, /login, /setup) with access redirects and per-page CSP
+│   │   │                         #   (/, /login, /setup, /account, /admin) with access redirects and per-page CSP
 │   │   └── render.rs             # build ID, render HTML templates once: {{BUILD}} + import map
 │   │
 │   └── api/                      # HTTP layer — thin handlers, request/response DTOs (serde)
@@ -151,33 +154,68 @@ nanocloud/
 │
 ├── web/                          # frontend — vanilla HTML/CSS/ES modules, embedded at build time
 │   ├── index.html                # file manager (template: {{BUILD}}, {{IMPORTMAP}})
-│   ├── login.html
-│   ├── setup.html
+│   ├── login.html                # sign-in form
+│   ├── setup.html                # first-run setup (needs the token printed on the console)
 │   ├── admin.html                # admin console (admins only, gated in src/web/mod.rs)
 │   ├── account.html              # own password and sessions (signed-in users)
 │   └── assets/
-│       ├── css/                  # stylesheets
+│       ├── css/                  # every page: variables + base + components (+ utilities)
+│       │   ├── variables.css     # design tokens: palette, light and dark theme, spacing, type, z-index
+│       │   ├── base.css          # reset and element defaults
+│       │   ├── components.css    # buttons, header nav, list and grid, modals, forms, upload panel,
+│       │   │                     #   toasts, search, context menu
+│       │   ├── utilities.css     # .hidden, text alignment, animations, reduced motion
+│       │   ├── layout.css        # file manager: container, main area, selection bar
+│       │   ├── viewer.css        # file manager: the viewer overlay
+│       │   ├── responsive.css    # file manager: every breakpoint, the viewer's included
+│       │   ├── auth.css          # login and setup: the centred card
+│       │   └── console.css       # admin console and account page: tabs, cards, forms, tables
 │       ├── images/
+│       │   ├── icons.svg         # Lucide icon sprite (`<use href="…#i-name">`)
+│       │   ├── logo.png
+│       │   └── favicon.ico
 │       └── js/
-│           ├── main.js           # entry point of the file manager
-│           ├── constants.js      # API base, chunk defaults
-│           ├── state.js          # session (principal, permissions), hidden-items choice
-│           ├── api.js            # every /api/v1 call, ApiError, streamed search
+│           ├── main.js           # entry point of the file manager: wires the modules, loads visitor and folder
+│           ├── constants.js      # API base, upload and timing limits, keyboard shortcuts
+│           ├── state.js          # current folder, its names, the list as shown, refreshes, the visitor
+│           │                     #   and their permissions
+│           ├── api.js            # every /api/v1 call, ApiError, streamed search, ranged text reads
 │           ├── nav.js            # deep links `#/a/b` (`?view=` for the viewer), history entries for the back button
 │           ├── fileTypes.js      # file types: list icon, and how the viewer shows each
 │           ├── prefs.js          # server-synced prefs ↔ localStorage mirror
+│           ├── utils.js          # pure helpers: sizes, dates, paths, names, dropped files
 │           ├── banners.js        # stale-build reload banner
 │           ├── updateChecker.js  # Info dialog: running version; update status for admins
 │           ├── uploader.js       # orchestrator: validation, panel, 3 files at a time
 │           ├── upload/
 │           │   └── chunked.js    # UploadTask: whole or chunked, parallel chunks, resume, retry, pause/cancel
-│           ├── ui/               # file manager UI modules
+│           ├── ui/               # file manager UI (nav.js and theme.js serve every page)
+│           │   ├── list.js       # grid and list rendering, clicks, breadcrumbs, storage meter, empty state
+│           │   ├── selection.js  # selected items, Shift range selection, selection bar
+│           │   ├── itemActions.js # open, download, share, rename, move, delete: permission checks and
+│           │   │                 #   outcomes, shared by the list and the viewer
+│           │   ├── filterSort.js # sort, quick filter of the folder, deep search streamed from the server
+│           │   ├── contextMenu.js # the item menu (right click, long press, the viewer's ⋯ menu)
+│           │   ├── inputHandlers.js # the one keyboard dispatcher, key layers for overlays, long press
+│           │   ├── modal.js      # open and close every .modal, focus save and restore
+│           │   ├── dialog.js     # in-page confirm and prompt, in place of the browser's
+│           │   ├── viewport.js   # the visible viewport as CSS variables, so modals clear the keyboard
+│           │   ├── busy.js       # busy buttons, rows being changed
+│           │   ├── progress.js   # upload panel and button, one row per file
+│           │   ├── toast.js      # toasts, "still working" notices
+│           │   ├── fileIcons.js  # icon per file type (list and viewer)
+│           │   ├── nav.js        # header nav: dropdowns on wide screens, ☰ panel on narrow ones
+│           │   ├── theme.js      # light / dark / system preference → data-theme
 │           │   └── viewer/
 │           │       ├── launcher.js   # loads with the page: which files open, loads the rest on first use
 │           │       ├── viewer.js     # the overlay: gallery, history entry, keys, following list changes
 │           │       ├── toolbar.js    # the bar: title, position, actions, ⋯ menu on narrow screens
 │           │       ├── gestures.js   # swipe, tap, double tap
-│           │       └── renderers/    # image.js, media.js (video, audio), text.js, fallback.js
+│           │       └── renderers/
+│           │           ├── image.js  # <img>: fit or zoom with panning, preloads the neighbours
+│           │           ├── media.js  # <video> and <audio>: no-picture notice, download stops on leave
+│           │           ├── text.js   # plain text via textContent, read in pieces (up to 8 MiB), wrap toggle
+│           │           └── fallback.js # "can't be shown": Download and Open in new tab
 │           └── pages/
 │               ├── authForm.js   # shared helpers of the login and setup pages
 │               ├── login.js
@@ -216,6 +254,7 @@ nanocloud/
 │   ├── uninstall.sh / uninstall.ps1
 │   ├── smoke-test.sh             # CI check of a binary: --version, serve, health, setup link
 │   ├── smoke-test-docker.sh      # CI check of the container image: version, user, health, port, clean stop
+│   ├── check-binary.py           # CI check of binaries CI can't trust a run for: macOS signature, Windows DLLs
 │   ├── set-version.sh            # release helper: bumps Cargo.toml/Cargo.lock, prints the tag steps
 │   └── Caddyfile.example         # HTTPS reverse proxy in 3 lines
 │

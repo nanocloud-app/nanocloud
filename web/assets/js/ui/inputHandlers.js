@@ -1,11 +1,9 @@
 /**
- * @file public/assets/js/ui/inputHandlers.js
+ * @file ui/inputHandlers.js
  * @module UI/InputHandlers
  *
  * @description
  * Single consolidated module for ALL keyboard shortcuts and touch/gesture handling.
- * Replaces the former keyboardShortcuts.js and touchHandlers.js, and absorbs the
- * inline keyboard block that previously lived in main.js.
  *
  * Initialization (called once from main.js after all modules are ready):
  *   initInputHandlers(config)
