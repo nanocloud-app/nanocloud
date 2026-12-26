@@ -1,5 +1,5 @@
 /**
- * @file public/assets/js/ui/list.js
+ * @file ui/list.js
  * @module UI/List
  *
  * @description
