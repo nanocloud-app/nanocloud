@@ -136,14 +136,22 @@ jobs:
       # win-x64 uses Ubuntu's MinGW-w64 (GCC), win-arm64 llvm-mingw (clang),
       # which Ubuntu does not package. llvm-mingw stays off the PATH: it has
       # its own x86_64-w64-mingw32-gcc, which would replace Ubuntu's.
-      - name: Install MinGW-w64 and llvm-mingw
+      #
+      # Removing auto-update skips man-db's trigger, which otherwise
+      # rebuilds the whole runner's man page index for MinGW's few pages
+      # and takes minutes.
+      - name: Install MinGW-w64
+        if: matrix.group == 'windows'
+        run: |
+          sudo rm -f /var/lib/man-db/auto-update
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gcc-mingw-w64-x86-64-win32 zip > /dev/null
+      - name: Install llvm-mingw
         if: matrix.group == 'windows'
         env:
           LLVM_MINGW: llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64
           LLVM_MINGW_SHA256: 7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-mingw-w64-x86-64-win32 zip > /dev/null
           curl -fsSL -o "$RUNNER_TEMP/llvm-mingw.tar.xz" \
             "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$LLVM_MINGW.tar.xz"
           echo "$LLVM_MINGW_SHA256  $RUNNER_TEMP/llvm-mingw.tar.xz" | sha256sum -c -
