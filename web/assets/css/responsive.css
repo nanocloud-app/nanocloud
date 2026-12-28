@@ -568,9 +568,11 @@
   }
 }
 
-/* No hover (touch screens): the item buttons that appear on hover are
-   left out; a long press opens the item's menu with the same actions. */
-@media (hover: none) {
+/* Phones and touch screens: the item buttons that appear on hover are
+   left out; a long press opens the item's menu with the same actions.
+   Some phones report that they can hover, where the buttons would be
+   invisible but still tappable, so the width and pointer count too. */
+@media (max-width: 768px), (hover: none), (pointer: coarse) {
   .file-actions,
   .file-list-actions {
     display: none;
