@@ -130,6 +130,11 @@
                 </fieldset>
 
                 <h2>Uploads</h2>
+                <p class="console-hint">
+                    A file larger than the largest upload is refused. An interrupted upload can be resumed;
+                    once it has received nothing for the set number of hours, it is cancelled and its
+                    partial file is deleted.
+                </p>
                 <div class="console-grid">
                     <div class="console-field">
                         <label for="uploadMaxSize">Largest upload (MB, 0 = no limit)</label>
@@ -142,6 +147,12 @@
                 </div>
 
                 <h2>Downloads</h2>
+                <p class="console-hint">
+                    These limits also apply to video and audio streaming, and to administrators.
+                    &ldquo;All downloads together&rdquo; is one limit shared by everyone. &ldquo;Each
+                    download&rdquo; is not a per-user limit: someone running several downloads at once
+                    gets it for each. A change applies to downloads started afterwards.
+                </p>
                 <div class="console-grid">
                     <div class="console-field">
                         <label for="downloadRateLimit">All downloads together (MB/s, 0 = unlimited)</label>
