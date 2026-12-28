@@ -333,7 +333,10 @@ export async function renameSelectedItem(targetItem = null) {
   renameInput.value = itemName;
   openModal(renameModal);
   renameInput.focus();
-  renameInput.select();
+  // Select only the name of a file so typing keeps its extension; folders,
+  // dotfiles and names without an extension select in full.
+  const dot = item.type === 'dir' ? -1 : itemName.lastIndexOf('.');
+  renameInput.setSelectionRange(0, dot > 0 ? dot : itemName.length);
 
   let settle;
   const outcome = new Promise(resolve => { settle = resolve; });
