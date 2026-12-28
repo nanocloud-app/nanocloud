@@ -125,7 +125,8 @@ address browse your files.
 | [Troubleshooting](docs/TROUBLESHOOTING.md) | Common problems and their fixes. |
 | [Security](docs/SECURITY.md) | What NanoCloud protects against, and reporting a vulnerability. |
 | [API](docs/API.md) | The HTTP API, for scripts. |
-| [Architecture](docs/ARCHITECTURE.md), [Project structure](docs/PROJECT_STRUCTURE.md) | For contributors. |
+| [Contributing](docs/CONTRIBUTING.md), [Building](docs/BUILDING.md) | Setting up Rust, building for each platform, sending a change. |
+| [Architecture](docs/ARCHITECTURE.md), [Project structure](docs/PROJECT_STRUCTURE.md) | How the code works. |
 | [Upgrading from v3](docs/UPGRADING_FROM_V3.md) | Moving from the PHP version. Your files stay where they are. |
 
 Press **F1** inside NanoCloud for the keyboard shortcuts, or see the
@@ -141,12 +142,13 @@ cargo test
 cargo build --release       # target/release/nanocloud
 ```
 
-Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before you change anything.
+[docs/BUILDING.md](docs/BUILDING.md) lists what to install and how to build for
+other platforms.
 
 ## 🤝 Contributing
 
 Bug reports, ideas, documentation fixes and pull requests are all welcome.
-Please follow the existing code style and add tests where they apply.
+[docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) explains how.
 
 - **Issues:** [GitHub Issues](https://github.com/nanocloud-app/nanocloud/issues)
 - **Discussions:** [GitHub Discussions](https://github.com/nanocloud-app/nanocloud/discussions)
