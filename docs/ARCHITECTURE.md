@@ -109,7 +109,8 @@ A reviewer can check a rule in one place and know it holds everywhere.
 
 ## The database
 
-SQLite in WAL mode, in `nanocloud.db` in the data directory.
+SQLite in WAL mode, in `nanocloud.db` in the data directory. The tables,
+and why each exists, are in [DATABASE.md](DATABASE.md).
 
 - **One writer, a few readers** (`db::Db`). Writes queue up behind one
   connection in Rust instead of failing with `SQLITE_BUSY`. Reads use a
