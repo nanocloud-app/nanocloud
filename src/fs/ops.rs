@@ -215,7 +215,8 @@ fn count_children(storage: &Storage, dir: &Path, show_hidden: bool) -> Option<u6
     Some(count as u64)
 }
 
-fn modified_unix(metadata: &Metadata) -> Option<i64> {
+/// Modification time in unix seconds, as listings report it.
+pub(crate) fn modified_unix(metadata: &Metadata) -> Option<i64> {
     let modified = metadata.modified().ok()?;
     let seconds = modified.duration_since(UNIX_EPOCH).ok()?.as_secs();
     i64::try_from(seconds).ok()
