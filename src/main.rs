@@ -30,14 +30,26 @@ fn main() -> ExitCode {
 
 /// Configures `tracing` to log to stdout, or to stderr.
 ///
-/// The level can be overridden with the standard `RUST_LOG` variable, e.g.
-/// `RUST_LOG=debug nanocloud serve` or `RUST_LOG=nanocloud=trace`.
+/// The level can be overridden with the `RUST_LOG` variable, e.g.
+/// `RUST_LOG=debug nanocloud serve` or `RUST_LOG=nanocloud=trace`: a level
+/// and/or `target=level` pairs, separated by commas. An empty or invalid
+/// value means the default.
 fn init_logging(to_stderr: bool) {
     use std::io::IsTerminal;
-    use tracing_subscriber::{EnvFilter, fmt::writer::BoxMakeWriter};
+    use tracing_subscriber::{
+        filter::Targets, fmt::writer::BoxMakeWriter, layer::SubscriberExt, util::SubscriberInitExt,
+    };
 
-    let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("nanocloud=info,tower_http=info"));
+    // `Targets` rather than `EnvFilter`, which needs a regex engine.
+    let filter = std::env::var("RUST_LOG")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .and_then(|value| value.parse::<Targets>().ok())
+        .unwrap_or_else(|| {
+            Targets::new()
+                .with_target("nanocloud", tracing::Level::INFO)
+                .with_target("tower_http", tracing::Level::INFO)
+        });
 
     let (writer, terminal) = if to_stderr {
         let writer = BoxMakeWriter::new(std::io::stderr);
@@ -46,14 +58,16 @@ fn init_logging(to_stderr: bool) {
         let writer = BoxMakeWriter::new(std::io::stdout);
         (writer, std::io::stdout().is_terminal())
     };
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
+    let output = tracing_subscriber::fmt::layer()
         .with_writer(writer)
         .with_target(false)
         // Colours only on a terminal: journald, Docker logs and files get
         // plain text.
         .with_ansi(terminal)
-        .compact()
+        .compact();
+    tracing_subscriber::registry()
+        .with(output)
+        .with(filter)
         .init();
 }
 
