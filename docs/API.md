@@ -56,6 +56,7 @@ for programs:
 | 416 | `range_not_satisfiable` | The `Range` lies beyond the end of the file. |
 | 429 | `too_many_requests` | Too many login attempts, or too many searches at once. `Retry-After` gives the seconds to wait. |
 | 500 | `internal` | A bug or an unexpected server error. The log has the details. |
+| 503 | `thumbnail_busy`, `restart_needed` | No [thumbnail](#get-apiv1filesthumbnail) right now. |
 | 507 | `insufficient_storage` | The disk is full. |
 
 Flags in query strings (`hidden`, `download`, `createFolders`) are true for
@@ -118,12 +119,14 @@ Needs no login.
 {
   "version": "4.0.0", "build": "3f9a…", "installType": "binary",
   "platform": "linux-arm64",
-  "capabilities": { "thumbnails": false }
+  "capabilities": { "thumbnails": true }
 }
 ```
 
 `installType` is `binary` or `docker`. `build` changes when the web
 interface changes. Open pages compare it to reload after an update.
+`capabilities.thumbnails` says whether the grid view shows
+[thumbnails](#get-apiv1filesthumbnail), as set in the admin console.
 
 ### `GET /api/v1/info/update` (admin)
 
@@ -341,6 +344,42 @@ it instead of showing it.
   with `download=1`, is sent as an attachment with its name.
 - **Speed:** the download limits in the settings apply.
 
+### `GET /api/v1/files/thumbnail`
+
+A small square preview of a photo, for the grid view:
+`?path=Photos/beach.jpg&v=…`. It is a JPEG, or a PNG if the picture has
+see-through parts, at most 384 pixels wide and high: the central square of
+the picture, turned upright. Smaller pictures are not enlarged. `HEAD`
+gives just the headers.
+
+- **Files:** names ending in `.jpg`, `.jpeg`, `.jpe`, `.png`, `.gif` (the
+  first frame) or `.webp`, in any case. The content decides the format.
+  There is no thumbnail for a file over 64 MiB, for a picture over 32
+  megapixels (200 megapixels for a JPEG that is not progressive), or for
+  one that would take more than 192 MiB to decode.
+- **Waiting:** thumbnails are made one at a time, the newest request
+  first, so a request can wait for its turn, for 60 seconds at most. Send
+  only a few at a time.
+- **`v`** names the version of the file the caller knows:
+  `<size>-<mtime>-1`, from its item in a listing. The last number changes
+  when a release changes how thumbnails look. `v` only decides the
+  caching.
+
+Nothing is stored on the server: each request is made anew, unless the
+browser kept the answer.
+
+| Status | `code` | `Cache-Control` | When |
+|---|---|---|---|
+| 200 | | `private, max-age=31536000, immutable` | `v` matches the file. |
+| 200 | | `private, no-cache` | `v` is missing or names another version. |
+| 404 | `thumbnails_off` | `no-store` | Thumbnails are turned off. |
+| 404 | `no_thumbnail` | `private, max-age=86400` | No thumbnail for this file: another format, damaged, too large, or the helper failed on it. |
+| 503 | `thumbnail_busy` | `no-store` | Not now: it waited too long, too many were waiting, or thumbnails are paused after repeated failures. `Retry-After: 5`. |
+| 503 | `restart_needed` | `no-store` | NanoCloud was updated and has to be restarted first. |
+
+The other errors are those of `files/content`: `404 not_found` for a
+missing or hidden file, `400` for a folder.
+
 ## Uploads (upload)
 
 A file up to 8 MiB can be sent in one request. Larger files are sent in
@@ -472,7 +511,8 @@ reset your own password).
   "downloadRateLimit": 0,
   "downloadRateLimitPerDownload": 0,
   "auditRetentionDays": 90,
-  "updateCheck": true
+  "updateCheck": true,
+  "thumbnails": true
 }
 ```
 
@@ -481,7 +521,8 @@ those, and answers with all settings. Unknown fields give `400`. Sizes
 and rates are bytes and bytes per second, and `0` means no limit.
 `uploadStaleHours` is 1 to 720, and `auditRetentionDays` is 0 (keep
 forever) to 3650. See [CONFIGURATION.md](CONFIGURATION.md#runtime-settings)
-for what each one does.
+for what each one does. Turning `thumbnails` off takes effect at once:
+waiting requests are answered and the helper process stops.
 
 ### Overview
 
@@ -494,9 +535,16 @@ for what each one does.
   "disk": { "totalBytes": …, "freeBytes": …, "usedBytes": … },
   "uploads": { "count": 1, "reservedBytes": 4294967296 },
   "activeSessions": 3,
-  "users": { "total": 4, "admins": 1, "disabled": 0 }
+  "users": { "total": 4, "admins": 1, "disabled": 0 },
+  "thumbnails": { "enabled": true, "helper": "idle" }
 }
 ```
+
+`helper` is the state of the process that makes thumbnails: `off`
+(switched off), `idle` (none is running; one starts when there is
+work), `running`, `paused` (it failed too often; nothing is made for 10
+minutes) or `restartNeeded` (NanoCloud was updated and has to be
+restarted).
 
 ### Backups
 

@@ -122,6 +122,13 @@ address to the login throttle or the audit log.
 - **Request sizes:** API requests are limited to 1 MiB. Uploads are
   written in pieces of at most 64 MiB, at most 16 at once. Each account
   can have at most 100 unfinished uploads.
+- **Thumbnails** mean decoding pictures that anyone with upload rights
+  can supply. That happens only in a separate process at the lowest CPU
+  priority, with limits on file size (64 MiB), pixels and CPU time (30
+  seconds a picture). If it crashes or runs away, it is ended and started
+  again; the server is not affected. It is not a sandbox, though: it runs
+  as the same user as the server. You can turn thumbnails off in the admin
+  console.
 - **Search** stops after 20 seconds.
 - **The systemd service** runs as its own user and may write only to its
   data directory (plus the folders you allow). It has no capabilities,

@@ -190,6 +190,30 @@ the same account. NanoCloud then continues where it stopped, also from
 another device. Unfinished uploads are removed after the time set in
 Admin → Access & settings (24 hours by default).
 
+## Thumbnails do not appear
+
+Thumbnails show only in the grid view (View menu). Then check:
+
+- **Switched off.** Admin → Access & settings → "Show thumbnails of photos
+  in the grid view". The Overview tab shows the state. After switching
+  them on, reload the page.
+- **No thumbnail for that file.** They are made for JPEG, PNG, GIF and
+  WebP; SVG drawings up to 1 MiB are shown as they are. Everything else,
+  HEIC (iPhone photos) included, keeps its icon. So do damaged files,
+  files over 64 MiB and very large pictures (over 32 megapixels, or 200
+  for a JPEG that is not progressive). With `RUST_LOG=debug`, the log says
+  why (`no thumbnail`, with a `reason`).
+- **`thumbnails are paused for 10 minutes: the helper failed 5 times; see
+  the warnings above`** in the log. The warnings before it say what went
+  wrong: `could not start the thumbnail helper` or `the thumbnail helper
+  failed on a file`. NanoCloud tries again after 10 minutes.
+- **`could not start the thumbnail helper`.** NanoCloud makes thumbnails
+  in a second copy of its own program, so it must be allowed to start
+  itself: check AppArmor or SELinux profiles and limits on the number of
+  processes.
+- **`the NanoCloud program was replaced (an update?); restart NanoCloud to
+  get thumbnails back`.** Restart NanoCloud.
+
 ## Backups and restores
 
 **`NanoCloud is running on the data directory …`**

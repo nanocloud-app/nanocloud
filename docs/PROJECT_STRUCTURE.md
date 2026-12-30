@@ -3,7 +3,7 @@
 Principles:
 - **One crate, one binary.** A modular monolith: `src/lib.rs` holds all modules (so integration tests can drive the app in-process), and `src/main.rs` is a thin CLI entry point. No cargo workspace until something actually needs to be reused separately.
 - **Layering** (dependencies point downward only):
-  `api` (HTTP handlers) → `auth` / `perms` / `fs` / `upload` / `stream` / `update` (services) → `db` + `fs::platform` (I/O).
+  `api` (HTTP handlers) → `auth` / `perms` / `fs` / `upload` / `stream` / `thumbs` / `update` (services) → `db` + `fs::platform` (I/O).
   Handlers hold no business logic, and services know nothing about HTTP (except `stream`, which builds HTTP bodies by nature).
 - **One gatekeeper per concern:** only `fs::resolver` turns user input into storage paths, only `perms` decides what's allowed, and only `db::*` contains SQL.
 
@@ -59,6 +59,7 @@ nanocloud/
 │   │   ├── prompt.rs             # yes/no questions, aligned summaries
 │   │   ├── health.rs             # `nanocloud health`: GET /healthz on loopback (Docker HEALTHCHECK)
 │   │   ├── doctor.rs             # `nanocloud doctor`: process identity, storage owner/mode/ACL, items it cannot change
+│   │   ├── thumbnail_worker.rs   # internal: the helper process that `serve` starts
 │   │   └── update.rs             # `nanocloud update`: guided flow, --check/--yes/--version/--rollback, exit codes
 │   │
 │   ├── db/
@@ -114,6 +115,15 @@ nanocloud/
 │   │   ├── mime.rs               # overrides + mime_guess + sniffing; inline/attachment policy, RFC 8187 names
 │   │   └── ratelimit.rs          # token buckets (all downloads / each download), throttled body stream
 │   │
+│   ├── thumbs/
+│   │   ├── mod.rs                # size, quality and time limits, the URL revision
+│   │   ├── thumbnailer.rs        # the server's side: queue → one helper; failures, pause, idle exit
+│   │   ├── queue.rs              # newest-first bounded queue, shared jobs; files not to try again
+│   │   ├── helper.rs             # start, feed and stop the helper process
+│   │   ├── protocol.rs           # the messages between server and helper
+│   │   ├── worker.rs             # the helper process: lowest priority, CPU-time watchdog
+│   │   └── render.rs             # decode (JPEG at reduced size) → central square → upright → JPEG/PNG
+│   │
 │   ├── update/
 │   │   ├── mod.rs                # UpdateError, Docker update instructions
 │   │   ├── release.rs            # release JSON, asset per platform, semver choice of the newest
@@ -142,7 +152,7 @@ nanocloud/
 │       ├── auth.rs               # POST /auth/login, /auth/logout, GET /me
 │       ├── me.rs                 # GET/PUT /me/preferences, POST /me/password, sessions
 │       ├── fs.rs                 # GET /fs/list, POST /fs/mkdir|rename|move|delete, GET /fs/search
-│       ├── files.rs              # GET|HEAD /files/content?path=… (download/stream)
+│       ├── files.rs              # GET|HEAD /files/content?path=… (download/stream), /files/thumbnail
 │       ├── uploads.rs            # /uploads…
 │       ├── admin/
 │       │   ├── mod.rs            # /admin/* routes (Admin extractor on every handler)
@@ -178,7 +188,7 @@ nanocloud/
 │           ├── main.js           # entry point of the file manager: wires the modules, loads visitor and folder
 │           ├── constants.js      # API base, upload and timing limits, keyboard shortcuts
 │           ├── state.js          # current folder, its names, the list as shown, refreshes, the visitor
-│           │                     #   and their permissions
+│           │                     #   and their permissions, optional features
 │           ├── api.js            # every /api/v1 call, ApiError, streamed search, ranged text reads
 │           ├── nav.js            # deep links `#/a/b` (`?view=` for the viewer), history entries for the back button
 │           ├── fileTypes.js      # file types: list icon, and how the viewer shows each
@@ -204,6 +214,7 @@ nanocloud/
 │           │   ├── progress.js   # upload panel and button, one row per file
 │           │   ├── toast.js      # toasts, "still working" notices
 │           │   ├── fileIcons.js  # icon per file type (list and viewer)
+│           │   ├── thumbnails.js # photo previews in the grid: dwell, newest first, two requests at most
 │           │   ├── nav.js        # header nav: dropdowns on wide screens, ☰ panel on narrow ones
 │           │   ├── theme.js      # light / dark / system preference → data-theme
 │           │   └── viewer/
@@ -226,7 +237,7 @@ nanocloud/
 │               └── admin/
 │                   ├── permissions.js # the four permission checkboxes
 │                   ├── users.js      # add / rename / role / disable / permissions / reset / delete
-│                   ├── settings.js   # public access, read-only, limits, retention, update check
+│                   ├── settings.js   # public access, read-only, limits, retention, update check, thumbnails
 │                   ├── overview.js   # stats and every active session
 │                   └── audit.js      # audit log, filter by action, paging
 │
@@ -244,6 +255,8 @@ nanocloud/
 │   ├── fs.rs                     # list, hidden items, bad paths, symlinks, ops, audit, permission matrix, search
 │   ├── uploads.rs                # chunked and whole-file uploads, resume, limits, new item modes
 │   ├── streaming.rs              # ranges, 304/If-Range, types and disposition, access, rate limit
+│   ├── thumbnails.rs             # the helper process, the queue, the endpoint and its setting
+│   └── fixtures/thumbnails/      # small pictures of every supported kind, and broken ones
 │
 ├── packaging/
 │   ├── Dockerfile                # FROM scratch + musl binary, user 10001, VOLUME /data, HEALTHCHECK
@@ -299,7 +312,7 @@ Each change to the schema is a new, immutable migration in `migrations/` (`0001_
 | `users` | `id` PK, `username` UNIQUE COLLATE NOCASE, `password_hash`, `role` (`admin`/`user`), `disabled`, `perm_upload`, `perm_rename`, `perm_move`, `perm_delete`, `created_at`, `updated_at`, `last_login_at`, `password_changed_at` | |
 | `sessions` | `token_hash` PK, `user_id` FK→users ON DELETE CASCADE, `created_at`, `last_seen_at`, `expires_at`, `ip`, `user_agent` | only `sha256(token)` stored |
 | `user_prefs` | `user_id` PK FK, `prefs` JSON, `updated_at` | theme, view, sort, show_hidden |
-| `settings` | `key` PK, `value` JSON | `public_enabled`, `public_perms`, `default_user_perms`, `read_only`, limits, `update_check`, hashed `setup_token` |
+| `settings` | `key` PK, `value` JSON | `public_enabled`, `public_perms`, `default_user_perms`, `read_only`, limits, `update_check`, `thumbnails`, hashed `setup_token` |
 | `uploads` | `id` PK (128 random bits, hex), `owner_user_id` NULL (public), `dir`, `name`, `create_folders`, `size`, `mtime`, `fingerprint`, `chunk_size`, `total_chunks`, `received` BLOB, `created_at`, `updated_at` | resume index on `(owner_user_id, dir, name, fingerprint)`; `updated_at` index for expiry. Public sessions are found by ID only |
 | `audit_log` | `id` PK, `ts`, `actor_user_id` NULL, `ip`, `action`, `target`, `detail` JSON | pruned by janitor |
 
@@ -319,6 +332,7 @@ Timestamps are unix seconds (INTEGER). Paths are stored relative to the storage 
 | `/api/v1/info`, `/api/v1/info/update` | principal / admin | capabilities, build ID, version, install type / on-demand update check |
 | `/api/v1/fs/*` | principal + perms | list, search, mkdir, rename, move, delete |
 | `/api/v1/files/content` | principal | download / stream (Range, conditional) |
+| `/api/v1/files/thumbnail` | principal | small previews of photos |
 | `/api/v1/uploads/*` | principal + `upload` | chunked & single uploads |
 | `/api/v1/admin/*` | admin | users, sessions, settings, overview, audit, backup, restore |
 

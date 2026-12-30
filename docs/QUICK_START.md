@@ -133,7 +133,7 @@ docker compose logs nanocloud
 ```
 
 - **Images:** linux/amd64 and linux/arm64 (Raspberry Pi 3 and later on a 64-bit OS).
-- **Size:** about 9 MB. The image holds only the static binary.
+- **Size:** about 10 MB. The image holds only the static binary.
 - **User:** the server runs as user `10001`.
 - **Data:** everything NanoCloud keeps is in the `/data` volume: the
   database, `config.toml`, backups and, by default, the files.
