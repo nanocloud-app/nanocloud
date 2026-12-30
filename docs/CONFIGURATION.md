@@ -116,7 +116,7 @@ Further environment variables:
 
 | Variable | Meaning |
 |---|---|
-| `RUST_LOG` | Log detail, e.g. `RUST_LOG=debug`. The default is `nanocloud=info,tower_http=info`. |
+| `RUST_LOG` | Log detail: a level (`error`, `warn`, `info`, `debug`, `trace`, `off`) or `target=level` pairs separated by commas, e.g. `debug` or `nanocloud=debug,tower_http=debug`. The default, also used for an empty or invalid value, is `nanocloud=info,tower_http=info`. |
 | `NANOCLOUD_INSTALL` | `docker` in the container image: `nanocloud update` then explains how to update the image instead of replacing the binary. |
 | `NANOCLOUD_RELEASES_URL` | Where `nanocloud update` looks for releases instead of GitHub (for testing, or a mirror). |
 
