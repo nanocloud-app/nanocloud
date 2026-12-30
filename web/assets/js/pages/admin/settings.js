@@ -1,7 +1,8 @@
 /**
  * admin/settings.js
  * The "Access & settings" tab: read-only mode, public access and its
- * permissions, defaults for new users, upload, download and audit limits.
+ * permissions, defaults for new users, upload, download and audit limits,
+ * and the thumbnail switch.
  *
  * The form holds the settings as the server last sent them; Save sends
  * only what was changed, and every change applies at once on the server.
@@ -23,6 +24,7 @@ const FIELDS = {
   readOnly: { kind: 'checkbox' },
   publicEnabled: { kind: 'checkbox' },
   updateCheck: { kind: 'checkbox' },
+  thumbnails: { kind: 'checkbox' },
   publicPermissions: { kind: 'permissions', container: 'publicPerms' },
   defaultUserPermissions: { kind: 'permissions', container: 'defaultPerms' },
   uploadMaxSize: { kind: 'number', toForm: bytes => bytes / MB, fromForm: mb => Math.round(mb * MB) },
