@@ -4,9 +4,13 @@
 //! default. Code reads and writes settings only through these constants, so
 //! a key is never misspelled and a missing row simply means "default":
 //!
-//! ```ignore
+//! ```
+//! # use nanocloud::db::settings;
+//! # fn example(conn: &rusqlite::Connection, tx: &rusqlite::Transaction) -> rusqlite::Result<()> {
 //! let read_only = settings::READ_ONLY.get(conn)?;
 //! settings::READ_ONLY.set(tx, &true)?;
+//! # Ok(())
+//! # }
 //! ```
 
 use rusqlite::{Connection, OptionalExtension};
