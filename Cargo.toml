@@ -98,7 +98,7 @@ libc = "0.2"
 # networks that re-sign HTTPS with a corporate root installed in Windows
 # don't fail the updater.
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

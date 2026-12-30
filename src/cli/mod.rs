@@ -13,6 +13,7 @@ mod migrate;
 mod prompt;
 mod restore;
 mod serve;
+mod thumbnail_worker;
 mod update;
 mod user;
 
@@ -71,6 +72,9 @@ pub enum Command {
     /// Check that NanoCloud can work with the files in the storage (owner,
     /// permissions); changes nothing.
     Doctor(doctor::DoctorArgs),
+    /// Make thumbnails for a running server (internal).
+    #[command(hide = true)]
+    ThumbnailWorker(thumbnail_worker::ThumbnailWorkerArgs),
 }
 
 /// Executes the parsed command line and returns the process exit code.
@@ -78,7 +82,12 @@ pub enum Command {
 /// Most commands exit with 0 or, on error, 1; `update`, `restore` and
 /// `doctor` have more codes for scripts (see their modules).
 pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
-    let command = chosen_command(cli.command, cli.update);
+    let command = match chosen_command(cli.command, cli.update) {
+        // The thumbnail helper uses no data directory, so it must not fail
+        // because of one.
+        Command::ThumbnailWorker(args) => return thumbnail_worker::run(&args),
+        command => command,
+    };
     let data = DataLocation::resolve(cli.data)?;
 
     let done = match command {
@@ -91,6 +100,7 @@ pub fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Update(args) => return update::run(&data, &args),
         Command::Restore(args) => return restore::run(&data, &args),
         Command::Doctor(args) => return doctor::run(&data, &args),
+        Command::ThumbnailWorker(_) => unreachable!("handled above"),
     };
     done.map(|()| ExitCode::SUCCESS)
 }
