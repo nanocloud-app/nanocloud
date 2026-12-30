@@ -37,13 +37,15 @@ import {
   setVisibleItems,
   getVisibleItems,
   findVisibleItem,
-  setLoadingPath
+  setLoadingPath,
+  thumbnailsEnabled
 } from '../state.js';
 import { showError } from './toast.js';
 import {
   createFileIconElement,
   createListIconElement
 } from './fileIcons.js';
+import { thumbnailSource, observeTile, resetThumbnails } from './thumbnails.js';
 import { formatBytes, formatDate } from '../utils.js';
 
 import {
@@ -778,12 +780,23 @@ export function renderItems(items) {
 }
 
 /**
+ * Redraws the grid once it is known whether thumbnails are on. Before the
+ * first listing there is nothing to redraw.
+ */
+export function redrawThumbnails() {
+  if (rawItems.length > 0 && currentViewMode === VIEW_MODE_GRID) {
+    applyFilterSortAndRender();
+  }
+}
+
+/**
  * Render items for standard view (Grid/List) or Quick Search.
  */
 function renderNormalItems(items, mode, query) {
   if (!fileListEl || !emptyStateEl) return;
 
   const shown = items || [];
+  resetThumbnails();
   fileListEl.innerHTML = '';
 
   setExistingNamesFromList(shown);
@@ -847,6 +860,7 @@ function renderDeepSearchResults(items, query) {
   if (!fileListEl || !emptyStateEl) return;
 
   const shown = items || [];
+  resetThumbnails(); // Search results have none.
   fileListEl.innerHTML = '';
   emptyStateEl.style.display = 'none';
 
@@ -1066,6 +1080,14 @@ function renderItem(entry, viewMode) {
   li.dataset.type = entry.type;
 
   const iconEl = config.iconFn(entry.name, entry.type);
+  if (viewMode === VIEW_MODE_GRID && thumbnailsEnabled()) {
+    const source = thumbnailSource(entry, itemPath(entry));
+    if (source) {
+      // The box has its full size at once: nothing moves as previews arrive.
+      iconEl.classList.add('file-icon--preview');
+      observeTile(li, iconEl, source);
+    }
+  }
 
   const nameEl = document.createElement('div');
   nameEl.className = config.nameClass;

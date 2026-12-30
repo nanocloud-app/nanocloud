@@ -52,7 +52,10 @@ function iconElement(className, filename, type) {
   iconEl.className = className;
   const category = type === 'dir' ? 'folder' : fileKind(filename);
   iconEl.classList.add(getFileIconClass(category));
-  iconEl.textContent = getFileIcon(category);
+  const glyph = document.createElement('span');
+  glyph.className = 'file-icon-glyph'; // hidden behind a thumbnail
+  glyph.textContent = getFileIcon(category);
+  iconEl.append(glyph);
   return iconEl;
 }
 

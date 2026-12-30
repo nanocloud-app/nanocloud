@@ -1,7 +1,7 @@
 // state.js
 // Centralized client-side state: the current folder, the names in it, the
-// list as shown, the refresh bookkeeping, and who is looking at the page
-// (from api/v1/me).
+// list as shown, the refresh bookkeeping, who is looking at the page (from
+// api/v1/me), and which optional features are on (from api/v1/info).
 
 import { REFRESH_DEBOUNCE_MS } from './constants.js';
 import { getPref, setPref } from './prefs.js';
@@ -23,6 +23,9 @@ let session = {
   permissions: { upload: false, rename: false, move: false, delete: false },
   readOnly: false,
 };
+
+/** Whether the server makes thumbnails; off until api/v1/info has said so. */
+let thumbnails = false;
 
 /** Set of names (files + dirs) present in the current directory for duplicate checks. */
 const nameSet = new Set();
@@ -114,6 +117,16 @@ export function markExistingName(name) {
  */
 export function hasExistingName(name) {
   return !!name && nameSet.has(name);
+}
+
+/** Store `capabilities.thumbnails` from api/v1/info. */
+export function setThumbnailsEnabled(enabled) {
+  thumbnails = !!enabled;
+}
+
+/** Whether the grid view shows thumbnails. */
+export function thumbnailsEnabled() {
+  return thumbnails;
 }
 
 // =====================================

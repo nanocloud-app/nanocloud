@@ -19,15 +19,16 @@ import {
   isOperationAllowed,
   showHiddenItems,
   setShowHiddenItems,
+  setThumbnailsEnabled,
 } from './state.js';
 import { deselectAll } from './ui/selection.js';
 import { updateSelectionButtonStates } from './ui/list.js';
 import { parentPath, sanitizeSegment, formatBytes, extractFilesFromDataTransfer, extractFilesFromFileList } from './utils.js';
 import { initProgress, showFab } from './ui/progress.js';
-import { initList, fetchAndRenderList, buildContextMenuItems } from './ui/list.js';
+import { initList, fetchAndRenderList, buildContextMenuItems, redrawThumbnails } from './ui/list.js';
 import { initToast, showError, showInfo, showPending } from './ui/toast.js';
 import { requestRefresh as stateRequestRefresh, setCurrentPathWithRefresh } from './state.js';
-import { getMe, logout, createFolder } from './api.js';
+import { getMe, getInfo, logout, createFolder } from './api.js';
 import { navigateTo, parseLocation, replaceLocation } from './nav.js';
 import { applyViewLocation } from './ui/viewer/launcher.js';
 import { uploadFiles } from './uploader.js';
@@ -526,6 +527,9 @@ async function initializeApp() {
     setupUserMenu();
     setupHiddenItemsOption();
 
+    // Not awaited: the list does not wait to learn about optional features.
+    loadCapabilities();
+
     // Who is this? Needed before listing: admins may see hidden items.
     await loadSession();
 
@@ -540,6 +544,17 @@ async function initializeApp() {
   } catch (error) {
     console.error('Failed to initialize app:', error);
     showError('Failed to initialize application');
+  }
+}
+
+/** Asks which optional features are on (api/v1/info). */
+async function loadCapabilities() {
+  try {
+    const { capabilities } = await getInfo();
+    setThumbnailsEnabled(capabilities?.thumbnails);
+    if (capabilities?.thumbnails) redrawThumbnails();
+  } catch (error) {
+    console.warn('Failed to load the server information:', error);
   }
 }
 

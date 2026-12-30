@@ -96,6 +96,21 @@ export const VIEW_MODE_STORAGE_KEY = 'nanocloud-view-mode';
 /** Part of thumbnail URLs; the server has the same number. */
 export const THUMBNAIL_REVISION = 1;
 
+/** A tile asks for its thumbnail after staying on screen this long (ms) */
+export const THUMB_DWELL_MS = 150;
+
+/** Thumbnail requests under way at most (see ui/thumbnails.js) */
+export const THUMB_MAX_IN_FLIGHT = 2;
+
+/** Tiles this close to the screen count as on screen */
+export const THUMB_ROOT_MARGIN = '200px 0px';
+
+/** A failed thumbnail is asked for again after these delays, then left (ms) */
+export const THUMB_RETRY_DELAYS_MS = [2000, 6000];
+
+/** SVG files up to this size are shown as their own thumbnail */
+export const THUMB_SVG_MAX_BYTES = 1024 * 1024;
+
 // =====================================
 // KEYBOARD SHORTCUTS
 // =====================================
