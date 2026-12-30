@@ -3,7 +3,10 @@
 
 mod common;
 
-use std::fs;
+use std::{
+    fs,
+    time::{Duration, Instant},
+};
 
 use axum::{
     body::Body,
@@ -378,18 +381,22 @@ async fn visitors_can_download_only_with_public_access() {
 }
 
 #[tokio::test]
-async fn rate_limited_downloads_still_arrive_complete() {
+async fn rate_limited_downloads_are_slowed_and_arrive_complete() {
     let app = app().await;
-    // Generous enough that the 1000-byte film fits in the burst.
+    // One second of the per-download rate is sent at once, so the 1000-byte
+    // film has to wait about a second for its other half.
     app.state
         .db
         .write(|tx| {
             settings::DOWNLOAD_RATE_LIMIT.set(tx, &10_000)?;
-            settings::DOWNLOAD_RATE_LIMIT_PER_DOWNLOAD.set(tx, &5_000)
+            settings::DOWNLOAD_RATE_LIMIT_PER_DOWNLOAD.set(tx, &500)
         })
         .await
         .unwrap();
+    let started = Instant::now();
     let response = app.get(FILM).await;
+    let took = started.elapsed();
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.body.as_ref(), video_bytes().as_slice());
+    assert!(took >= Duration::from_millis(900), "not slowed: {took:?}");
 }
