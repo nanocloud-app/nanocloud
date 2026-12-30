@@ -15,7 +15,7 @@ files. Open it from your phone, laptop or TV, then upload, browse, watch,
 download and share. Nothing goes to someone else's servers, and there is
 nothing to subscribe to.
 
-It is built to be light: one tiny program (the whole image is about 9 MB), a
+It is built to be light: one tiny program (the whole image is about 10 MB), a
 few megabytes of memory, and no web server or database to install. It runs
 happily on a Raspberry Pi, an old laptop or a NAS.
 
@@ -113,7 +113,7 @@ does, and then the port is simply `NANOCLOUD_PORT`.
 | | |
 |---|---|
 | **Architectures** | `linux/amd64`, `linux/arm64` (Raspberry Pi 3 and later, 64-bit OS). Docker picks the right one. |
-| **Size** | About 9 MB. |
+| **Size** | About 10 MB. |
 | **Contents** | One statically linked program on an empty (`scratch`) base: no shell, no package manager, no other binaries. It is the very binary attached to the GitHub release. |
 | **Runs as** | Unprivileged user `10001`, or whatever you pass with `--user`. |
 | **Port** | `8080` (inside the container). |

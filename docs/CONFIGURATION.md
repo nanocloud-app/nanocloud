@@ -135,6 +135,7 @@ from the next request and are recorded in the audit log.
 | Unfinished uploads kept for | 24 hours | Uploads that received nothing for this long are cancelled and their partial files deleted (1 to 720 hours). An interrupted upload can be resumed until then. |
 | Download speed limit (total) | no limit | All downloads together, in bytes per second. |
 | Download speed limit (each) | no limit | Each download on its own. |
+| Thumbnails | on | Photos (JPEG, PNG, GIF, WebP) show a small preview in the grid view. Making them takes CPU time, at the lowest priority. Turn this off on very slow hardware. |
 | Keep the audit log for | 90 days | 0 keeps it forever (at most 3650). |
 | Check for updates | on | Whether the Info dialog may ask GitHub for a newer release. It only asks when you open the dialog. NanoCloud makes no other outgoing request. |
 

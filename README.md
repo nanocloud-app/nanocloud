@@ -41,7 +41,7 @@ Nothing is copied into a database, and nothing leaves your network.
 - **🎛️ Control who can do what.** Every user gets their own rights:
   **upload**, **rename**, **move**, **delete**. Give family read-only access
   and keep the power for yourself.
-- **🪶 As light as it gets.** A single portable program, about 9 MB, using a
+- **🪶 As light as it gets.** A single portable program, about 10 MB, using a
   few megabytes of memory. No web server, no database server, no PHP. It runs
   on a Raspberry Pi.
 - **📱 Works great on a phone.** A responsive interface that adapts to any
@@ -55,6 +55,8 @@ Nothing is copied into a database, and nothing leaves your network.
 - A built-in viewer for photos, videos, music and text files: step through
   a folder with the arrow keys or a swipe, and download, share, rename or
   delete from it. PDFs and other files open in the browser as before
+- Photo thumbnails in the grid view, made only when you look at them, with
+  nothing extra stored on your disk
 - Search, multi-select, right-click menus and
   [keyboard shortcuts](docs/QUICK_START.md#keyboard-shortcuts-and-gestures)
 - Light and dark themes ([dark grid view](docs/images/desktop-grid-dark.png))

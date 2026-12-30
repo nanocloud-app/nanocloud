@@ -117,6 +117,7 @@ migration.
 | `download_rate_limit_per_download` | `0` (no limit) | Bytes per second for each download. |
 | `audit_retention_days` | `90` | How long audit entries are kept. `0` keeps them forever. |
 | `update_check` | `true` | Whether the Info dialog may ask GitHub for a newer release. |
+| `thumbnails` | `true` | Whether photos show a preview in the grid view. |
 | `setup_token_hash` | `null` | SHA-256 of the one-time first-run setup token. Internal. |
 
 ### `audit_log`

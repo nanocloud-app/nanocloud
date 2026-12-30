@@ -23,6 +23,7 @@ browser ──HTTP──▶ server (hyper + axum)
                           ├─ fs/            the storage folder: paths, listing, changes, search
                           ├─ upload/        resumable uploads
                           ├─ stream/        downloads: ranges, caching, rate limits
+                          ├─ thumbs/        photo previews, made in a helper process
                           └─ update/        release check
                                 │
                                 ▼
@@ -40,6 +41,7 @@ Each concern has exactly one gatekeeper:
 |---|---|
 | Turning a client's path into a file-system path | `fs::resolver` |
 | Deciding whether something is allowed | `perms` |
+| Decoding pictures for thumbnails | the helper process (`thumbs`) |
 | SQL | `db::*` |
 | Who the client is (address, HTTPS), proxy headers | `net` |
 
@@ -51,7 +53,7 @@ A reviewer can check a rule in one place and know it holds everywhere.
 |---|---|
 | `src/main.rs` | Parses the command line and hands over to `cli`. |
 | `src/lib.rs` | The module tree. The integration tests use the library directly. |
-| `src/cli/` | One file per command: `serve`, `admin`, `user`, `migrate`, `backup`, `restore`, `health`, `update`, `doctor`. |
+| `src/cli/` | One file per command: `serve`, `admin`, `user`, `migrate`, `backup`, `restore`, `health`, `update`, `doctor`, and the internal `thumbnail-worker`. |
 | `src/bootstrap.rs` | Startup, shared by `serve` and the tests: data directory, config, storage, database and migrations, page templates, setup token. |
 | `src/config.rs`, `src/data_dir.rs` | `config.toml`, environment, flags; the data directory layout. |
 | `src/install_record.rs`, `src/cli/location.rs` | Which data directory a command uses: `--data`/`NANOCLOUD_DATA`, else the installers' record `install.env`, else `./data`. |
@@ -63,6 +65,7 @@ A reviewer can check a rule in one place and know it holds everywhere.
 | `src/fs/` | Path validation, names, listing, changes, search, disk usage, permissions of new items (`modes`), the access scan behind `nanocloud doctor` (`access`), OS-specific calls. |
 | `src/upload/` | Upload sessions, the chunk bitmap, writing bodies, putting finished files in place. |
 | `src/stream/` | Ranges, conditional requests, content types, rate limits. |
+| `src/thumbs/` | Thumbnails: the server's queue, and the helper process that decodes and resizes. |
 | `src/update/` | GitHub releases, the update check, installing and rolling back. |
 | `src/backup/` | Backup archives (the manifest, writing and checking the zip) and restoring them. |
 | `src/db/` | The connection pool, migrations, backups, and one file per table. |
@@ -233,6 +236,48 @@ chunks, and resumes using the `received` list from the server.
   all downloads and one per download. A chunk that overdraws a bucket
   waits.
 
+## Thumbnails
+
+`GET /files/thumbnail` (`thumbs`) makes small previews of photos for the
+grid view. The goals: cost nothing until someone looks, stay out of the
+way of the server's real work, and survive broken or hostile files.
+
+- **A helper process.** Pictures are decoded in a second process: the same
+  binary, run as `nanocloud thumbnail-worker` (an internal command, left
+  out of the help; on Linux `top` shows it as `nanocloud-thumb`). Release
+  builds abort on a panic, and a bad file can make a decoder loop or run
+  out of memory; a process can be killed and started again. It lowers its
+  CPU priority as far as it can (nice 19; the idle class on Windows). It
+  starts with the first request and ends after 5 quiet minutes, which
+  gives its memory back.
+- **Bytes over pipes.** The server reads the file and sends its content to
+  the helper, which answers with the thumbnail (`thumbs::protocol`). The
+  helper gets no paths and opens no files, so every path and permission
+  check stays in the server. After an update, the helper's hello shows
+  that the program file holds another release, and thumbnails wait for a
+  restart. On Linux the running program is started (`/proc/self/exe`), so
+  this does not happen there.
+- **One at a time, newest first.** A bounded queue (64) serves the latest
+  request first: after scrolling, that is what is on screen. Requests for
+  the same file share one job, and a job nobody waits for any more is
+  skipped.
+- **Failures.** A file that could not be made into a thumbnail is
+  remembered (the last 512) and not tried again until it changes or
+  NanoCloud restarts. A picture may cost 30 seconds of CPU time, then the
+  helper ends itself. If the helper crashes or cannot start five times
+  within 10 minutes, thumbnails pause for 10 minutes.
+- **No server cache.** Nothing is written to disk. The URL carries the
+  file's size and modification time, so the browser may keep each answer
+  for good, and a changed file gets a new URL.
+- **Less work for JPEG.** The decoder rebuilds the picture at 1/2, 1/4 or
+  1/8 of its size straight from the compressed data. A progressive JPEG
+  still takes memory for every pixel, so it is held to 32 megapixels, like
+  PNG, GIF and WebP.
+- **In the browser** (`ui/thumbnails.js`), a tile asks only after 150 ms
+  on screen, and at most two requests run at once: over HTTP/1.1 a browser
+  opens only six connections to a server, and waiting thumbnails must not
+  use them up.
+
 ## Authentication
 
 - **Passwords:** Argon2id (`auth::password`). At most two hashes run at
@@ -274,7 +319,8 @@ builds read it from disk, so a change to JS or CSS needs no rebuild.
 - **`ui/`** is the file manager's interface. `list.js` draws the folder;
   `selection.js`, `filterSort.js` and `contextMenu.js` act on it;
   `itemActions.js` carries out the file actions and checks they are
-  allowed. `inputHandlers.js` is the only keyboard dispatcher: an
+  allowed. `thumbnails.js` loads the grid's photo previews.
+  `inputHandlers.js` is the only keyboard dispatcher: an
   overlay such as the viewer takes the keyboard by pushing a key layer.
   Questions are asked in page dialogs (`dialog.js`, built on `modal.js`),
   never with `window.confirm` or `prompt`, which iOS Safari does not
@@ -311,7 +357,8 @@ builds read it from disk, so a change to JS or CSS needs no rebuild.
 
   A failing job is logged and tried again next time.
 - **Shutdown** on Ctrl-C or SIGTERM, or for a restore from the API:
-  1. stop accepting connections;
+  1. stop accepting connections, answer the waiting thumbnail requests
+     and stop the helper;
   2. give running requests 8 seconds;
   3. stop the janitor;
   4. checkpoint the WAL, so the database is a single file again.
