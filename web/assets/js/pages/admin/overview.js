@@ -21,6 +21,15 @@ export async function show() {
 
 // ------------------------------------------------------------ stats
 
+/** Value and detail line for each state of the thumbnail helper. */
+const THUMBNAILS = {
+  off: ['Off', 'turned off in Access & settings'],
+  idle: ['On', 'the helper is idle'],
+  running: ['On', 'the helper is running'],
+  paused: ['Paused', 'after repeated failures (see the server log)'],
+  restartNeeded: ['Unavailable', 'restart NanoCloud to finish the update'],
+};
+
 async function renderStats() {
   const overview = await withBusy(null, adminOverview);
   if (!overview) return;
@@ -41,6 +50,7 @@ async function renderStats() {
     stat('Active sessions', String(overview.activeSessions), 'signed-in browsers and devices'),
     stat('Unfinished uploads', String(uploads.count),
       uploads.count ? `reserving ${formatBytes(uploads.reservedBytes)}` : 'none in progress'),
+    stat('Thumbnails', ...THUMBNAILS[overview.thumbnails.helper]),
   );
 }
 
