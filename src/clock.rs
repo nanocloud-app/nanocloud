@@ -47,7 +47,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn formats_known_timestamp() {
+    fn timestamps_are_formatted_in_utc() {
         // 2026-12-07 10:15:00 UTC
         let ts = 1_796_638_500;
         assert_eq!(format_human(ts), "2026-12-07 10:15:00 UTC");
@@ -55,7 +55,7 @@ mod tests {
     }
 
     #[test]
-    fn out_of_range_falls_back_to_number() {
+    fn unrepresentable_timestamps_are_shown_as_numbers() {
         assert_eq!(format_human(i64::MAX), i64::MAX.to_string());
     }
 }

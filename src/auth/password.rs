@@ -115,7 +115,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hash_and_verify() {
+    fn password_hashes_are_argon2id_and_verify() {
         let stored = hash_blocking("correct horse").unwrap();
         assert!(
             stored.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"),
@@ -127,14 +127,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn async_wrappers() {
+    async fn verify_without_a_stored_hash_fails() {
         let stored = hash("secret-pass".into()).await.unwrap();
         assert!(verify("secret-pass".into(), Some(stored)).await);
         assert!(!verify("secret-pass".into(), None).await);
     }
 
     #[test]
-    fn length_rules() {
+    fn new_and_generated_passwords_have_valid_lengths() {
         assert!(validate_new("1234567").is_err());
         assert!(validate_new("12345678").is_ok());
         assert!(validate_new(&"x".repeat(MAX_LEN + 1)).is_err());

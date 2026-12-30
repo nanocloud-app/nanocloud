@@ -152,13 +152,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn new_names() {
+    fn new_names_are_validated() {
         for good in [
             "photo.jpg",
             "Ñandú (2024) [final]+.png",
             "日本語",
             ".env",
             "a b",
+            "console",
             "console.txt",
             "com0",
             "lpt10",
@@ -184,8 +185,6 @@ mod tests {
             assert_eq!(check_new_name(name), Err(expected), "{name:?}");
         }
         assert_eq!(check_new_name(&"x".repeat(256)), Err(NameError::TooLong));
-        assert_eq!(check_new_name("com0"), Ok(()));
-        assert_eq!(check_new_name("console"), Ok(()));
     }
 
     #[test]
@@ -211,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn existing_segments_are_lenient_but_safe() {
+    fn existing_names_are_accepted_unless_unsafe() {
         assert!(is_safe_segment("what?"));
         assert!(is_safe_segment(".hidden"));
         assert!(!is_safe_segment(".."));

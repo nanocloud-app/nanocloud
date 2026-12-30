@@ -113,7 +113,7 @@ fn ndjson(response: &TestResponse) -> Vec<Value> {
 // -------------------------------------------------------------- listing ---
 
 #[tokio::test]
-async fn lists_folders_first_without_hidden_items() {
+async fn file_listing_shows_folders_first_and_no_hidden_items() {
     let app = app().await;
     let response = app.get("/api/v1/fs/list").await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.text());
@@ -148,7 +148,7 @@ async fn files_added_outside_nanocloud_show_up_immediately() {
 }
 
 #[tokio::test]
-async fn hidden_items_are_only_for_admins() {
+async fn hidden_files_are_listed_only_for_admins() {
     let app = app().await;
     let admin_view = app.get("/api/v1/fs/list?hidden=1").await.json();
     assert_eq!(names(&admin_view), [".git", "Docs", "Music", "notes.txt"]);
@@ -180,7 +180,7 @@ async fn hidden_items_are_only_for_admins() {
 }
 
 #[tokio::test]
-async fn bad_paths_are_rejected() {
+async fn file_api_rejects_traversal_and_bad_paths() {
     let app = app().await;
     for (uri, status) in [
         ("/api/v1/fs/list?path=..", StatusCode::BAD_REQUEST),
@@ -272,7 +272,7 @@ async fn symlinks_cannot_escape_the_storage() {
 // ------------------------------------------------------------- changing ---
 
 #[tokio::test]
-async fn create_rename_move_delete() {
+async fn file_api_create_rename_move_and_delete() {
     let app = app().await;
 
     let created = app
@@ -374,7 +374,7 @@ async fn create_rename_move_delete() {
 }
 
 #[tokio::test]
-async fn changes_are_audited() {
+async fn file_changes_are_audited() {
     let app = app().await;
     app.post_json("/api/v1/fs/mkdir", json!({"name": "New"}))
         .await;
@@ -432,7 +432,7 @@ async fn changes_are_audited() {
 // ---------------------------------------------------------- permissions ---
 
 #[tokio::test]
-async fn each_write_needs_its_permission() {
+async fn each_file_change_needs_its_own_permission() {
     let app = app().await;
     let nothing = user(&app, "viewer", Permissions::NONE).await;
     let rename_only = user(
@@ -486,7 +486,7 @@ async fn each_write_needs_its_permission() {
 }
 
 #[tokio::test]
-async fn public_visitors_get_what_the_admin_granted() {
+async fn visitors_get_only_the_public_permissions() {
     let app = app().await;
     // Public access off: log in first.
     let closed = get_as(&app, "", "/api/v1/fs/list").await;
@@ -527,7 +527,7 @@ async fn public_visitors_get_what_the_admin_granted() {
 }
 
 #[tokio::test]
-async fn read_only_mode_stops_everyone_but_admins() {
+async fn read_only_mode_blocks_changes_except_for_admins() {
     let app = app().await;
     let cookie = user(&app, "bob", Permissions::ALL).await;
     set_bool(&app, settings::READ_ONLY, true).await;
@@ -556,7 +556,7 @@ async fn read_only_mode_stops_everyone_but_admins() {
 // --------------------------------------------------------------- search ---
 
 #[tokio::test]
-async fn search_streams_matches() {
+async fn search_api_streams_matches() {
     let app = app().await;
     fs::create_dir_all(storage(&app).join("Docs/Old Reports")).unwrap();
     fs::write(storage(&app).join("Docs/Old Reports/report-2019.pdf"), "x").unwrap();

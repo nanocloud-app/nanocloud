@@ -742,7 +742,7 @@ mod tests {
     }
 
     #[test]
-    fn limits_on_client_values() {
+    fn out_of_range_client_values_are_rejected() {
         assert!(check_fingerprint("").is_err());
         assert!(check_fingerprint(&"x".repeat(257)).is_err());
         check_fingerprint("a.jpg|25|1700000000").unwrap();
@@ -753,7 +753,7 @@ mod tests {
     }
 
     #[test]
-    fn sizes_in_messages() {
+    fn sizes_are_formatted_for_messages() {
         assert_eq!(human_size(500), "500 bytes");
         assert_eq!(human_size(2048), "2 KiB");
         assert_eq!(human_size(1536 * 1024 * 1024), "1.5 GiB");

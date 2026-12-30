@@ -216,7 +216,7 @@ mod tests {
     }
 
     #[test]
-    fn newest_first() {
+    fn newest_requests_are_served_first() {
         let mut queue = Queue::new(8);
         let _answers = [push(&mut queue, "a"), push(&mut queue, "b")];
         assert_eq!(next(&mut queue).as_deref(), Some("b"));
@@ -241,7 +241,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_version_is_a_new_job() {
+    fn a_changed_file_gets_a_new_job() {
         let mut queue = Queue::new(8);
         let _first = push(&mut queue, "a");
         let (waiter, _second) = oneshot::channel();
@@ -255,7 +255,7 @@ mod tests {
     }
 
     #[test]
-    fn joins_the_running_job() {
+    fn a_request_for_the_file_being_rendered_joins_it() {
         let mut queue = Queue::new(8);
         let _first = push(&mut queue, "a");
         assert_eq!(next(&mut queue).as_deref(), Some("a"));
@@ -280,7 +280,7 @@ mod tests {
     }
 
     #[test]
-    fn abandoned_jobs_make_room_first() {
+    fn a_full_queue_drops_abandoned_jobs_first() {
         let mut queue = Queue::new(2);
         let mut oldest = push(&mut queue, "a");
         drop(push(&mut queue, "b"));
@@ -303,7 +303,7 @@ mod tests {
     }
 
     #[test]
-    fn clear_answers_everyone() {
+    fn clearing_the_queue_answers_every_waiter() {
         let mut queue = Queue::new(8);
         let mut running = push(&mut queue, "a");
         next(&mut queue);

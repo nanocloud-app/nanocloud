@@ -240,7 +240,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parsing() {
+    fn modes_parse_from_octal_or_system() {
         assert_eq!("system".parse(), Ok(CreateMode::System));
         assert_eq!("System".parse(), Ok(CreateMode::System));
         for text in ["664", "0664", "0o664", " 0664 "] {
@@ -256,7 +256,7 @@ mod tests {
     }
 
     #[test]
-    fn display_round_trips() {
+    fn printed_modes_parse_back() {
         assert_eq!(CreateMode::Exact(0o664).to_string(), "0664");
         assert_eq!(CreateMode::Exact(0o75).to_string(), "0075");
         assert_eq!(CreateMode::System.to_string(), "system");
@@ -296,7 +296,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn setgid_is_kept_on_folders() {
+    fn folders_keep_the_setgid_bit() {
         use std::os::unix::fs::PermissionsExt;
 
         let dir = tempfile::tempdir().unwrap();

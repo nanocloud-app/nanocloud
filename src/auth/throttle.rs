@@ -181,7 +181,7 @@ mod tests {
     const IP: Option<IpAddr> = Some(IpAddr::V4(std::net::Ipv4Addr::new(10, 0, 0, 1)));
 
     #[test]
-    fn username_bucket_runs_out_and_refills() {
+    fn failures_for_one_username_are_throttled_then_recover() {
         let throttle = LoginThrottle::new();
         let t0 = Instant::now();
         for _ in 0..5 {
@@ -203,7 +203,7 @@ mod tests {
     }
 
     #[test]
-    fn ip_bucket_limits_spraying_many_usernames() {
+    fn one_ip_trying_many_usernames_is_throttled() {
         let throttle = LoginThrottle::new();
         let t0 = Instant::now();
         for i in 0..10 {
@@ -216,7 +216,7 @@ mod tests {
     }
 
     #[test]
-    fn successful_logins_do_not_count() {
+    fn successful_logins_do_not_use_up_attempts() {
         let throttle = LoginThrottle::new();
         let t0 = Instant::now();
         for _ in 0..20 {
@@ -226,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn full_buckets_are_garbage_collected() {
+    fn recovered_throttle_entries_are_discarded() {
         let throttle = LoginThrottle::new();
         let t0 = Instant::now();
         drop(throttle.try_begin_at(IP, "alice", t0).unwrap());

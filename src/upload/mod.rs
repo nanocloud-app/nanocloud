@@ -269,7 +269,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn ids_are_random_and_strictly_parsed() {
+    fn upload_ids_are_random_and_strictly_parsed() {
         let a = UploadId::generate();
         assert_ne!(a, UploadId::generate());
         assert_eq!(UploadId::parse(a.as_str()), Some(a));
@@ -279,7 +279,7 @@ mod tests {
     }
 
     #[test]
-    fn chunk_plans() {
+    fn chunk_size_and_count_follow_the_file_size() {
         const MIB: u64 = 1024 * 1024;
         let plan = ChunkPlan::new(20 * MIB + 1, None).unwrap();
         assert_eq!((plan.chunk_size, plan.total_chunks), (8 * MIB, 3));
@@ -308,7 +308,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn exclusive_waits_for_writers_and_locks_are_forgotten() {
+    async fn exclusive_lock_waits_for_writers_and_unused_locks_are_dropped() {
         let uploads = Arc::new(Uploads::new(PathBuf::new()));
         let id = UploadId::generate();
         let writer = uploads.shared(&id).await;

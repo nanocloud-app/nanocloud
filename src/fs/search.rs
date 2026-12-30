@@ -204,7 +204,7 @@ mod tests {
     }
 
     #[test]
-    fn queries() {
+    fn query_matches_all_words_ignoring_case() {
         assert_eq!(Query::parse("  \t "), None);
         let query = Query::parse("TAX 2024").unwrap();
         assert!(query.matches("Taxes-2024.pdf"));
@@ -212,7 +212,7 @@ mod tests {
     }
 
     #[test]
-    fn finds_matches_and_respects_visibility() {
+    fn search_finds_matches_and_respects_visibility() {
         let (_dir, storage) = fixture();
         let (paths, done) = run(&storage, "tax", false, Limits::default());
         assert_eq!(paths, ["Docs/Taxes", "Docs/Taxes/2024/tax-return-2024.pdf"]);
@@ -231,7 +231,7 @@ mod tests {
     }
 
     #[test]
-    fn stops_at_limits() {
+    fn search_stops_at_its_limits() {
         let (_dir, storage) = fixture();
         let few = Limits {
             max_results: 1,
@@ -259,7 +259,7 @@ mod tests {
     }
 
     #[test]
-    fn stops_when_the_receiver_is_gone() {
+    fn search_stops_when_the_client_goes_away() {
         let (_dir, storage) = fixture();
         let query = Query::parse("t").unwrap();
         let mut calls = 0;
@@ -280,7 +280,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn does_not_follow_symlinks() {
+    fn search_does_not_follow_symlinks() {
         let (_dir, storage) = fixture();
         // A loop, and a link to the private folder.
         std::os::unix::fs::symlink(

@@ -119,7 +119,7 @@ mod tests {
     }
 
     #[test]
-    fn range_table() {
+    fn range_headers_are_parsed() {
         use RangeRequest::{Full, Unsatisfiable};
         let size = 1000;
         let cases = [
@@ -160,17 +160,11 @@ mod tests {
         for (header, expected) in cases {
             assert_eq!(parse(header, size), expected, "{header:?}");
         }
-    }
-
-    #[test]
-    fn empty_files_have_no_satisfiable_range() {
-        assert_eq!(parse("bytes=0-", 0), RangeRequest::Unsatisfiable);
-        assert_eq!(parse("bytes=-10", 0), RangeRequest::Unsatisfiable);
-        assert_eq!(parse("bytes=0-0", 0), RangeRequest::Unsatisfiable);
-    }
-
-    #[test]
-    fn byte_count_is_inclusive() {
+        // An empty file has no satisfiable range.
+        for header in ["bytes=0-", "bytes=-10", "bytes=0-0"] {
+            assert_eq!(parse(header, 0), Unsatisfiable, "{header:?}");
+        }
+        // Both ends of a range are included in its length.
         assert_eq!(ByteRange { start: 0, end: 0 }.byte_count(), 1);
         assert_eq!(ByteRange { start: 10, end: 19 }.byte_count(), 10);
     }

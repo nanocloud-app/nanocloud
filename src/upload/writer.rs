@@ -146,7 +146,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn writes_in_place_in_any_order() {
+    async fn chunks_can_be_written_in_any_order() {
         let (_dir, path) = part_file(10);
         write_at(&path, 5, 5, body(&[b"fgh", b"ij"]), None)
             .await
@@ -158,7 +158,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn length_must_be_exact() {
+    async fn a_chunk_of_the_wrong_length_is_rejected() {
         let (_dir, path) = part_file(10);
         assert!(matches!(
             write_at(&path, 0, 5, body(&[b"abc"]), None).await,
@@ -188,7 +188,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failing_body_is_an_interruption() {
+    async fn a_broken_request_body_is_reported_as_interrupted() {
         let (_dir, path) = part_file(4);
         let broken = stream::iter(vec![Ok(Bytes::from_static(b"ab")), Err(())]);
         assert!(matches!(

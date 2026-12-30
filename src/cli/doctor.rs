@@ -257,7 +257,7 @@ mod sandbox_tests {
     use super::sandbox::parse;
 
     #[test]
-    fn reads_the_unit_settings() {
+    fn sandbox_settings_are_read_from_the_systemd_unit() {
         let unit = parse(
             "ReadWritePaths=/var/lib/nanocloud -/srv/media +/mnt/x\nProtectHome=yes\n\
              ProtectSystem=strict\nLoadState=loaded\n",
@@ -272,7 +272,7 @@ mod sandbox_tests {
     }
 
     #[test]
-    fn no_unit_is_none() {
+    fn no_systemd_unit_means_no_sandbox_settings() {
         assert!(parse("ReadWritePaths=\nProtectSystem=no\nLoadState=not-found\n").is_none());
     }
 }
@@ -532,7 +532,7 @@ mod identity {
         use super::*;
 
         #[test]
-        fn root_has_a_name_and_labels_read_well() {
+        fn user_ids_are_shown_by_name_or_number() {
             assert_eq!(user_name(0), "root");
             assert_eq!(user_label(0), "root (uid 0)");
             // An id nobody has is shown as a number.

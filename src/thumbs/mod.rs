@@ -64,7 +64,7 @@ pub const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_frontend_has_the_same_revision() {
+    fn frontend_and_server_thumbnail_revisions_match() {
         let constants = include_str!("../../web/assets/js/constants.js");
         let line = format!("export const THUMBNAIL_REVISION = {};", super::REVISION);
         assert!(constants.contains(&line));

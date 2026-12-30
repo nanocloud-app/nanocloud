@@ -242,7 +242,7 @@ mod tests {
     use crate::config::Overrides;
 
     #[test]
-    fn init_and_prepare_are_idempotent() {
+    fn preparing_the_data_dir_again_keeps_existing_files() {
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("data");
 
@@ -272,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn systemd_advice_names_the_folder() {
+    fn systemd_advice_names_the_folder_to_allow() {
         let tmp = tempfile::tempdir().unwrap();
         let advice = systemd_allow_advice(tmp.path(), "  ");
         assert!(advice.contains(&format!("ReadWritePaths={}", tmp.path().display())));
@@ -286,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn only_one_lock_at_a_time() {
+    fn data_dir_can_be_locked_only_once() {
         let tmp = tempfile::tempdir().unwrap();
         let data = tmp.path().join("data");
 

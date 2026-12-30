@@ -312,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn create_and_find() {
+    fn a_created_user_can_be_found_for_login() {
         let conn = conn();
         assert!(!admin_exists(&conn).unwrap());
 
@@ -355,7 +355,7 @@ mod tests {
     }
 
     #[test]
-    fn password_change() {
+    fn changing_a_password_replaces_the_stored_hash() {
         let conn = conn();
         let id = create(&conn, &new_user("alice", Role::User)).unwrap();
         assert!(set_password(&conn, id, "new").unwrap());
@@ -364,7 +364,7 @@ mod tests {
     }
 
     #[test]
-    fn update_and_delete() {
+    fn users_can_be_updated_and_deleted() {
         let conn = conn();
         let id = create(&conn, &new_user("alice", Role::User)).unwrap();
         create(&conn, &new_user("root", Role::Admin)).unwrap();

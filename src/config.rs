@@ -370,7 +370,7 @@ mod tests {
     }
 
     #[test]
-    fn new_item_modes() {
+    fn new_file_and_folder_modes_are_read_from_config() {
         let defaults = load_str("", Overrides::default()).unwrap();
         assert!(defaults.new_items.is_system());
 
@@ -401,7 +401,7 @@ mod tests {
     }
 
     #[test]
-    fn zero_backups_is_rejected() {
+    fn keeping_zero_backups_is_rejected() {
         let err = load_str("backups_to_keep = 0\n", Overrides::default()).unwrap_err();
         assert!(matches!(err, ConfigError::Invalid(_)), "{err}");
     }
@@ -409,7 +409,7 @@ mod tests {
     /// The template must document exactly the built-in defaults: uncommenting
     /// every setting must give the same result as an empty file.
     #[test]
-    fn template_matches_defaults() {
+    fn config_template_matches_the_defaults() {
         let uncommented: String = CONFIG_TEMPLATE
             .lines()
             .filter_map(|line| line.strip_prefix("# "))

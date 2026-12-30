@@ -235,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn lifecycle_and_expiry() {
+    fn sessions_stay_active_until_they_expire() {
         let (conn, user_id) = setup();
         let token = [7u8; 32];
         insert(&conn, &session(&token, user_id)).unwrap();
@@ -258,7 +258,7 @@ mod tests {
     }
 
     #[test]
-    fn disabled_users_have_no_active_sessions() {
+    fn sessions_of_disabled_users_are_not_accepted() {
         let (conn, user_id) = setup();
         let token = [1u8; 32];
         insert(&conn, &session(&token, user_id)).unwrap();
@@ -267,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn purge_and_delete_for_user() {
+    fn expired_sessions_are_purged_and_a_users_sessions_deleted() {
         let (conn, user_id) = setup();
         insert(&conn, &session(&[1u8; 32], user_id)).unwrap();
         insert(&conn, &session(&[2u8; 32], user_id)).unwrap();
@@ -279,7 +279,7 @@ mod tests {
     }
 
     #[test]
-    fn listing_and_revoking() {
+    fn sessions_can_be_listed_and_revoked_per_user() {
         let (conn, alice) = setup();
         let bob = users::create(
             &conn,

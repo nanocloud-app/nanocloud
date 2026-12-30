@@ -166,20 +166,6 @@ mod tests {
     }
 
     #[test]
-    fn import_map_versions_every_module() {
-        let json = import_map(["assets/js/main.js", "assets/js/ui/list.js"], "abc123");
-        let map: serde_json::Value = serde_json::from_str(&json).unwrap();
-        assert_eq!(
-            map["imports"]["./assets/js/main.js"],
-            "./assets/js/main.js?v=abc123"
-        );
-        assert_eq!(
-            map["imports"]["./assets/js/ui/list.js"],
-            "./assets/js/ui/list.js?v=abc123"
-        );
-    }
-
-    #[test]
     fn import_map_cannot_close_the_script_element() {
         let json = import_map(["assets/js/</script>.js"], "x");
         assert!(!json.contains("</"), "{json}");

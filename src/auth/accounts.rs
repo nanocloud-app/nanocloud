@@ -295,7 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn admins_cannot_lock_themselves_out() {
+    fn admins_cannot_demote_disable_or_delete_themselves() {
         let conn = conn();
         let root = root(&conn);
         let by = Acting {
@@ -334,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn the_last_enabled_admin_remains() {
+    fn the_last_enabled_admin_cannot_be_removed() {
         let conn = conn();
         let root = root(&conn);
         let by = Acting {

@@ -45,7 +45,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn username_rules() {
+    fn usernames_are_validated() {
         for good in ["admin", "Alice", "bob.smith", "user_2", "a", "x-1"] {
             assert!(validate_username(good).is_ok(), "{good:?}");
         }

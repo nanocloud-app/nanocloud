@@ -148,7 +148,7 @@ mod tests {
     }
 
     #[test]
-    fn unset_setting_returns_default_and_round_trips() {
+    fn settings_read_as_default_until_set() {
         let (_dir, conn) = migrated_db();
         assert!(!READ_ONLY.get(&conn).unwrap());
 
@@ -159,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    fn mistyped_value_falls_back_to_default() {
+    fn a_stored_setting_of_the_wrong_type_reads_as_default() {
         let (_dir, conn) = migrated_db();
         conn.execute(
             "INSERT INTO settings (key, value, updated_at) VALUES ('public_enabled', '\"yes\"', 0)",

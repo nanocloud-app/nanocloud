@@ -163,7 +163,7 @@ mod tests {
     const PERMS: [Perm; 4] = [Perm::Upload, Perm::Rename, Perm::Move, Perm::Delete];
 
     #[test]
-    fn matrix() {
+    fn permissions_by_role_and_read_only_mode() {
         let admin = user(Role::Admin, Permissions::NONE);
         let limited = user(Role::User, RENAME_ONLY);
         let public = Principal::Public(RENAME_ONLY);
@@ -187,7 +187,7 @@ mod tests {
     }
 
     #[test]
-    fn messages() {
+    fn refusal_messages_explain_why() {
         let message = |principal: &Principal, read_only| {
             check(principal, read_only, Perm::Delete)
                 .unwrap_err()
@@ -204,7 +204,7 @@ mod tests {
     }
 
     #[test]
-    fn hidden_items_are_for_admins() {
+    fn only_admins_can_see_hidden_items() {
         let admin = user(Role::Admin, Permissions::NONE);
         let limited = user(Role::User, Permissions::ALL);
         let hidden = RelPath::parse("a/.git/config").unwrap();

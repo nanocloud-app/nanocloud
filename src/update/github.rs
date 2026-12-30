@@ -228,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn trailing_slash_is_ignored() {
+    fn a_trailing_slash_in_the_api_url_is_ignored() {
         assert_eq!(
             Releases::new("http://127.0.0.1:1/repo/", false).api_url(),
             "http://127.0.0.1:1/repo"

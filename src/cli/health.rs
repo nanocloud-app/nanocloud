@@ -80,7 +80,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn listening_everywhere_is_checked_on_loopback() {
+    fn health_check_uses_loopback_when_listening_on_all_addresses() {
         assert_eq!(local_ip("0.0.0.0".parse().unwrap()), Ipv4Addr::LOCALHOST);
         assert_eq!(local_ip("::".parse().unwrap()), Ipv6Addr::LOCALHOST);
         let lan: IpAddr = "192.168.1.20".parse().unwrap();

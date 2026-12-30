@@ -202,7 +202,7 @@ mod tests {
     }
 
     #[test]
-    fn cidr_parsing_and_matching() {
+    fn ip_ranges_are_parsed_and_matched() {
         assert!(net("10.0.0.0/8").contains(ip("10.200.3.4")));
         assert!(!net("10.0.0.0/8").contains(ip("11.0.0.1")));
         assert!(net("172.16.0.0/12").contains(ip("172.31.255.255")));
@@ -248,7 +248,7 @@ mod tests {
     }
 
     #[test]
-    fn client_supplied_forwarded_entries_are_skipped() {
+    fn addresses_forged_by_the_client_are_ignored() {
         let trusted = [net("127.0.0.1"), net("10.0.0.0/8")];
         // The client sent "6.6.6.6" itself; the outer proxy appended the
         // real address 5.5.5.5, the inner proxy appended 10.0.0.2.

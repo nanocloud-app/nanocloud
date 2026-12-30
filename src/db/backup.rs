@@ -217,7 +217,7 @@ mod tests {
     }
 
     #[test]
-    fn prune_keeps_newest() {
+    fn pruning_keeps_only_the_newest_backups() {
         let dir = tempfile::tempdir().unwrap();
         for ts in ["20260101T000000Z", "20260201T000000Z", "20260301T000000Z"] {
             let name = format!("{PRE_MIGRATION_PREFIX}{ts}-schema0001.db");
@@ -253,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_version_from_the_name() {
+    fn schema_version_is_read_from_the_backup_file_name() {
         assert_eq!(
             schema_of("pre-migration-20260101T000000Z-schema0003.db"),
             Some(3)

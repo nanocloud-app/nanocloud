@@ -319,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn limits_are_respected() {
+    fn permission_scan_stops_at_depth_and_item_limits() {
         let dir = fixture();
         let top = scan(
             dir.path(),
@@ -344,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_is_not_a_storage() {
+    fn scanning_a_file_or_missing_path_fails() {
         let dir = fixture();
         assert!(scan(&dir.path().join("top"), ALL).is_err());
         assert!(scan(&dir.path().join("missing"), ALL).is_err());

@@ -9,7 +9,7 @@ use nanocloud::{db::users::Role, perms::Permissions};
 use serde_json::json;
 
 #[tokio::test]
-async fn preferences_round_trip_and_survive_a_restart() {
+async fn preferences_are_saved_and_survive_a_restart() {
     let app = TestApp::new().with_admin().await;
     assert_eq!(app.get("/api/v1/me/preferences").await.json(), json!({}));
     assert_eq!(app.get("/api/v1/me").await.json()["preferences"], json!({}));
@@ -58,7 +58,7 @@ async fn preferences_round_trip_and_survive_a_restart() {
 }
 
 #[tokio::test]
-async fn preferences_need_an_account() {
+async fn visitors_cannot_save_preferences() {
     let app = TestApp::new().with_admin().await;
     app.call(
         "PATCH",
@@ -152,7 +152,7 @@ async fn changing_the_password_signs_out_other_devices() {
 }
 
 #[tokio::test]
-async fn wrong_current_passwords_are_throttled() {
+async fn wrong_current_password_attempts_are_throttled() {
     let app = TestApp::new().with_admin().await;
     let mut last = StatusCode::OK;
     for _ in 0..20 {
@@ -171,7 +171,7 @@ async fn wrong_current_passwords_are_throttled() {
 }
 
 #[tokio::test]
-async fn own_sessions_are_listed_and_revoked() {
+async fn users_can_list_and_revoke_their_own_sessions() {
     let app = TestApp::new().with_admin().await;
     let bob = app.user_session("bob", Role::User, Permissions::NONE).await;
     let laptop = app

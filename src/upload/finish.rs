@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn checks_before_uploading() {
+    fn destination_is_checked_before_uploading() {
         let (_dir, storage) = fixture();
         check(&storage, &destination("Photos", "new.jpg", false)).unwrap();
         assert!(matches!(
@@ -209,7 +209,7 @@ mod tests {
     }
 
     #[test]
-    fn places_without_overwriting() {
+    fn finished_upload_never_overwrites_a_file() {
         let (_dir, storage) = fixture();
         let part = temp(&storage, "new content");
         let (path, entry) =

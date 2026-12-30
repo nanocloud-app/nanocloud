@@ -279,7 +279,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn docker_url_names_the_container_port_without_claiming_it_is_published() {
+    fn docker_setup_url_does_not_assume_the_published_port() {
         let lines = docker_url_lines(8080, "/setup?token=abc");
         assert_eq!(lines[0], "http://<host>:<port>/setup?token=abc");
         assert!(lines[1].contains("container's port 8080"));

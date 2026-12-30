@@ -47,7 +47,7 @@ fn location(response: &TestResponse) -> Option<&str> {
 // ---------------------------------------------------------------- setup ---
 
 #[tokio::test]
-async fn setup_requires_the_valid_token() {
+async fn setup_requires_the_correct_token() {
     let app = TestApp::new();
     let token = app
         .setup_token
@@ -102,7 +102,7 @@ async fn setup_is_impossible_once_an_admin_exists() {
 }
 
 #[tokio::test]
-async fn setup_validates_the_account() {
+async fn setup_rejects_a_bad_username_or_password() {
     let app = TestApp::new();
     let token = app.setup_token.clone().unwrap();
     for (username, password) in [("bad name", "long-enough"), ("ok", "short")] {
@@ -141,7 +141,7 @@ async fn pages_redirect_to_setup_until_an_admin_exists() {
 }
 
 #[tokio::test]
-async fn pages_after_setup() {
+async fn after_setup_pages_redirect_to_the_app_or_login() {
     let app = TestApp::new().with_admin().await;
 
     // Logged in: the file manager; setup and login send you home.
@@ -160,7 +160,7 @@ async fn pages_after_setup() {
 }
 
 #[tokio::test]
-async fn account_and_admin_pages_need_the_right_session() {
+async fn account_and_admin_pages_redirect_without_the_right_session() {
     let app = TestApp::new();
     for uri in ["/account", "/admin"] {
         assert_eq!(location(&app.get(uri).await), Some("setup"), "{uri}");
@@ -197,7 +197,7 @@ async fn account_and_admin_pages_need_the_right_session() {
 }
 
 #[tokio::test]
-async fn public_access_lets_visitors_in() {
+async fn visitors_get_in_only_when_public_access_is_on() {
     let app = TestApp::new().with_admin().await;
     assert_eq!(
         get_with_cookie(&app, "/api/v1/me", "").await.status,
@@ -234,7 +234,7 @@ async fn public_access_lets_visitors_in() {
 // ------------------------------------------------------- login/logout ---
 
 #[tokio::test]
-async fn login_and_logout() {
+async fn login_creates_a_session_and_logout_ends_it() {
     let app = TestApp::new().with_admin().await;
 
     let login = app.login(ADMIN_NAME, ADMIN_PASSWORD).await;
@@ -273,7 +273,7 @@ async fn login_and_logout() {
 }
 
 #[tokio::test]
-async fn wrong_credentials_all_look_the_same() {
+async fn wrong_password_and_unknown_user_get_the_same_error() {
     let app = TestApp::new().with_admin().await;
     let wrong_password = app.login(ADMIN_NAME, "not-the-password").await;
     let unknown_user = app.login("nobody", "not-the-password").await;
@@ -286,7 +286,7 @@ async fn wrong_credentials_all_look_the_same() {
 }
 
 #[tokio::test]
-async fn login_rotates_the_session() {
+async fn logging_in_again_replaces_the_session() {
     let app = TestApp::new().with_admin().await;
     let old = app.cookie.clone().unwrap();
 
@@ -369,7 +369,7 @@ async fn failed_and_successful_logins_are_audited() {
 // ------------------------------------------------------ cookie Secure ---
 
 #[tokio::test]
-async fn secure_flag_follows_the_connection() {
+async fn session_cookie_is_secure_only_over_https() {
     let app = TestApp::new().with_admin().await;
     let body = json!({ "username": ADMIN_NAME, "password": ADMIN_PASSWORD });
     let set_cookie = |response: &TestResponse| response.header("set-cookie").unwrap().to_owned();
@@ -459,7 +459,7 @@ async fn cross_site_posts_are_rejected() {
 // ------------------------------------------------------------ throttle ---
 
 #[tokio::test]
-async fn repeated_failures_are_throttled() {
+async fn repeated_failed_logins_are_throttled() {
     let app = TestApp::new().with_admin().await;
     for _ in 0..5 {
         assert_eq!(
@@ -478,7 +478,7 @@ async fn repeated_failures_are_throttled() {
 // ---------------------------------------------------- security headers ---
 
 #[tokio::test]
-async fn security_headers_are_set() {
+async fn responses_carry_security_headers_and_csp() {
     let app = TestApp::new().with_admin().await;
 
     let api = app.get("/api/v1/info").await;
@@ -501,6 +501,8 @@ async fn security_headers_are_set() {
         assert_eq!(page.status, StatusCode::OK, "{uri}");
         let csp = page.header("content-security-policy").unwrap().to_owned();
         assert!(csp.contains("default-src 'self'") && csp.contains("object-src 'none'"));
+        assert!(csp.contains("script-src 'self' 'sha256-"), "{uri}: {csp}");
+        assert!(csp.contains("frame-ancestors 'none'"), "{uri}: {csp}");
         // Found independently of the server's scanner, which this checks.
         let scripts = page_inline_scripts(page.text());
         assert_eq!(scripts.len(), 2, "{uri}: theme snippet + import map");

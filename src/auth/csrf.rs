@@ -106,7 +106,7 @@ mod tests {
     }
 
     #[test]
-    fn sec_fetch_site_decides_when_present() {
+    fn sec_fetch_site_overrides_a_matching_origin() {
         assert!(check(&headers(&[("sec-fetch-site", "same-origin")]), false).is_ok());
         assert!(check(&headers(&[("sec-fetch-site", "none")]), false).is_ok());
         assert!(check(&headers(&[("sec-fetch-site", "same-site")]), false).is_err());
@@ -121,7 +121,7 @@ mod tests {
     }
 
     #[test]
-    fn origin_must_match_host() {
+    fn a_foreign_origin_is_refused() {
         let same = headers(&[("origin", "http://nas:8080"), ("host", "nas:8080")]);
         assert!(check(&same, false).is_ok());
         let other = headers(&[("origin", "http://evil.example"), ("host", "nas:8080")]);
@@ -133,7 +133,7 @@ mod tests {
     }
 
     #[test]
-    fn forwarded_host_only_from_trusted_proxy() {
+    fn forwarded_host_is_used_only_from_a_trusted_proxy() {
         let proxied = headers(&[
             ("origin", "https://cloud.example.com"),
             ("host", "127.0.0.1:8080"),
@@ -144,7 +144,7 @@ mod tests {
     }
 
     #[test]
-    fn non_browser_clients_pass() {
+    fn requests_without_browser_headers_are_allowed() {
         assert!(check(&HeaderMap::new(), false).is_ok());
     }
 }

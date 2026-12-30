@@ -52,7 +52,7 @@ async fn helper(args: &[&str], requests: &[&[u8]]) -> Output {
 }
 
 #[tokio::test]
-async fn the_helper_answers_on_stdout_and_stops_at_the_end_of_its_input() {
+async fn thumbnail_helper_speaks_its_protocol_over_stdio() {
     let output = helper(&[], &[PHOTO, b"not an image"]).await;
     assert!(output.status.success(), "{output:?}");
 
@@ -77,7 +77,7 @@ async fn the_helper_answers_on_stdout_and_stops_at_the_end_of_its_input() {
 /// The test-only payloads exist in debug builds.
 #[cfg(debug_assertions)]
 #[tokio::test]
-async fn the_helper_ends_itself_when_an_image_uses_up_its_cpu_budget() {
+async fn thumbnail_helper_exits_when_over_its_cpu_budget() {
     let output = helper(&["--cpu-budget", "1"], &[b"NC-TEST-SPIN"]).await;
     assert_eq!(
         output.status.code(),
@@ -146,7 +146,7 @@ async fn wait_until(what: &str, done: impl Fn() -> bool) {
 }
 
 #[tokio::test]
-async fn one_helper_serves_one_file_after_another() {
+async fn one_thumbnail_helper_process_is_reused() {
     let files = Files::new();
     let photo = files.add("photo.jpg", PHOTO);
     let text = files.add("text.jpg", b"not an image");
@@ -166,7 +166,7 @@ async fn one_helper_serves_one_file_after_another() {
 }
 
 #[tokio::test]
-async fn a_file_that_grew_is_answered_as_it_is_now() {
+async fn a_changed_file_gets_a_thumbnail_of_its_current_content() {
     let files = Files::new();
     let now = files.add("photo.jpg", PHOTO);
     let before = Key {
@@ -178,7 +178,7 @@ async fn a_file_that_grew_is_answered_as_it_is_now() {
 }
 
 #[tokio::test]
-async fn a_missing_file_is_not_held_against_anyone() {
+async fn missing_files_do_not_pause_thumbnails() {
     let files = Files::new();
     let gone = files.add("gone.jpg", PHOTO);
     fs::remove_file(&gone.path).unwrap();
@@ -191,7 +191,7 @@ async fn a_missing_file_is_not_held_against_anyone() {
 
 #[cfg(debug_assertions)]
 #[tokio::test]
-async fn a_file_that_crashes_the_helper_is_not_tried_again() {
+async fn a_file_that_crashes_the_thumbnail_helper_is_not_retried() {
     let files = Files::new();
     let bad = files.add("bad.jpg", b"NC-TEST-ABORT");
     let photo = files.add("photo.jpg", PHOTO);
@@ -208,7 +208,7 @@ async fn a_file_that_crashes_the_helper_is_not_tried_again() {
 
 #[cfg(debug_assertions)]
 #[tokio::test]
-async fn an_image_that_uses_up_the_cpu_budget_gets_no_thumbnail() {
+async fn too_slow_images_get_no_thumbnail_and_cause_no_pause() {
     let files = Files::new();
     let thumbnails = Thumbnailer::new(config());
     // Such files do not count as failures of the helper: many of them do not
@@ -225,7 +225,7 @@ async fn an_image_that_uses_up_the_cpu_budget_gets_no_thumbnail() {
 
 #[cfg(debug_assertions)]
 #[tokio::test]
-async fn a_helper_that_keeps_failing_pauses_thumbnails() {
+async fn thumbnails_pause_after_repeated_helper_crashes() {
     let files = Files::new();
     let photo = files.add("photo.jpg", PHOTO);
     let thumbnails = Thumbnailer::new(config());
@@ -247,7 +247,7 @@ async fn a_helper_that_keeps_failing_pauses_thumbnails() {
 }
 
 #[tokio::test]
-async fn an_idle_helper_is_stopped_and_started_again_when_needed() {
+async fn idle_thumbnail_helper_stops_and_restarts_on_demand() {
     let files = Files::new();
     let photo = files.add("photo.jpg", PHOTO);
     let thumbnails = Thumbnailer::new(ThumbnailerConfig {
@@ -267,7 +267,7 @@ async fn an_idle_helper_is_stopped_and_started_again_when_needed() {
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn the_helper_runs_at_the_lowest_priority_under_its_own_name() {
+async fn thumbnail_helper_runs_at_low_priority_with_its_own_name() {
     let files = Files::new();
     let photo = files.add("photo.jpg", PHOTO);
     let thumbnails = Thumbnailer::new(config());
@@ -287,7 +287,7 @@ async fn the_helper_runs_at_the_lowest_priority_under_its_own_name() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn a_helper_killed_while_idle_is_replaced() {
+async fn a_killed_idle_thumbnail_helper_is_replaced() {
     let files = Files::new();
     let photo = files.add("photo.jpg", PHOTO);
     let thumbnails = Thumbnailer::new(config());
@@ -322,22 +322,7 @@ fn silent_helper(version: &str) -> ThumbnailerConfig {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn a_replaced_program_needs_a_restart() {
-    let files = Files::new();
-    let photo = files.add("photo.jpg", PHOTO);
-    let thumbnails = Thumbnailer::new(silent_helper("999.0.0"));
-    for _ in 0..2 {
-        assert!(matches!(
-            ask(&thumbnails, &photo).await,
-            Outcome::RestartNeeded
-        ));
-        assert_eq!(thumbnails.status(), Status::RestartNeeded);
-    }
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn a_helper_that_stops_responding_is_killed() {
+async fn an_unresponsive_thumbnail_helper_is_killed() {
     let files = Files::new();
     let photo = files.add("photo.jpg", PHOTO);
     let thumbnails = Thumbnailer::new(ThumbnailerConfig {
@@ -353,7 +338,7 @@ async fn a_helper_that_stops_responding_is_killed() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn waiting_requests_are_answered_when_thumbnails_stop() {
+async fn pending_thumbnail_requests_are_answered_on_shutdown_or_switch_off() {
     let files = Files::new();
     let photo = files.add("photo.jpg", PHOTO);
     let thumbnails = std::sync::Arc::new(Thumbnailer::new(silent_helper(version::VERSION)));
@@ -384,7 +369,7 @@ async fn waiting_requests_are_answered_when_thumbnails_stop() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn a_request_does_not_wait_forever() {
+async fn thumbnail_requests_time_out() {
     let files = Files::new();
     let photo = files.add("photo.jpg", PHOTO);
     let thumbnails = Thumbnailer::new(ThumbnailerConfig {
@@ -396,7 +381,7 @@ async fn a_request_does_not_wait_forever() {
 }
 
 #[tokio::test]
-async fn a_helper_that_cannot_start_pauses_thumbnails() {
+async fn thumbnails_pause_when_the_helper_cannot_start() {
     let files = Files::new();
     let photo = files.add("photo.jpg", PHOTO);
     let thumbnails = Thumbnailer::new(ThumbnailerConfig {
@@ -469,7 +454,7 @@ async fn overview(app: &TestApp) -> Value {
 }
 
 #[tokio::test]
-async fn a_thumbnail_is_kept_for_good_only_under_its_own_version() {
+async fn thumbnails_are_cached_long_term_only_under_their_own_version() {
     let app = app(&[("Photos/beach.jpg", PHOTO), ("sign.png", SEE_THROUGH)]).await;
     let url = thumbnail_url(&app, "Photos", "beach.jpg").await;
 
@@ -498,7 +483,7 @@ async fn a_thumbnail_is_kept_for_good_only_under_its_own_version() {
 }
 
 #[tokio::test]
-async fn files_without_a_thumbnail() {
+async fn non_images_and_broken_images_get_no_thumbnail() {
     let app = app(&[
         ("notes.txt", b"hello"),
         ("IMG.HEIC", b"????"),
@@ -534,7 +519,7 @@ async fn files_without_a_thumbnail() {
 }
 
 #[tokio::test]
-async fn thumbnails_are_as_private_as_the_files() {
+async fn thumbnails_follow_file_access_rules() {
     let app = app(&[("photo.jpg", PHOTO), (".private/photo.jpg", PHOTO)]).await;
     let url = "/api/v1/files/thumbnail?path=photo.jpg";
     let hidden = "/api/v1/files/thumbnail?path=.private/photo.jpg";
@@ -564,7 +549,7 @@ async fn thumbnails_are_as_private_as_the_files() {
 }
 
 #[tokio::test]
-async fn an_admin_can_turn_thumbnails_off() {
+async fn admin_can_turn_thumbnails_off() {
     let app = app(&[("photo.jpg", PHOTO)]).await;
     let url = "/api/v1/files/thumbnail?path=photo.jpg";
     let enabled = || async { app.get("/api/v1/info").await.json()["capabilities"].clone() };
@@ -603,7 +588,7 @@ async fn an_admin_can_turn_thumbnails_off() {
 }
 
 #[tokio::test]
-async fn a_server_that_cannot_make_one_now_says_so() {
+async fn thumbnail_api_returns_503_with_retry_after_when_unavailable() {
     let app = app(&[("photo.jpg", PHOTO)]).await;
     app.state.thumbnails.shut_down().await;
     let response = app.get("/api/v1/files/thumbnail?path=photo.jpg").await;
@@ -618,29 +603,32 @@ async fn a_server_that_cannot_make_one_now_says_so() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn after_an_update_it_asks_for_a_restart() {
+async fn thumbnail_api_asks_for_a_restart_after_an_update() {
     let app = app(&[("photo.jpg", PHOTO)])
         .await
         .with_thumbnails(silent_helper("999.0.0"));
-    let response = app.get("/api/v1/files/thumbnail?path=photo.jpg").await;
-    assert_refused(
-        &response,
-        StatusCode::SERVICE_UNAVAILABLE,
-        "restart_needed",
-        "no-store",
-    );
-    assert_eq!(response.header("retry-after"), None);
-    assert_eq!(
-        overview(&app).await,
-        json!({ "enabled": true, "helper": "restartNeeded" })
-    );
+    // Asking again gets the same answer: only a restart helps.
+    for _ in 0..2 {
+        let response = app.get("/api/v1/files/thumbnail?path=photo.jpg").await;
+        assert_refused(
+            &response,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "restart_needed",
+            "no-store",
+        );
+        assert_eq!(response.header("retry-after"), None);
+        assert_eq!(
+            overview(&app).await,
+            json!({ "enabled": true, "helper": "restartNeeded" })
+        );
+    }
 }
 
 /// A browser that scrolls on closes the connections of the pictures it no
 /// longer shows. Their jobs must not be worked on.
 #[cfg(unix)]
 #[tokio::test]
-async fn a_request_the_browser_gave_up_is_not_worked_on() {
+async fn abandoned_thumbnail_requests_are_not_rendered() {
     use tokio::{
         io::{AsyncReadExt, AsyncWriteExt},
         net::{TcpListener, TcpStream},
