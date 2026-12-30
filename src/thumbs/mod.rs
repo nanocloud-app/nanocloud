@@ -1,0 +1,33 @@
+//! Thumbnails of photos for the grid view.
+//!
+//! Nothing is stored on the server: a thumbnail is made when a browser asks
+//! for it and only that browser keeps it. The URL carries the file's size
+//! and modification time, so a changed file gets a new URL.
+//!
+//! Untrusted images are decoded in a helper process (the same binary, run as
+//! `nanocloud thumbnail-worker`), never in the server. Release builds abort
+//! on a panic, and a broken or hostile file can also make a decoder loop or
+//! run out of memory; a process can be killed and started again. It also
+//! runs at the lowest priority, so thumbnails do not slow down downloads or
+//! streaming, and it exits when nobody is browsing.
+//!
+//! The server reads the file and sends its bytes to the helper, which never
+//! sees a path and opens no files. One thumbnail is made at a time. Waiting
+//! requests are served newest first: after scrolling, the newest ones are
+//! for what is on screen.
+//!
+//! * [`render`]: image bytes → thumbnail.
+
+pub mod render;
+
+/// Width and height of a thumbnail in pixels. Grid tiles are up to 260 CSS
+/// pixels wide; 384 covers them on most high-density screens. Smaller images
+/// keep their size.
+pub const EDGE: u32 = 384;
+
+/// Quality of JPEG thumbnails, which are typically 10–30 KB.
+pub const JPEG_QUALITY: u8 = 80;
+
+/// Largest encoded thumbnail. A square of [`EDGE`] pixels stays well below
+/// this even as an uncompressed PNG, so anything larger is a bug.
+pub const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
