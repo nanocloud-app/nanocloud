@@ -831,6 +831,49 @@
   color: white;
 }
 
+/* ===== THUMBNAILS (grid view, see ui/thumbnails.js) ===== */
+/* The square is there before the picture, so nothing moves when it arrives. */
+.file-icon.file-icon--preview {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  position: relative;
+  overflow: hidden;
+  background: var(--color-bg-secondary);
+  color: var(--color-text-tertiary);
+  font-size: 32px;
+}
+
+/* In a grid with pictures, the other tiles centre their icon where a picture
+   would be, so the names in a row stay level. */
+.file-grid:has(.file-icon--preview) .file-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.file-grid:has(.file-icon--preview) .file-icon:not(.file-icon--preview),
+.file-grid:has(.file-icon--preview) .file-name {
+  margin-top: auto;
+}
+
+.file-thumb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  image-rendering: auto;
+  /* Clicks, long-press, selection and drag stay with the card. */
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+/* Or it would show through transparent pictures. */
+.file-icon--preview.has-thumb .file-icon-glyph {
+  visibility: hidden;
+}
+
 /* ===== FILE INFO ===== */
 .file-name {
   font-size: var(--font-size-sm);

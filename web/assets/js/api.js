@@ -7,7 +7,7 @@
 // expired, or the account was disabled): the browser is sent to the login
 // page, and the returned promise never settles.
 
-import { API_BASE } from './constants.js';
+import { API_BASE, THUMBNAIL_REVISION } from './constants.js';
 
 /** A failed API call: `code` is the server's machine-readable error code. */
 export class ApiError extends Error {
@@ -309,6 +309,17 @@ export function deleteItems(paths) {
  */
 export function contentUrl(path, { download = false } = {}) {
   return apiUrl('files/content', { path, download });
+}
+
+/**
+ * The thumbnail of an image file. With its size and time the URL names one
+ * version of the file, and the browser keeps the answer; without them it
+ * asks every time.
+ */
+export function thumbnailUrl(path, size, mtime) {
+  const known = size != null && mtime != null;
+  const v = known ? `${size}-${mtime}-${THUMBNAIL_REVISION}` : null;
+  return apiUrl('files/thumbnail', { path, v });
 }
 
 /** A NUL byte this close to the start means the file is not text. */

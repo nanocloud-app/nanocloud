@@ -46,7 +46,7 @@ for (const [category, viewer, viewable, other] of TYPES) {
 const TEXT_FILE = { category: 'document', viewer: 'text' };
 
 /** The extension in lower case, or null (none, or a name like `.bashrc`). */
-function extensionOf(name) {
+export function extensionOf(name) {
   const dot = name ? name.lastIndexOf('.') : -1;
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : null;
 }
