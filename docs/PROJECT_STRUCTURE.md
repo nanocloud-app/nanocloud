@@ -13,7 +13,7 @@ Principles:
 
 ```
 nanocloud/
-├── Cargo.toml                    # package "nanocloud", feature: thumbnails
+├── Cargo.toml                    # package "nanocloud"
 ├── build.rs                      # passes the target triple to the code (release platform names)
 ├── Cargo.lock                    # committed (binary crate)
 ├── rust-toolchain.toml           # pinned stable toolchain

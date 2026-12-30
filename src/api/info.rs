@@ -48,9 +48,7 @@ pub async fn info(State(state): State<AppState>) -> AppResult<impl IntoResponse>
         build: state.web.build()?,
         install_type: version::install_type(),
         platform: version::platform(),
-        capabilities: Capabilities {
-            thumbnails: cfg!(feature = "thumbnails"),
-        },
+        capabilities: Capabilities { thumbnails: false },
     };
     // Must never come from a cache: its whole point is to detect changes.
     Ok((

@@ -10,11 +10,6 @@ readme = "README.md"
 # Planning docs are not part of the crate.
 exclude = ["*.md"]
 
-[features]
-default = []
-# Optional features, reserved for later releases (not implemented yet).
-thumbnails = []
-
 [dependencies]
 # HTTP server stack
 axum = "0.8"
@@ -64,6 +59,14 @@ walkdir = "2"
 fs4 = "1"
 # Optional per-chunk upload checksums (hardware-accelerated CRC32C)
 crc32c = "0.6"
+
+# Thumbnails: decoding and resizing photos, only ever in the helper process
+# (see src/thumbs).
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+# Reduced-size JPEG decoding (1/2, 1/4, 1/8 in the IDCT): a 12 MP photo
+# needs 1/64 of the memory and about half the time.
+zune-jpeg = { version = "0.5.19", features = ["scaled"] }
+zune-core = "0.5"
 
 # Updater (`nanocloud update`, `GET /api/v1/info/update`): GitHub releases
 # over HTTPS, version comparison, and unpacking the release archives

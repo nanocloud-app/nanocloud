@@ -7,7 +7,7 @@
 //!   cli ─► server ─► api (HTTP handlers, thin)
 //!                     │
 //!                     ▼
-//!   auth · perms · fs · upload · stream · update · backup · web   (services)
+//!   auth · perms · fs · upload · stream · thumbs · update · backup · web   (services)
 //!                     │
 //!                     ▼
 //!               db · fs::platform                         (I/O)
@@ -37,6 +37,7 @@ pub mod backup;
 pub mod fs;
 pub mod perms;
 pub mod stream;
+pub mod thumbs;
 pub mod update;
 pub mod upload;
 
