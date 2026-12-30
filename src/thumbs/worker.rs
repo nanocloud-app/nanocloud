@@ -37,6 +37,13 @@ pub fn run(input: impl Read, output: impl Write, cpu_budget: Duration) -> io::Re
     // First, while there is only one thread: on Linux the priority belongs
     // to a thread, and the threads it starts later inherit it.
     lower_priority();
+    // Started through /proc/self/exe it would show as "exe" in `top`.
+    #[cfg(target_os = "linux")]
+    // SAFETY: the name is a NUL-terminated string; only this thread's name
+    // changes.
+    unsafe {
+        libc::prctl(libc::PR_SET_NAME, c"nanocloud-thumb".as_ptr());
+    }
     let job_started = Arc::new(AtomicU64::new(IDLE));
     watch(Arc::clone(&job_started), cpu_budget)?;
     serve(input, output, &job_started)

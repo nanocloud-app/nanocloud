@@ -16,13 +16,21 @@
 //! requests are served newest first: after scrolling, the newest ones are
 //! for what is on screen.
 //!
+//! * [`Thumbnailer`]: the server's side, which queues requests and looks
+//!   after the helper;
 //! * [`render`]: image bytes → thumbnail;
 //! * [`protocol`]: the messages between server and helper;
 //! * [`worker`]: the helper process.
 
+mod helper;
 pub mod protocol;
+mod queue;
 pub mod render;
+mod thumbnailer;
 pub mod worker;
+
+pub use queue::{Key, Outcome};
+pub use thumbnailer::{Status, Thumbnailer, ThumbnailerConfig};
 
 use std::time::Duration;
 
@@ -39,6 +47,10 @@ pub const MAX_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
 
 /// CPU time one image may cost the helper before it counts as stuck.
 pub const JOB_CPU_BUDGET: Duration = Duration::from_secs(30);
+
+/// Longest a request waits for its thumbnail. It waits silently, so this must
+/// stay below the time after which the server closes an idle connection.
+pub const MAX_WAIT: Duration = Duration::from_secs(60);
 
 /// Largest encoded thumbnail. A square of [`EDGE`] pixels stays well below
 /// this even as an uncompressed PNG, so anything larger is a bug.

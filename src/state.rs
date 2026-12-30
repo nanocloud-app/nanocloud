@@ -9,6 +9,7 @@ use crate::{
     fs::Storage,
     server::Lifecycle,
     stream::DownloadThrottle,
+    thumbs::Thumbnailer,
     update::check::UpdateCheck,
     upload::Uploads,
     web::Frontend,
@@ -29,6 +30,8 @@ pub struct AppState {
     pub downloads: Arc<DownloadThrottle>,
     /// Uploads in progress: locks and write slots.
     pub uploads: Arc<Uploads>,
+    /// Makes thumbnails of photos, one at a time.
+    pub thumbnails: Arc<Thumbnailer>,
     /// Whether the first admin has been created.
     pub setup: Arc<SetupStatus>,
     /// The cached check for a newer release (Info dialog).
