@@ -8,14 +8,15 @@
 use std::process::ExitCode;
 
 use clap::Parser;
-use nanocloud::cli::Cli;
+use nanocloud::cli::{Cli, Command};
 
 fn main() -> ExitCode {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     glibc::keep_large_allocations_returnable();
-    init_logging();
 
     let cli = Cli::parse();
+    // The thumbnail helper's stdout is its channel to the server.
+    init_logging(matches!(cli.command, Some(Command::ThumbnailWorker(_))));
     match nanocloud::cli::run(cli) {
         Ok(code) => code,
         Err(err) => {
@@ -27,23 +28,31 @@ fn main() -> ExitCode {
     }
 }
 
-/// Configures `tracing` to log to stdout.
+/// Configures `tracing` to log to stdout, or to stderr.
 ///
 /// The level can be overridden with the standard `RUST_LOG` variable, e.g.
 /// `RUST_LOG=debug nanocloud serve` or `RUST_LOG=nanocloud=trace`.
-fn init_logging() {
+fn init_logging(to_stderr: bool) {
     use std::io::IsTerminal;
-    use tracing_subscriber::EnvFilter;
+    use tracing_subscriber::{EnvFilter, fmt::writer::BoxMakeWriter};
 
     let filter = EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| EnvFilter::new("nanocloud=info,tower_http=info"));
 
+    let (writer, terminal) = if to_stderr {
+        let writer = BoxMakeWriter::new(std::io::stderr);
+        (writer, std::io::stderr().is_terminal())
+    } else {
+        let writer = BoxMakeWriter::new(std::io::stdout);
+        (writer, std::io::stdout().is_terminal())
+    };
     tracing_subscriber::fmt()
         .with_env_filter(filter)
+        .with_writer(writer)
         .with_target(false)
         // Colours only on a terminal: journald, Docker logs and files get
         // plain text.
-        .with_ansi(std::io::stdout().is_terminal())
+        .with_ansi(terminal)
         .compact()
         .init();
 }

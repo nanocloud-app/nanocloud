@@ -16,9 +16,15 @@
 //! requests are served newest first: after scrolling, the newest ones are
 //! for what is on screen.
 //!
-//! * [`render`]: image bytes → thumbnail.
+//! * [`render`]: image bytes → thumbnail;
+//! * [`protocol`]: the messages between server and helper;
+//! * [`worker`]: the helper process.
 
+pub mod protocol;
 pub mod render;
+pub mod worker;
+
+use std::time::Duration;
 
 /// Width and height of a thumbnail in pixels. Grid tiles are up to 260 CSS
 /// pixels wide; 384 covers them on most high-density screens. Smaller images
@@ -27,6 +33,12 @@ pub const EDGE: u32 = 384;
 
 /// Quality of JPEG thumbnails, which are typically 10–30 KB.
 pub const JPEG_QUALITY: u8 = 80;
+
+/// Largest image file that is read into memory and sent to the helper.
+pub const MAX_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// CPU time one image may cost the helper before it counts as stuck.
+pub const JOB_CPU_BUDGET: Duration = Duration::from_secs(30);
 
 /// Largest encoded thumbnail. A square of [`EDGE`] pixels stays well below
 /// this even as an uncompressed PNG, so anything larger is a bug.
