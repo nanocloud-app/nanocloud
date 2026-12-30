@@ -201,7 +201,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_a_system_record() {
+    fn system_install_record_is_read() {
         let text = format!(
             "# Written by install.sh; read by the uninstaller.\n\
             MODE='system'\nVERSION='4.0.0'\nBIN_DIR='/usr/local/bin'\n\
@@ -218,7 +218,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_a_windows_record() {
+    fn windows_install_record_is_read() {
         let text = "# Written by install.ps1; read by the uninstaller.\r\nMODE='user'\r\n\
             DATA_DIR='C:\\Users\\Al\\AppData\\Local\\NanoCloud\\data'\r\n\
             SERVICE_KIND='task_user'\r\nSERVICE_NAME='NanoCloud'\r\n";
@@ -239,7 +239,7 @@ mod tests {
     }
 
     #[test]
-    fn no_service_and_old_records() {
+    fn records_without_a_service_or_newer_keys_are_read() {
         let text = format!("DATA_DIR='{ROOT}/d'\nSERVICE_KIND='none'\n");
         let record = parse(Path::new("r"), &text).unwrap();
         assert_eq!(record.service, None);
@@ -253,7 +253,7 @@ mod tests {
     }
 
     #[test]
-    fn quotes_are_undone() {
+    fn quoted_values_are_unquoted() {
         let text = format!("DATA_DIR='{ROOT}/srv/it'\\''s here'\n");
         let record = parse(Path::new("r"), &text).unwrap();
         assert_eq!(record.data_dir, abs("/srv/it's here"));
@@ -265,7 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn unusable_records_are_errors() {
+    fn records_without_a_usable_data_dir_are_errors() {
         assert!(matches!(
             parse(Path::new("r"), "MODE='user'\nDATA_DIR=''\n"),
             Err(RecordError::Missing {

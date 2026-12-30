@@ -325,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn picks_the_strongest_reduction_that_still_covers_the_square() {
+    fn jpeg_decode_scale_still_covers_the_thumbnail() {
         assert_eq!(choose_scale(1600, 1200), Some(JpegScale::Half));
         assert_eq!(choose_scale(4000, 3000), Some(JpegScale::Quarter));
         assert_eq!(choose_scale(3000, 4000), Some(JpegScale::Quarter));
@@ -335,7 +335,7 @@ mod tests {
     }
 
     #[test]
-    fn jpeg_is_cropped_to_a_square_jpeg() {
+    fn jpeg_thumbnail_is_a_cropped_square() {
         let (kind, image) = thumb(fixture!("landscape.jpg"));
         assert_eq!(kind, Kind::Jpeg);
         assert_eq!(image.dimensions(), (EDGE, EDGE));
@@ -381,7 +381,7 @@ mod tests {
     }
 
     #[test]
-    fn transparency_is_kept_as_png() {
+    fn transparent_images_become_png() {
         let thumb = make(fixture!("alpha.png")).unwrap();
         assert_eq!(thumb.kind, Kind::Png);
         let image = image::load_from_memory(&thumb.data).unwrap().to_rgba8();
@@ -391,14 +391,14 @@ mod tests {
     }
 
     #[test]
-    fn an_alpha_channel_without_transparency_becomes_jpeg() {
+    fn opaque_images_with_an_alpha_channel_become_jpeg() {
         let (kind, image) = thumb(fixture!("opaque.png"));
         assert_eq!(kind, Kind::Jpeg);
         assert_colour(&image, 20, 20, RED);
     }
 
     #[test]
-    fn gif_shows_the_first_frame() {
+    fn gif_thumbnail_shows_the_first_frame() {
         let (_, image) = thumb(fixture!("anim.gif"));
         assert_colour(&image, EDGE / 2, EDGE / 2, RED);
     }
@@ -427,7 +427,7 @@ mod tests {
     }
 
     #[test]
-    fn huge_images_are_refused_before_decoding() {
+    fn huge_pngs_are_refused_before_decoding() {
         assert!(matches!(
             make(fixture!("huge-header.png")),
             Err(RenderError::TooLarge)
@@ -459,7 +459,7 @@ mod tests {
     }
 
     #[test]
-    fn other_content_is_unsupported() {
+    fn non_image_content_is_unsupported() {
         for bytes in [&b""[..], b"hello", b"BM\0\0\0\0\0\0"] {
             assert!(matches!(make(bytes), Err(RenderError::Unsupported)));
         }

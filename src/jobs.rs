@@ -160,7 +160,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn janitor_stops_on_shutdown() {
+    async fn background_jobs_stop_on_shutdown() {
         let (_dir, state) = state();
         let shutdown = CancellationToken::new();
         let janitor = tokio::spawn(run_janitor(state, shutdown.clone()));
@@ -180,7 +180,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn audit_retention() {
+    async fn old_audit_entries_are_deleted() {
         let (_dir, state) = state();
         let now = clock::now_unix();
         let count = |state: &AppState| {

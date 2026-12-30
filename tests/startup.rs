@@ -25,7 +25,7 @@ async fn first_start_creates_layout_and_schema() {
 }
 
 #[test]
-fn restart_is_idempotent() {
+fn restarting_changes_nothing() {
     let tmp = tempfile::tempdir().unwrap();
     let data = tmp.path().join("data");
 
@@ -43,7 +43,7 @@ fn restart_is_idempotent() {
 }
 
 #[test]
-fn database_from_a_newer_version_is_refused() {
+fn startup_refuses_a_database_from_a_newer_version() {
     let tmp = tempfile::tempdir().unwrap();
     let data = tmp.path().join("data");
     drop(bootstrap::bootstrap(&data, Overrides::default()).unwrap());
@@ -79,7 +79,7 @@ fn invalid_config_stops_startup() {
 }
 
 #[test]
-fn storage_dir_override_is_used() {
+fn startup_uses_the_storage_dir_override() {
     let tmp = tempfile::tempdir().unwrap();
     let overrides = Overrides {
         storage_dir: Some(tmp.path().join("elsewhere")),

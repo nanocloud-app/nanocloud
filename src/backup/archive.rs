@@ -321,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn a_well_formed_archive_opens() {
+    fn a_valid_backup_opens() {
         let dir = tempfile::tempdir().unwrap();
         let manifest = manifest(vec![listed(DATABASE, DB)]);
         let path = zip(dir.path(), &[(DATABASE, DB), (MANIFEST, &json(&manifest))]);
@@ -336,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn other_files_are_not_backups() {
+    fn files_that_are_not_backups_are_refused() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("x.zip");
         std::fs::write(&path, b"plain text").unwrap();
@@ -351,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_listed_files_may_be_present() {
+    fn unlisted_files_in_a_backup_are_refused() {
         let dir = tempfile::tempdir().unwrap();
         let good = json(&manifest(vec![listed(DATABASE, DB)]));
 
@@ -386,7 +386,7 @@ mod tests {
     }
 
     #[test]
-    fn a_newer_format_is_reported_as_such() {
+    fn a_newer_backup_format_is_reported_as_newer() {
         let dir = tempfile::tempdir().unwrap();
         // A future manifest that this version could not even parse.
         let future = format!(

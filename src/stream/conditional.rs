@@ -132,7 +132,7 @@ mod tests {
     }
 
     #[test]
-    fn validators_reflect_size_and_time() {
+    fn etag_changes_with_file_size_or_time() {
         let v = validators();
         assert_eq!(v.last_modified().unwrap(), "Wed, 01 May 2024 12:00:00 GMT");
         assert_ne!(v.etag(), Validators::new(1001, Some(modified())).etag());
@@ -143,7 +143,7 @@ mod tests {
     }
 
     #[test]
-    fn not_modified_matrix() {
+    fn matching_validators_mean_not_modified() {
         let v = validators();
         let etag = v.etag();
         let etag = etag.to_str().unwrap();
@@ -182,7 +182,7 @@ mod tests {
     }
 
     #[test]
-    fn if_range_matrix() {
+    fn if_range_decides_whether_a_range_is_honoured() {
         let v = validators();
         let etag = v.etag();
         let etag = etag.to_str().unwrap();

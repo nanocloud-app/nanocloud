@@ -14,7 +14,7 @@ async fn healthz_returns_ok() {
 }
 
 #[tokio::test]
-async fn unknown_route_returns_404() {
+async fn unknown_page_returns_404() {
     let app = TestApp::new();
     let response = app.get("/does-not-exist").await;
     assert_eq!(response.status, StatusCode::NOT_FOUND);

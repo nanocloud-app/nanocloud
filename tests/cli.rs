@@ -40,7 +40,7 @@ fn stdout(output: &Output) -> String {
 }
 
 #[tokio::test]
-async fn reset_password_while_running_revokes_sessions() {
+async fn cli_reset_password_ends_sessions_of_a_running_server() {
     let app = TestApp::new().with_admin().await;
     assert_eq!(app.get("/api/v1/me").await.status, StatusCode::OK);
 
@@ -64,7 +64,7 @@ async fn reset_password_while_running_revokes_sessions() {
 }
 
 #[tokio::test]
-async fn reset_password_generates_one_by_default() {
+async fn cli_reset_password_generates_a_password() {
     let app = TestApp::new().with_admin().await;
     let output = nanocloud(
         &app.data_dir(),
@@ -88,7 +88,7 @@ async fn reset_password_generates_one_by_default() {
 }
 
 #[tokio::test]
-async fn admin_create_completes_setup() {
+async fn cli_admin_create_completes_setup() {
     let app = TestApp::new();
     let token = app.setup_token.clone().unwrap();
 
@@ -124,7 +124,7 @@ async fn admin_create_completes_setup() {
 }
 
 #[tokio::test]
-async fn setup_token_can_be_reissued() {
+async fn cli_can_reissue_the_setup_token() {
     let app = TestApp::new();
     let old = app.setup_token.clone().unwrap();
     let output = nanocloud(&app.data_dir(), &["admin", "setup-token"], None);
@@ -202,7 +202,7 @@ fn listening_on_a_free_port() -> tempfile::TempDir {
 }
 
 #[test]
-fn health_reports_whether_the_server_answers() {
+fn cli_health_reports_whether_the_server_is_up() {
     let data = tempfile::tempdir().unwrap();
     let port = free_port();
     std::fs::write(
@@ -233,7 +233,7 @@ fn health_reports_whether_the_server_answers() {
 /// nothing itself.
 #[cfg(unix)]
 #[test]
-fn doctor_reports_items_nanocloud_cannot_change() {
+fn cli_doctor_reports_items_it_cannot_change() {
     use std::os::unix::fs::PermissionsExt;
 
     if rustix_is_root() {
@@ -277,7 +277,7 @@ fn nanocloud_installed(config_home: &Path, args: &[&str]) -> Output {
 /// the installation record, from any directory; `--data` still wins.
 #[cfg(unix)]
 #[tokio::test]
-async fn commands_find_the_installation_without_data() {
+async fn cli_finds_the_installation_without_a_data_flag() {
     let app = TestApp::new().with_admin().await;
     let config_home = tempfile::tempdir().unwrap();
     let record_dir = config_home.path().join("nanocloud");
@@ -321,7 +321,7 @@ async fn commands_find_the_installation_without_data() {
 /// `./data`.
 #[cfg(unix)]
 #[test]
-fn a_broken_installation_record_is_reported() {
+fn cli_reports_a_broken_installation_record() {
     let config_home = tempfile::tempdir().unwrap();
     let record_dir = config_home.path().join("nanocloud");
     std::fs::create_dir_all(&record_dir).unwrap();
@@ -352,7 +352,7 @@ fn zip_entries(path: &Path) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn backup_while_running_writes_a_zip() {
+async fn cli_backup_works_while_the_server_runs() {
     let app = TestApp::new().with_admin().await;
     let data = app.data_dir();
 
@@ -424,7 +424,7 @@ fn count(db: &Path, sql: &str) -> i64 {
 
 /// A restore refuses to run next to a server, but a check does not.
 #[test]
-fn restore_waits_for_the_server_to_stop() {
+fn cli_restore_is_refused_until_the_server_stops() {
     let data = listening_on_a_free_port();
     let mut server = start_server(data.path());
     let healthy = wait_until_healthy(data.path());
@@ -459,7 +459,7 @@ fn restore_waits_for_the_server_to_stop() {
 /// A backup restores into a new data directory, asking first; a second
 /// restore backs up what it replaces.
 #[tokio::test]
-async fn restore_into_a_new_data_directory() {
+async fn cli_restore_into_a_new_data_directory() {
     let app = TestApp::new().with_admin().await;
     app.login(ADMIN_NAME, ADMIN_PASSWORD).await;
     let backup = app.root().join("backup.zip");
@@ -523,7 +523,7 @@ async fn restore_into_a_new_data_directory() {
 }
 
 #[test]
-fn restore_refuses_what_is_not_a_backup() {
+fn cli_restore_refuses_a_file_that_is_not_a_backup() {
     let data = tempfile::tempdir().unwrap();
     let file = data.path().join("notes.txt");
     std::fs::write(&file, "not a backup").unwrap();

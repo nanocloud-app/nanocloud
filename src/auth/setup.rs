@@ -96,7 +96,7 @@ mod tests {
     use crate::db::migrate;
 
     #[test]
-    fn token_lifecycle() {
+    fn setup_token_works_until_reissued_or_consumed() {
         let mut conn = Connection::open_in_memory().unwrap();
         migrate::run_in_memory(&mut conn);
 

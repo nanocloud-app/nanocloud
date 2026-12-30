@@ -68,7 +68,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn known_digest() {
+    fn sha256_matches_a_known_value() {
         assert_eq!(
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
@@ -77,7 +77,7 @@ mod tests {
     }
 
     #[test]
-    fn copy_hashes_what_it_copies() {
+    fn copying_returns_the_size_and_hash() {
         let mut out = Vec::new();
         let (size, digest) = copy_sha256(&b"abc"[..], &mut out).unwrap();
         assert_eq!((size, out.as_slice()), (3, &b"abc"[..]));
@@ -85,7 +85,7 @@ mod tests {
     }
 
     #[test]
-    fn hex_round_trip() {
+    fn hex_parses_back_and_rejects_bad_input() {
         assert_eq!(from_hex::<3>("000fFF"), Some([0x00, 0x0f, 0xff]));
         assert_eq!(from_hex::<3>(&to_hex(&[1, 2, 3])), Some([1, 2, 3]));
         for bad in ["", "000f", "000fff00", "00 fff", "+0ffff", "ééé"] {

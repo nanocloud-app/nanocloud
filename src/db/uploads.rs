@@ -272,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn insert_find_mark_delete() {
+    fn upload_records_can_be_created_updated_and_deleted() {
         let (conn, alice) = setup();
         let upload = row(&id(1), Some(alice));
         insert(&conn, &upload).unwrap();
@@ -314,7 +314,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_and_owner_removal() {
+    fn idle_uploads_are_stale_and_deleting_a_user_removes_theirs() {
         let (conn, alice) = setup();
         insert(&conn, &row(&id(1), Some(alice))).unwrap();
         insert(&conn, &row(&id(2), None)).unwrap();

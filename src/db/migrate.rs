@@ -388,7 +388,7 @@ mod tests {
     use crate::db::{OpenMode, open_writer};
 
     #[test]
-    fn checksum_ignores_line_ending_style() {
+    fn migration_checksum_ignores_line_endings() {
         let lf = Migration {
             version: 1,
             name: "x",
@@ -488,7 +488,7 @@ mod tests {
     }
 
     #[test]
-    fn real_migrations_are_sequential_and_apply_to_empty_db() {
+    fn shipped_migrations_are_sequential_and_apply_cleanly() {
         debug_assert_sequential(MIGRATIONS);
         let mut f = fixture();
         let outcome = run(&mut f.conn, &f.policy).unwrap();
@@ -502,7 +502,7 @@ mod tests {
     }
 
     #[test]
-    fn second_run_is_a_no_op() {
+    fn running_migrations_again_changes_nothing() {
         let mut f = fixture();
         run_with(&mut f.conn, V1, Some(&f.policy)).unwrap();
         let again = run_with(&mut f.conn, V1, Some(&f.policy)).unwrap();
@@ -517,7 +517,7 @@ mod tests {
     }
 
     #[test]
-    fn upgrade_takes_a_backup_first() {
+    fn upgrading_backs_up_the_database_first() {
         let mut f = fixture();
         run_with(&mut f.conn, V1, Some(&f.policy)).unwrap();
         let outcome = run_with(&mut f.conn, V2, Some(&f.policy)).unwrap();
@@ -583,7 +583,7 @@ mod tests {
     }
 
     #[test]
-    fn pending_lists_without_applying() {
+    fn listing_pending_migrations_does_not_apply_them() {
         let mut f = fixture();
         run_with(&mut f.conn, V1, Some(&f.policy)).unwrap();
         let pending = pending_in(&f.conn, V2).unwrap();

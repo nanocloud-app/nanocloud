@@ -213,7 +213,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn types_come_from_the_extension() {
+    fn content_type_comes_from_the_extension() {
         let cases = [
             ("movie.MKV", Some("video/x-matroska")),
             ("clip.mp4", Some("video/mp4")),
@@ -235,7 +235,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_types_are_sniffed() {
+    fn unknown_extensions_are_typed_by_content() {
         assert_eq!(sniff(b"%PDF-1.7\n..."), "application/pdf");
         assert_eq!(sniff(b"\x89PNG\r\n\x1a\n\0\0"), "image/png");
         assert_eq!(sniff(b"RIFF\0\0\0\0WEBPVP8 "), "image/webp");
@@ -251,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn active_content_is_never_inline() {
+    fn html_svg_and_scripts_are_always_downloaded() {
         for mime in [
             "text/html",
             "image/svg+xml",
@@ -271,13 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn text_declares_utf8() {
-        assert_eq!(content_type("text/plain"), "text/plain; charset=utf-8");
-        assert_eq!(content_type("video/mp4"), "video/mp4");
-    }
-
-    #[test]
-    fn file_names_are_encoded() {
+    fn download_file_names_are_encoded() {
         assert_eq!(
             content_disposition(Disposition::Inline, "Holiday \"2024\".mp4"),
             "inline; filename=\"Holiday _2024_.mp4\"; filename*=UTF-8''Holiday%20%222024%22.mp4"

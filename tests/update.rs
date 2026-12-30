@@ -26,7 +26,7 @@ async fn admin_app(server: &ReleaseServer) -> TestApp {
 // ------------------------------------------------------------ Info dialog
 
 #[tokio::test]
-async fn a_newer_release_is_reported_and_cached() {
+async fn newer_release_is_reported_by_the_api_and_cached() {
     let server = ReleaseServer::start();
     server.publish(NEWER, &platform(), b"archive".to_vec(), None);
     let app = admin_app(&server).await;
@@ -58,7 +58,7 @@ async fn a_newer_release_is_reported_and_cached() {
 }
 
 #[tokio::test]
-async fn the_running_version_or_an_older_one_is_up_to_date() {
+async fn same_or_older_release_means_up_to_date() {
     let server = ReleaseServer::start();
     server.publish("3.9.0", &platform(), b"archive".to_vec(), None);
     server.publish(
@@ -76,7 +76,7 @@ async fn the_running_version_or_an_older_one_is_up_to_date() {
 }
 
 #[tokio::test]
-async fn a_repository_without_releases_is_up_to_date() {
+async fn no_published_releases_means_up_to_date() {
     let server = ReleaseServer::start();
     let app = admin_app(&server).await;
 
@@ -86,7 +86,7 @@ async fn a_repository_without_releases_is_up_to_date() {
 }
 
 #[tokio::test]
-async fn a_failed_check_says_why() {
+async fn failed_update_check_reports_the_reason() {
     let server = ReleaseServer::start();
     // Stable builds ask for `/releases/latest`, pre-release builds for the
     // list; fail both so the test does not depend on the crate's version.
@@ -108,7 +108,7 @@ async fn a_failed_check_says_why() {
 }
 
 #[tokio::test]
-async fn turning_the_check_off_stops_contacting_github() {
+async fn disabled_update_check_never_contacts_github() {
     let server = ReleaseServer::start();
     server.publish(NEWER, &platform(), b"archive".to_vec(), None);
     let app = admin_app(&server).await;
@@ -281,7 +281,7 @@ mod cli {
     }
 
     #[test]
-    fn check_reports_a_newer_version_with_exit_code_3() {
+    fn update_check_exits_3_when_a_newer_version_exists() {
         let host = Host::new();
         let server = ReleaseServer::start();
         publish_newer(&server, None);
@@ -299,7 +299,7 @@ mod cli {
     }
 
     #[test]
-    fn check_without_a_newer_version_exits_0() {
+    fn update_check_exits_0_when_up_to_date() {
         let host = Host::new();
         let server = ReleaseServer::start();
         server.publish(
@@ -348,7 +348,7 @@ mod cli {
     }
 
     #[test]
-    fn a_wrong_checksum_changes_nothing() {
+    fn update_with_a_wrong_checksum_changes_nothing() {
         let host = Host::new();
         let server = ReleaseServer::start();
         publish_newer(&server, Some("00".repeat(32)));
@@ -364,7 +364,7 @@ mod cli {
     }
 
     #[test]
-    fn without_a_terminal_or_yes_the_update_is_cancelled() {
+    fn update_without_a_terminal_or_yes_is_cancelled() {
         let host = Host::new();
         let server = ReleaseServer::start();
         publish_newer(&server, None);
@@ -377,7 +377,7 @@ mod cli {
     }
 
     #[test]
-    fn an_unknown_version_is_refused() {
+    fn update_to_an_unknown_version_is_refused() {
         let host = Host::new();
         let server = ReleaseServer::start();
 
@@ -390,7 +390,7 @@ mod cli {
     }
 
     #[test]
-    fn containers_are_told_to_pull_a_new_image() {
+    fn update_in_a_container_says_to_pull_a_new_image() {
         let host = Host::new();
         let server = ReleaseServer::start();
         publish_newer(&server, None);
@@ -405,7 +405,7 @@ mod cli {
     }
 
     #[test]
-    fn the_v3_update_flag_runs_the_update_command() {
+    fn legacy_v3_update_flag_still_updates() {
         let host = Host::new();
         let run = |args: &[&str]| {
             output_retrying(|| {
@@ -454,7 +454,7 @@ mod cli {
     }
 
     #[test]
-    fn rollback_needs_a_previous_binary() {
+    fn rollback_fails_without_a_previous_binary() {
         let host = Host::new();
         let server = ReleaseServer::start();
 

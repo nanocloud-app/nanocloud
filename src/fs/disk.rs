@@ -83,7 +83,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn measures_and_caches() {
+    fn disk_usage_is_measured_and_cached() {
         let dir = tempfile::tempdir().unwrap();
         let cache = DiskCache::new(dir.path().to_owned());
         let usage = cache.usage().expect("the test volume can be measured");

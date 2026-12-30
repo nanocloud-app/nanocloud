@@ -403,7 +403,7 @@ mod tests {
         \n";
 
     #[test]
-    fn reads_sha256sum_output() {
+    fn checksum_file_is_parsed() {
         let sums = parse_checksums(SUMS);
         assert_eq!(sums.len(), 2);
         assert_eq!(sums["nanocloud-99.0.0-linux-arm64.tar.gz"][31], 1);
@@ -412,7 +412,7 @@ mod tests {
     }
 
     #[test]
-    fn verify_detects_a_mismatch() {
+    fn checksum_mismatch_is_detected() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("archive");
         fs::write(&file, b"release").unwrap();
@@ -456,7 +456,7 @@ mod tests {
     }
 
     #[test]
-    fn extracts_only_the_executable() {
+    fn only_the_executable_is_extracted_from_the_archive() {
         let dir = tempfile::tempdir().unwrap();
         let entries: &[(&str, &[u8])] = &[
             ("nanocloud-99.0.0/README.md", b"readme"),
@@ -500,7 +500,7 @@ mod tests {
     }
 
     #[test]
-    fn sibling_names() {
+    fn old_and_new_binary_names_sit_next_to_the_executable() {
         let unix = Installation::at(PathBuf::from("/usr/local/bin/nanocloud"));
         assert_eq!(unix.previous(), Path::new("/usr/local/bin/nanocloud.old"));
         let windows = Installation::at(PathBuf::from("C:/NanoCloud/nanocloud.exe"));
@@ -599,7 +599,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn read_only_directory_is_reported() {
+    fn a_read_only_install_folder_is_reported() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("bin");

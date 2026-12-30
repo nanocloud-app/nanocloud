@@ -153,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn given_beats_the_record_beats_the_default() {
+    fn data_dir_priority_is_flag_then_record_then_default() {
         let given = DataLocation::resolve_with(
             Some(PathBuf::from("/srv/nc")),
             Ok(Some(record("/var/lib/nanocloud"))),
@@ -178,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_record_matters_only_without_data() {
+    fn a_broken_install_record_fails_only_without_a_data_flag() {
         let err = DataLocation::resolve_with(None, broken()).unwrap_err();
         assert!(format!("{err:#}").contains("has no DATA_DIR"), "{err:#}");
         let given = DataLocation::resolve_with(Some(PathBuf::from("/srv/nc")), broken()).unwrap();
@@ -187,7 +187,7 @@ mod tests {
     }
 
     #[test]
-    fn data_matching_the_record_is_the_installation() {
+    fn data_dir_matching_the_record_counts_as_the_installation() {
         let given = DataLocation::resolve_with(
             Some(PathBuf::from("/var/lib/nanocloud")),
             Ok(Some(record("/var/lib/nanocloud"))),

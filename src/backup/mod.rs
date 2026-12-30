@@ -252,7 +252,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn round_trip() {
+    fn a_created_backup_opens_with_its_contents_intact() {
         let dir = tempfile::tempdir().unwrap();
         let (config, conn) = installation(dir.path());
         let target = dir.path().join(file_name(0));
@@ -297,7 +297,7 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn an_existing_target_is_never_overwritten() {
+    fn an_existing_backup_file_is_never_overwritten() {
         let dir = tempfile::tempdir().unwrap();
         let (config, conn) = installation(dir.path());
         let target = dir.path().join("taken.zip");

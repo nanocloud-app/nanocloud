@@ -274,21 +274,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn write_then_read() {
+    async fn failed_write_is_rolled_back() {
         let (_dir, db) = temp_db();
         db.write(|tx| tx.execute("INSERT INTO t (n) VALUES (42)", []))
             .await
             .unwrap();
-        let n: i64 = db
-            .read(|conn| conn.query_row("SELECT n FROM t", [], |row| row.get(0)))
-            .await
-            .unwrap();
-        assert_eq!(n, 42);
-    }
-
-    #[tokio::test]
-    async fn failed_write_is_rolled_back() {
-        let (_dir, db) = temp_db();
         let result: Result<(), rusqlite::Error> = db
             .write(|tx| {
                 tx.execute("INSERT INTO t (n) VALUES (1)", [])?;
@@ -299,15 +289,20 @@ mod tests {
             .await;
         assert!(result.is_err());
 
-        let count: i64 = db
-            .read(|conn| conn.query_row("SELECT count(*) FROM t", [], |row| row.get(0)))
+        // Only the committed row is left.
+        let rows: (i64, i64) = db
+            .read(|conn| {
+                conn.query_row("SELECT count(*), max(n) FROM t", [], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })
+            })
             .await
             .unwrap();
-        assert_eq!(count, 0);
+        assert_eq!(rows, (1, 42));
     }
 
     #[tokio::test]
-    async fn readers_refuse_writes() {
+    async fn read_connections_cannot_write() {
         let (_dir, db) = temp_db();
         let result = db
             .read(|conn| conn.execute("INSERT INTO t (n) VALUES (1)", []))

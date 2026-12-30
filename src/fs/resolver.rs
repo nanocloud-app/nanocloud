@@ -308,7 +308,7 @@ mod tests {
     }
 
     #[test]
-    fn parsing_normalizes_and_rejects() {
+    fn paths_are_normalized_and_traversal_rejected() {
         assert_eq!(rel("").as_str(), "");
         assert_eq!(rel("/").as_str(), "");
         assert_eq!(rel("//a///b/").as_str(), "a/b");
@@ -332,7 +332,7 @@ mod tests {
     }
 
     #[test]
-    fn navigation() {
+    fn path_name_parent_join_and_containment() {
         let path = rel("a/b/c.txt");
         assert_eq!(path.name(), Some("c.txt"));
         assert_eq!(path.parent(), Some(rel("a/b")));
@@ -365,7 +365,7 @@ mod tests {
     }
 
     #[test]
-    fn resolves_inside_the_root() {
+    fn paths_resolve_inside_the_storage_root() {
         let (_dir, storage) = storage();
         let file = storage.existing(&rel("docs/a.txt")).unwrap();
         assert!(file.starts_with(storage.root()));
@@ -395,7 +395,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn symlinks_cannot_escape() {
+    fn symlinks_cannot_lead_outside_the_root() {
         use std::os::unix::fs::symlink;
         let (dir, storage) = storage();
         let root = storage.root().to_owned();

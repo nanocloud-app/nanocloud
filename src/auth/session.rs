@@ -204,7 +204,7 @@ mod tests {
     }
 
     #[test]
-    fn cookie_attributes() {
+    fn session_cookie_has_the_right_attributes() {
         let issued = Issued {
             token: "tok".into(),
             expires_at: clock::now_unix() + 100,
@@ -224,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn truncate_respects_char_boundaries() {
+    fn long_text_is_truncated_without_splitting_a_character() {
         assert_eq!(truncate("abc", 5), "abc");
         assert_eq!(truncate("aé", 2), "a");
     }

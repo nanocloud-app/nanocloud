@@ -215,7 +215,7 @@ mod tests {
     }
 
     #[test]
-    fn parses_a_github_release() {
+    fn github_release_json_is_parsed() {
         let release = Release::from_json(RELEASE).unwrap();
         assert_eq!(release.version, version("99.0.0"));
         assert_eq!(release.tag, "v99.0.0");
@@ -242,19 +242,16 @@ mod tests {
         assert_eq!(name("linux-armv7"), None);
         // The checksum file is never mistaken for an archive.
         assert_eq!(name("SHA256SUMS"), None);
-    }
-
-    #[test]
-    fn this_binary_has_an_archive_name() {
-        let name = archive_name(&current_version(), &version::platform());
+        // The running binary looks for an archive named the same way.
+        let own = archive_name(&current_version(), &version::platform());
         assert!(
-            name.starts_with(&format!("nanocloud-{}-", version::VERSION)),
-            "{name}"
+            own.starts_with(&format!("nanocloud-{}-", version::VERSION)),
+            "{own}"
         );
     }
 
     #[test]
-    fn rejects_malformed_data() {
+    fn malformed_release_json_is_rejected() {
         assert!(matches!(
             Release::from_json("{\"message\": \"Not Found\"}"),
             Err(UpdateError::BadResponse(_))
@@ -278,14 +275,14 @@ mod tests {
     }
 
     #[test]
-    fn tags_with_and_without_v() {
+    fn release_tags_parse_with_or_without_v() {
         assert_eq!(parse_tag("v4.0.0-rc.2"), Some(version("4.0.0-rc.2")));
         assert_eq!(parse_tag("4.0.1"), Some(version("4.0.1")));
         assert_eq!(parse_tag("latest"), None);
     }
 
     #[test]
-    fn compares_by_semver_precedence() {
+    fn versions_are_compared_by_semver() {
         let newer =
             |tag: &str, current: &str| release(tag, false, false).is_newer_than(&version(current));
 

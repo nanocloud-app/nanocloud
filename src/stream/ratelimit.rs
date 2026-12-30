@@ -161,7 +161,7 @@ mod tests {
     }
 
     #[test]
-    fn the_shared_bucket_follows_the_setting() {
+    fn shared_limiter_follows_the_configured_rate() {
         let throttle = DownloadThrottle::default();
         assert!(throttle.buckets(0, 0).is_empty());
 

@@ -106,7 +106,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn instructions_name_the_docker_hub_image() {
+    fn docker_update_instructions_name_the_hub_image() {
         // Docker Hub names are `<account>/<repository>`, in lower case.
         assert_eq!(DOCKER_IMAGE.split('/').count(), 2, "{DOCKER_IMAGE}");
         assert_eq!(DOCKER_IMAGE, DOCKER_IMAGE.to_lowercase());

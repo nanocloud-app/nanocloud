@@ -176,7 +176,7 @@ async fn revalidate(app: &TestApp, uri: &str, etag: &str) -> TestResponse {
 }
 
 #[tokio::test]
-async fn etags_allow_cheap_revalidation() {
+async fn pages_and_assets_revalidate_by_etag() {
     let app = TestApp::new().with_cached_frontend().with_admin().await;
 
     for uri in ["/", "/assets/js/main.js"] {
@@ -271,7 +271,7 @@ async fn v3_download_links_lead_to_the_same_file() {
 }
 
 #[tokio::test]
-async fn info_reports_version_and_build() {
+async fn info_api_reports_version_and_build() {
     let app = TestApp::new();
     let response = app.get("/api/v1/info").await;
     assert_eq!(response.status, StatusCode::OK);

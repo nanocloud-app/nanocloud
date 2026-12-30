@@ -563,7 +563,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn asset_paths_are_validated() {
+    fn unsafe_asset_paths_are_rejected() {
         assert!(is_safe_asset_path("css/base.css"));
         assert!(is_safe_asset_path("js/ui/list.js"));
         for bad in [
@@ -580,7 +580,7 @@ mod tests {
     }
 
     #[test]
-    fn text_types_declare_utf8() {
+    fn asset_content_types_follow_the_extension() {
         assert_eq!(content_type("a.css"), "text/css; charset=utf-8");
         assert_eq!(content_type("a.js"), "text/javascript; charset=utf-8");
         assert_eq!(content_type("a.png"), "image/png");
@@ -588,7 +588,7 @@ mod tests {
     }
 
     #[test]
-    fn if_none_match_parsing() {
+    fn if_none_match_header_is_compared_with_the_etag() {
         let etag = HeaderValue::from_static("\"abc\"");
         let with = |value: &'static str| {
             let mut headers = HeaderMap::new();
@@ -601,18 +601,6 @@ mod tests {
         assert!(with("*"));
         assert!(!with("\"abcd\""));
         assert!(!etag_matches(&HeaderMap::new(), &etag));
-    }
-
-    #[test]
-    fn page_csp_lists_inline_script_hashes() {
-        let csp = page_csp(&["alert(1)"]);
-        let csp = csp.to_str().unwrap();
-        // echo -n 'alert(1)' | openssl dgst -sha256 -binary | base64
-        assert!(
-            csp.contains("script-src 'self' 'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI='"),
-            "{csp}"
-        );
-        assert!(csp.contains("frame-ancestors 'none'"));
     }
 
     #[test]

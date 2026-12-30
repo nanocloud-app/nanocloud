@@ -90,7 +90,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn set_get_count() {
+    fn chunks_can_be_marked_and_counted() {
         let mut bitmap = Bitmap::new(10);
         assert_eq!(bitmap.as_bytes().len(), 2);
         assert!(!bitmap.get(3));
@@ -108,7 +108,7 @@ mod tests {
     }
 
     #[test]
-    fn ranges_merge_neighbours() {
+    fn received_chunks_are_reported_as_merged_ranges() {
         let mut bitmap = Bitmap::new(20);
         assert!(bitmap.ranges().is_empty());
         for index in [0, 1, 2, 5, 7, 8, 19] {
@@ -118,7 +118,7 @@ mod tests {
     }
 
     #[test]
-    fn stored_form_round_trips() {
+    fn chunk_bitmap_survives_being_stored() {
         let mut bitmap = Bitmap::new(17);
         bitmap.set(16);
         let restored = Bitmap::from_bytes(bitmap.as_bytes().to_vec(), 17).unwrap();
@@ -127,7 +127,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_upload_is_complete_at_once() {
+    fn bitmap_of_an_empty_file_is_complete() {
         let bitmap = Bitmap::new(0);
         assert!(bitmap.is_empty());
         assert!(bitmap.is_complete());

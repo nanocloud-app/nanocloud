@@ -558,7 +558,7 @@ mod tests {
     }
 
     #[test]
-    fn keep_config_restores_the_database_only() {
+    fn restore_with_keep_config_replaces_only_the_database() {
         let root = tempfile::tempdir().unwrap();
         let root = root.path();
         let source = archive_of(root);
@@ -653,7 +653,7 @@ mod tests {
     }
 
     #[test]
-    fn unusable_backups_are_refused() {
+    fn damaged_or_foreign_files_are_refused() {
         let root = tempfile::tempdir().unwrap();
         let root = root.path();
         let data = root.join("data");
@@ -687,7 +687,7 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_move_puts_the_current_files_back() {
+    fn a_failed_restore_puts_the_current_files_back() {
         let root = tempfile::tempdir().unwrap();
         let root = root.path();
         let source = archive_of(root);

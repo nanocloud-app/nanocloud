@@ -377,7 +377,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn headers_that_trickle_in_are_cut_off() {
+    async fn request_headers_sent_too_slowly_are_cut_off() {
         // A byte every 100 ms never trips the idle timeout: this is hyper's
         // header timer at work.
         let (addr, _shutdown, _server) = start_with(Timeouts {
@@ -426,7 +426,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_slow_body_that_keeps_moving_is_not_cut_off() {
+    async fn a_slow_but_steady_upload_is_not_cut_off() {
         let (addr, _shutdown, _server) = start().await;
         let mut stream = TcpStream::connect(addr).await.unwrap();
         stream

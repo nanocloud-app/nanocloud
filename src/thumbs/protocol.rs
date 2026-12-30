@@ -197,7 +197,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn hello_round_trip() {
+    async fn helper_hello_message_round_trips() {
         let mut bytes = Vec::new();
         write_hello(&mut bytes).unwrap();
         let hello = read_hello(&mut &bytes[..]).await.unwrap();
@@ -211,7 +211,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn request_round_trip_and_end_of_input() {
+    async fn requests_round_trip_and_end_of_input_is_detected() {
         let mut bytes = Vec::new();
         write_request(&mut bytes, 7, b"image").await.unwrap();
         write_request(&mut bytes, 8, b"").await.unwrap();
@@ -225,7 +225,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn response_round_trips() {
+    async fn helper_responses_round_trip() {
         for kind in [Kind::Jpeg, Kind::Png] {
             let response = answer(Ok(Thumb {
                 kind,
@@ -251,7 +251,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn long_reasons_are_cut_between_characters() {
+    async fn long_error_reasons_are_cut_on_a_character_boundary() {
         let response = answer(Err(RenderError::Invalid("é".repeat(MAX_REASON_BYTES)))).await;
         let Err(RenderError::Invalid(reason)) = response.result else {
             panic!("expected an invalid image");
@@ -260,7 +260,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn truncated_frames_are_errors() {
+    async fn truncated_messages_are_errors() {
         let mut request = Vec::new();
         write_request(&mut request, 7, b"image").await.unwrap();
         let error = read_request(&mut &request[..request.len() - 1]).unwrap_err();
@@ -275,7 +275,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn oversized_lengths_are_refused() {
+    async fn oversized_messages_are_refused() {
         let mut request = vec![OP_THUMBNAIL, 0, 0, 0, 0];
         request.extend(u32::MAX.to_le_bytes());
         let error = read_request(&mut &request[..]).unwrap_err();
@@ -293,7 +293,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn wrong_magic_is_refused() {
+    async fn input_without_the_protocol_magic_is_refused() {
         let error = read_hello(&mut &b"HTTP/1.1 200 OK"[..]).await.unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }

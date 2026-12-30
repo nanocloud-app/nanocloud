@@ -161,7 +161,7 @@ async fn user(app: &TestApp, name: &str) -> String {
 // -------------------------------------------------------------- chunked ---
 
 #[tokio::test]
-async fn chunks_arrive_out_of_order_and_the_file_is_exact() {
+async fn out_of_order_chunks_produce_the_exact_file() {
     let app = app().await;
     let file = data(3 * CHUNK + 1000);
     let response = open(&app, "a.bin", file.len(), "fp-a").await;
@@ -242,7 +242,7 @@ async fn a_repeated_chunk_is_accepted_without_rewriting() {
 }
 
 #[tokio::test]
-async fn chunks_must_have_the_exact_length_and_index() {
+async fn chunk_with_a_wrong_length_or_index_is_rejected() {
     let app = app().await;
     let file = data(CHUNK + 10);
     let id = id_of(&open(&app, "l.bin", file.len(), "fp-l").await);
@@ -268,7 +268,7 @@ async fn chunks_must_have_the_exact_length_and_index() {
 }
 
 #[tokio::test]
-async fn checksums_are_verified() {
+async fn chunk_with_a_wrong_checksum_is_rejected() {
     let app = app().await;
     let file = data(CHUNK);
     let id = id_of(&open(&app, "c.bin", file.len(), "fp-c").await);
@@ -318,7 +318,7 @@ async fn an_upload_resumes_after_a_restart() {
 }
 
 #[tokio::test]
-async fn of_two_uploads_to_one_name_exactly_one_wins() {
+async fn only_one_of_two_uploads_to_the_same_name_succeeds() {
     let app = app().await;
     let (first, second) = (data(CHUNK), vec![7u8; CHUNK]);
     let a = id_of(&open(&app, "same.bin", CHUNK, "fp-1").await);
@@ -352,7 +352,7 @@ async fn of_two_uploads_to_one_name_exactly_one_wins() {
 }
 
 #[tokio::test]
-async fn cancelling_frees_the_disk_space() {
+async fn cancelling_an_upload_frees_disk_space() {
     let app = app().await;
     let id = id_of(&open(&app, "x.bin", 4 * CHUNK, "fp-x").await);
     let part = uploads_dir(&app).join(format!("{id}.part"));
@@ -371,7 +371,7 @@ async fn cancelling_frees_the_disk_space() {
 }
 
 #[tokio::test]
-async fn names_and_destinations_are_checked_before_any_data() {
+async fn upload_name_and_destination_are_checked_before_any_data() {
     let app = app().await;
     fs::write(storage(&app).join("Photos/taken.jpg"), "x").unwrap();
     let taken = open(&app, "taken.jpg", 10, "fp").await;
@@ -414,7 +414,7 @@ async fn names_and_destinations_are_checked_before_any_data() {
 }
 
 #[tokio::test]
-async fn missing_folders_are_created_when_asked() {
+async fn upload_creates_missing_folders_when_asked() {
     let app = app().await;
     let body = json!({
         "path": "Trip/Day 1", "name": "a.jpg", "size": 3,
@@ -431,7 +431,7 @@ async fn missing_folders_are_created_when_asked() {
 }
 
 #[tokio::test]
-async fn an_empty_file_has_no_chunks() {
+async fn empty_file_upload_needs_no_chunks() {
     let app = app().await;
     let response = open(&app, "empty.txt", 0, "fp-empty").await;
     assert_eq!(response.json()["totalChunks"], 0);
@@ -447,7 +447,7 @@ async fn an_empty_file_has_no_chunks() {
 // ------------------------------------------------------------ ownership ---
 
 #[tokio::test]
-async fn sessions_belong_to_their_owner() {
+async fn uploads_are_private_to_their_owner() {
     let app = app().await;
     let bob = user(&app, "bob").await;
     let id = id_of(&open(&app, "mine.bin", 10, "fp").await);
@@ -476,7 +476,7 @@ async fn sessions_belong_to_their_owner() {
 }
 
 #[tokio::test]
-async fn public_visitors_upload_by_session_id() {
+async fn visitors_reach_their_upload_by_its_id() {
     let app = app().await;
     enable_public_uploads(&app).await;
     let body = json!({ "path": "Photos", "name": "pub.bin", "size": 5, "fingerprint": "fp" });
@@ -601,7 +601,7 @@ async fn small_files_upload_in_one_request() {
 // -------------------------------------------------------------- janitor ---
 
 #[tokio::test]
-async fn stale_sessions_and_orphaned_files_are_cleaned_up() {
+async fn stale_uploads_and_orphaned_files_are_cleaned_up() {
     let app = app().await;
     let stale = id_of(&open(&app, "stale.bin", 10, "fp-s").await);
     let fresh = id_of(&open(&app, "fresh.bin", 10, "fp-f").await);
@@ -648,7 +648,7 @@ async fn stale_sessions_and_orphaned_files_are_cleaned_up() {
 /// whatever the umask; existing items are left alone.
 #[cfg(unix)]
 #[tokio::test]
-async fn new_items_get_the_configured_modes() {
+async fn uploaded_items_get_the_configured_modes() {
     use std::os::unix::fs::PermissionsExt;
 
     let tmp = tempfile::tempdir().unwrap();

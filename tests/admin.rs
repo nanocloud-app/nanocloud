@@ -58,7 +58,7 @@ async fn user_id(app: &TestApp, name: &str) -> i64 {
 }
 
 #[tokio::test]
-async fn only_admins_reach_admin_routes() {
+async fn admin_routes_refuse_users_and_visitors() {
     let app = TestApp::new().with_admin().await;
     let user = app.user_session("bob", Role::User, Permissions::ALL).await;
     // Public access on: the anonymous visitor is a principal, but still no
@@ -138,7 +138,7 @@ async fn the_last_admin_cannot_be_demoted_disabled_or_deleted() {
 }
 
 #[tokio::test]
-async fn permission_changes_take_effect_immediately() {
+async fn user_permission_changes_apply_immediately() {
     let app = TestApp::new().with_admin().await;
     std::fs::write(app.state.storage.root().join("doomed.txt"), "x").unwrap();
     let bob = app.user_session("bob", Role::User, Permissions::NONE).await;
@@ -199,7 +199,7 @@ async fn permission_changes_take_effect_immediately() {
 }
 
 #[tokio::test]
-async fn accounts_are_created_renamed_reset_and_deleted() {
+async fn admin_can_create_rename_reset_and_delete_accounts() {
     let app = TestApp::new().with_admin().await;
 
     // Default permissions apply when none are given.
@@ -306,7 +306,7 @@ async fn accounts_are_created_renamed_reset_and_deleted() {
 }
 
 #[tokio::test]
-async fn settings_apply_at_once_and_are_validated() {
+async fn admin_settings_are_validated_and_apply_immediately() {
     let app = TestApp::new().with_admin().await;
     let defaults = app.get("/api/v1/admin/settings").await.json();
     assert_eq!(defaults["publicEnabled"], false);
@@ -370,7 +370,7 @@ async fn settings_apply_at_once_and_are_validated() {
 }
 
 #[tokio::test]
-async fn admins_see_and_end_any_session() {
+async fn admin_can_list_and_end_any_session() {
     let app = TestApp::new().with_admin().await;
     let bob = app.user_session("bob", Role::User, Permissions::NONE).await;
 
@@ -429,7 +429,7 @@ async fn admins_see_and_end_any_session() {
 }
 
 #[tokio::test]
-async fn overview_and_audit_paging() {
+async fn admin_overview_and_audit_log_paging() {
     let app = TestApp::new().with_admin().await;
     app.user_session("bob", Role::User, Permissions::NONE).await;
 
@@ -582,7 +582,7 @@ async fn a_backup_is_downloaded_checked_and_restored() {
 }
 
 #[tokio::test]
-async fn a_restore_refuses_what_is_not_a_backup() {
+async fn restoring_a_file_that_is_not_a_backup_is_refused() {
     let app = TestApp::new().with_admin().await;
     let response = post_bytes(&app, "/api/v1/admin/restore", b"not a backup", &[]).await;
     assert_eq!(

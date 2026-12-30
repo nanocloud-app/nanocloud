@@ -249,7 +249,7 @@ mod tests {
     }
 
     #[test]
-    fn listing() {
+    fn listing_puts_folders_first() {
         let (_dir, storage) = fixture();
         let entries = list(&storage, storage.root(), false).unwrap();
         assert_eq!(names(&entries), ["Music", "A.txt", "b.txt"]);
@@ -271,7 +271,7 @@ mod tests {
     }
 
     #[test]
-    fn create_rename_move_delete() {
+    fn library_create_rename_move_and_delete() {
         let (_dir, storage) = fixture();
         let created = create_dir(&storage, &rel("New")).unwrap();
         assert_eq!((created.kind, created.count), (Kind::Dir, Some(0)));
@@ -340,7 +340,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn symlinks() {
+    fn symlinks_are_listed_and_changed_safely() {
         use std::os::unix::fs::symlink;
         let (outside, _) = fixture();
         let (_dir, storage) = fixture();
@@ -365,7 +365,7 @@ mod tests {
     }
 
     #[test]
-    fn batches_keep_only_outermost_items() {
+    fn batch_selection_drops_items_inside_other_selected_ones() {
         let paths = ["a/b", "a", "a b", "a", "a/b/c", "c", "ab"]
             .map(rel)
             .to_vec();

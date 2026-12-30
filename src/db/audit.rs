@@ -221,7 +221,7 @@ mod tests {
     use crate::db::migrate;
 
     #[test]
-    fn records_entries() {
+    fn entries_record_actor_ip_and_a_shortened_target() {
         let mut conn = Connection::open_in_memory().unwrap();
         migrate::run_in_memory(&mut conn);
 
@@ -255,7 +255,7 @@ mod tests {
     }
 
     #[test]
-    fn query_filters_and_pages() {
+    fn audit_queries_filter_and_paginate() {
         let mut conn = Connection::open_in_memory().unwrap();
         migrate::run_in_memory(&mut conn);
         for action in [

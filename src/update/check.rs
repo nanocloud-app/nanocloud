@@ -124,7 +124,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn long_notes_are_cut() {
+    fn long_release_notes_are_shortened() {
         let release = Release {
             version: semver::Version::new(99, 0, 0),
             tag: "v99.0.0".into(),
@@ -142,7 +142,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn failures_are_cached_too() {
+    async fn failed_update_checks_are_cached_too() {
         // Nothing listens on port 9 of the loopback address.
         let check = UpdateCheck::new(Releases::new("http://127.0.0.1:9/repo", false));
         let first = check.latest().await;

@@ -76,7 +76,7 @@ fn form_urlencoded(text: &str) -> impl Iterator<Item = String> + '_ {
 // ---------------------------------------------------------------- basics
 
 #[tokio::test]
-async fn whole_file_with_validators() {
+async fn full_download_has_etag_and_last_modified() {
     let app = app().await;
     let response = app.get(FILM).await;
     assert_eq!(response.status, StatusCode::OK);
@@ -95,7 +95,7 @@ async fn whole_file_with_validators() {
 }
 
 #[tokio::test]
-async fn head_sends_headers_only() {
+async fn head_request_returns_headers_without_body() {
     let app = app().await;
     let request = Request::head(FILM).body(Body::empty()).unwrap();
     let response = app.send(request).await;
@@ -106,7 +106,7 @@ async fn head_sends_headers_only() {
 }
 
 #[tokio::test]
-async fn empty_files_are_fine() {
+async fn empty_files_download_correctly() {
     let app = app().await;
     let response = app.get(&content_url("empty.bin")).await;
     assert_eq!(response.status, StatusCode::OK);
@@ -115,7 +115,7 @@ async fn empty_files_are_fine() {
 }
 
 #[tokio::test]
-async fn folders_missing_files_and_bad_paths_are_refused() {
+async fn downloading_folders_missing_files_or_bad_paths_fails() {
     let app = app().await;
     let cases = [
         ("Videos", StatusCode::BAD_REQUEST),
@@ -134,7 +134,7 @@ async fn folders_missing_files_and_bad_paths_are_refused() {
 // ---------------------------------------------------------------- ranges
 
 #[tokio::test]
-async fn range_requests() {
+async fn byte_range_requests_return_partial_content() {
     let app = app().await;
     let bytes = video_bytes();
     // (Range header, expected Content-Range, expected slice)
@@ -165,7 +165,7 @@ async fn range_requests() {
 }
 
 #[tokio::test]
-async fn ranges_past_the_end_are_unsatisfiable() {
+async fn range_past_the_end_returns_416() {
     let app = app().await;
     for range in ["bytes=1000-", "bytes=5000-6000", "bytes=-0"] {
         let response = get_with(&app, FILM, &[(header::RANGE, range)]).await;
@@ -184,7 +184,7 @@ async fn ranges_past_the_end_are_unsatisfiable() {
 }
 
 #[tokio::test]
-async fn unusable_ranges_get_the_whole_file() {
+async fn invalid_or_multiple_ranges_return_the_whole_file() {
     let app = app().await;
     for range in ["bytes=0-1,5-6", "bytes=9-3", "lines=1-2", "garbage"] {
         let response = get_with(&app, FILM, &[(header::RANGE, range)]).await;
@@ -197,7 +197,7 @@ async fn unusable_ranges_get_the_whole_file() {
 // ---------------------------------------------------------------- conditional
 
 #[tokio::test]
-async fn revalidation_costs_a_304() {
+async fn unchanged_file_revalidates_with_304() {
     let app = app().await;
     let first = app.get(FILM).await;
     let etag = first.header("etag").unwrap().to_owned();
@@ -233,7 +233,7 @@ async fn revalidation_costs_a_304() {
 }
 
 #[tokio::test]
-async fn a_changed_file_is_not_resumed_from_the_old_version() {
+async fn resuming_a_changed_file_sends_the_new_file_in_full() {
     let app = app().await;
     let old_etag = app.get(FILM).await.header("etag").unwrap().to_owned();
 
@@ -266,7 +266,7 @@ async fn a_changed_file_is_not_resumed_from_the_old_version() {
 // ---------------------------------------------------------------- types & disposition
 
 #[tokio::test]
-async fn scriptable_files_are_never_shown_inline() {
+async fn html_and_svg_files_are_never_shown_inline() {
     let app = app().await;
     for (path, mime) in [
         ("page.html", "text/html; charset=utf-8"),
@@ -301,7 +301,7 @@ async fn download_flag_forces_attachment() {
 }
 
 #[tokio::test]
-async fn names_without_a_known_extension_are_sniffed() {
+async fn download_type_is_sniffed_for_unknown_extensions() {
     let app = app().await;
     let readme = app.get(&content_url("README")).await;
     assert_eq!(
@@ -322,7 +322,7 @@ async fn names_without_a_known_extension_are_sniffed() {
 }
 
 #[tokio::test]
-async fn non_ascii_names_are_encoded() {
+async fn non_ascii_download_names_are_encoded() {
     let app = app().await;
     let response = app.get(&content_url("Grüße 2024.txt")).await;
     assert_eq!(response.status, StatusCode::OK);
@@ -335,7 +335,7 @@ async fn non_ascii_names_are_encoded() {
 // ---------------------------------------------------------------- access
 
 #[tokio::test]
-async fn hidden_files_are_for_admins_only() {
+async fn only_admins_can_download_hidden_files() {
     let app = app().await;
     assert_eq!(
         app.get(&content_url(".hidden.txt")).await.status,
@@ -362,7 +362,7 @@ async fn hidden_files_are_for_admins_only() {
 }
 
 #[tokio::test]
-async fn public_visitors_need_public_access() {
+async fn visitors_can_download_only_with_public_access() {
     let app = app().await;
     let anonymous = [(header::COOKIE, "")];
     let response = get_with(&app, FILM, &anonymous).await;

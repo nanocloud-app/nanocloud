@@ -134,7 +134,7 @@ mod tests {
     }
 
     #[test]
-    fn round_trip_and_merge() {
+    fn preferences_are_saved_and_partial_updates_merged() {
         let (conn, id) = setup();
         assert_eq!(get(&conn, id).unwrap(), Preferences::default());
 
@@ -155,7 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn json_form() {
+    fn preferences_serialize_to_the_expected_json() {
         let prefs = Preferences {
             theme: Some(Theme::System),
             sort: Some(SortOrder::DateAsc),

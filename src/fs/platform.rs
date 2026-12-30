@@ -189,7 +189,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn never_overwrites() {
+    fn rename_never_overwrites_a_file() {
         let dir = tempfile::tempdir().unwrap();
         let (a, b) = (dir.path().join("a"), dir.path().join("b"));
         fs::write(&a, "a").unwrap();
@@ -207,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn case_only_rename() {
+    fn rename_can_change_only_the_letter_case() {
         let dir = tempfile::tempdir().unwrap();
         let lowercase = dir.path().join("a");
         let uppercase = dir.path().join("A");
@@ -225,7 +225,7 @@ mod tests {
     }
 
     #[test]
-    fn same_item_recognizes_hard_links() {
+    fn hard_links_are_recognized_as_the_same_item() {
         let dir = tempfile::tempdir().unwrap();
         let original = dir.path().join("original");
         let link = dir.path().join("link");
@@ -248,7 +248,7 @@ mod tests {
     }
 
     #[test]
-    fn folders_too() {
+    fn rename_never_overwrites_a_folder() {
         let dir = tempfile::tempdir().unwrap();
         let (a, b) = (dir.path().join("a"), dir.path().join("b"));
         fs::create_dir(&a).unwrap();
@@ -263,7 +263,7 @@ mod tests {
     }
 
     #[test]
-    fn fallback_never_overwrites_either() {
+    fn fallback_rename_never_overwrites() {
         let dir = tempfile::tempdir().unwrap();
         let (a, b) = (dir.path().join("a"), dir.path().join("b"));
         fs::write(&a, "a").unwrap();
@@ -278,7 +278,7 @@ mod tests {
     }
 
     #[test]
-    fn preallocation_sets_the_length() {
+    fn preallocating_sets_the_file_length() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("big.part");
         let file = File::create(&path).unwrap();
@@ -292,7 +292,7 @@ mod tests {
     }
 
     #[test]
-    fn missing_source() {
+    fn renaming_a_missing_file_is_not_found() {
         let dir = tempfile::tempdir().unwrap();
         let err = rename_noreplace(&dir.path().join("nope"), &dir.path().join("x")).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
