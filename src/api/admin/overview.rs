@@ -11,12 +11,14 @@ use crate::{
     db::{
         audit::{self, LoggedEntry},
         sessions::{self, Whose},
+        settings,
         uploads::{self, Summary},
         users::{self, Role},
     },
     error::{AppError, AppResult},
     fs::disk::DiskUsage,
     state::AppState,
+    thumbs::Status,
     version::{self, InstallType},
 };
 
@@ -35,6 +37,28 @@ pub struct Overview {
     uploads: Summary,
     active_sessions: usize,
     users: UserCounts,
+    thumbnails: Thumbnails,
+}
+
+#[derive(Serialize)]
+pub struct Thumbnails {
+    enabled: bool,
+    helper: Helper,
+}
+
+/// What the thumbnail helper is doing.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Helper {
+    /// Thumbnails are turned off.
+    Off,
+    /// None is running; one starts when there is work.
+    Idle,
+    Running,
+    /// It failed too often; nothing is made for a while.
+    Paused,
+    /// The program file was replaced.
+    RestartNeeded,
 }
 
 #[derive(Serialize)]
@@ -49,7 +73,7 @@ pub struct UserCounts {
 pub async fn overview(State(state): State<AppState>, _: Admin) -> AppResult<axum::Json<Overview>> {
     let now = clock::now_unix();
     let idle_cutoff = now - session::IDLE_TIMEOUT.as_secs() as i64;
-    let (uploads, active_sessions, users) = state
+    let (uploads, active_sessions, users, thumbnails) = state
         .db
         .read(move |conn| -> rusqlite::Result<_> {
             let all = users::list(conn)?;
@@ -59,9 +83,17 @@ pub async fn overview(State(state): State<AppState>, _: Admin) -> AppResult<axum
                 disabled: all.iter().filter(|user| user.disabled).count(),
             };
             let active = sessions::list_active(conn, Whose::Everyone, now, idle_cutoff)?.len();
-            Ok((uploads::summary(conn)?, active, users))
+            let thumbnails = settings::THUMBNAILS.get(conn)?;
+            Ok((uploads::summary(conn)?, active, users, thumbnails))
         })
         .await?;
+    let helper = match state.thumbnails.status() {
+        _ if !thumbnails => Helper::Off,
+        Status::Idle => Helper::Idle,
+        Status::Running { .. } => Helper::Running,
+        Status::Paused { .. } => Helper::Paused,
+        Status::RestartNeeded => Helper::RestartNeeded,
+    };
     Ok(axum::Json(Overview {
         version: version::VERSION,
         install_type: version::install_type(),
@@ -72,6 +104,10 @@ pub async fn overview(State(state): State<AppState>, _: Admin) -> AppResult<axum
         uploads,
         active_sessions,
         users,
+        thumbnails: Thumbnails {
+            enabled: thumbnails,
+            helper,
+        },
     }))
 }
 

@@ -73,6 +73,7 @@ fn api_v1() -> Router<AppState> {
         .route("/fs/delete", post(fs::delete))
         // `get` also answers HEAD (headers only).
         .route("/files/content", get(files::content))
+        .route("/files/thumbnail", get(files::thumbnail))
         .route("/uploads", post(uploads::open))
         .route(
             "/uploads/file",
