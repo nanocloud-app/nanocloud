@@ -39,6 +39,11 @@ use std::time::Duration;
 /// keep their size.
 pub const EDGE: u32 = 384;
 
+/// Part of a thumbnail's URL, next to the file's size and time. Raise it when
+/// the output changes (size, cut, quality), or browsers keep showing the old
+/// thumbnails they cached. The frontend has the same number.
+pub const REVISION: u32 = 1;
+
 /// Quality of JPEG thumbnails, which are typically 10–30 KB.
 pub const JPEG_QUALITY: u8 = 80;
 
@@ -55,3 +60,13 @@ pub const MAX_WAIT: Duration = Duration::from_secs(60);
 /// Largest encoded thumbnail. A square of [`EDGE`] pixels stays well below
 /// this even as an uncompressed PNG, so anything larger is a bug.
 pub const MAX_OUTPUT_BYTES: usize = 1024 * 1024;
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_frontend_has_the_same_revision() {
+        let constants = include_str!("../../web/assets/js/constants.js");
+        let line = format!("export const THUMBNAIL_REVISION = {};", super::REVISION);
+        assert!(constants.contains(&line));
+    }
+}

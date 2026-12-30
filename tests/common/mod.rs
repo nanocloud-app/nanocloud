@@ -30,6 +30,7 @@ use nanocloud::{
     db::users::{self, NewUser, Role},
     perms::Permissions,
     state::AppState,
+    thumbs::{Thumbnailer, ThumbnailerConfig},
     update::{check::UpdateCheck, github::Releases},
     web::{Frontend, Mode},
 };
@@ -186,6 +187,15 @@ impl TestApp {
     /// instead of GitHub.
     pub fn with_releases(mut self, api_url: &str) -> Self {
         self.state.updates = Arc::new(UpdateCheck::new(Releases::new(api_url, false)));
+        self.router = nanocloud::build_app(self.state.clone());
+        self
+    }
+
+    /// Makes thumbnails as `config` says. Tests that need them must call
+    /// this: the server's default starts the running program, which here is
+    /// the test itself.
+    pub fn with_thumbnails(mut self, config: ThumbnailerConfig) -> Self {
+        self.state.thumbnails = Arc::new(Thumbnailer::new(config));
         self.router = nanocloud::build_app(self.state.clone());
         self
     }

@@ -90,6 +90,13 @@ export const VIEW_MODE_LIST = 'list';
 export const VIEW_MODE_STORAGE_KEY = 'nanocloud-view-mode';
 
 // =====================================
+// THUMBNAILS
+// =====================================
+
+/** Part of thumbnail URLs; the server has the same number. */
+export const THUMBNAIL_REVISION = 1;
+
+// =====================================
 // KEYBOARD SHORTCUTS
 // =====================================
 

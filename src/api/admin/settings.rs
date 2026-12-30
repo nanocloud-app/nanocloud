@@ -45,6 +45,8 @@ pub struct Settings {
     audit_retention_days: u64,
     /// The Info dialog may ask GitHub whether a newer version exists.
     update_check: bool,
+    /// Photos show a small preview in the grid view.
+    thumbnails: bool,
 }
 
 impl Settings {
@@ -61,6 +63,7 @@ impl Settings {
                 .get(conn)?,
             audit_retention_days: settings::AUDIT_RETENTION_DAYS.get(conn)?,
             update_check: settings::UPDATE_CHECK.get(conn)?,
+            thumbnails: settings::THUMBNAILS.get(conn)?,
         })
     }
 }
@@ -90,6 +93,8 @@ pub struct Patch {
     audit_retention_days: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     update_check: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thumbnails: Option<bool>,
 }
 
 /// The audit log is kept up to 10 years (or forever, with 0).
@@ -153,7 +158,8 @@ impl Patch {
             settings::AUDIT_RETENTION_DAYS,
             self.audit_retention_days,
         )?;
-        set(conn, settings::UPDATE_CHECK, self.update_check)
+        set(conn, settings::UPDATE_CHECK, self.update_check)?;
+        set(conn, settings::THUMBNAILS, self.thumbnails)
     }
 }
 
@@ -171,6 +177,7 @@ pub async fn update(
     Json(patch): Json<Patch>,
 ) -> AppResult<axum::Json<Settings>> {
     patch.validate()?;
+    let thumbnails_off = patch.thumbnails == Some(false);
     let settings = state
         .db
         .write(move |tx| -> rusqlite::Result<Settings> {
@@ -186,5 +193,9 @@ pub async fn update(
             Settings::read(tx)
         })
         .await?;
+    // Waiting requests are answered and the helper ends now, not later.
+    if thumbnails_off {
+        state.thumbnails.switch_off().await;
+    }
     Ok(axum::Json(settings))
 }

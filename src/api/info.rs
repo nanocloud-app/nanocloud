@@ -1,5 +1,5 @@
 //! `GET /api/v1/info` — what is running: version, frontend build, install
-//! type and optional features.
+//! type and which optional features are on.
 //!
 //! Open pages poll this to notice that the server was updated underneath
 //! them (the "NanoCloud was updated — reload" banner).
@@ -36,7 +36,7 @@ pub struct Info {
     pub capabilities: Capabilities,
 }
 
-/// Optional compile-time features.
+/// Optional features, as currently enabled.
 #[derive(Serialize)]
 pub struct Capabilities {
     pub thumbnails: bool,
@@ -48,7 +48,9 @@ pub async fn info(State(state): State<AppState>) -> AppResult<impl IntoResponse>
         build: state.web.build()?,
         install_type: version::install_type(),
         platform: version::platform(),
-        capabilities: Capabilities { thumbnails: false },
+        capabilities: Capabilities {
+            thumbnails: state.db.read(|conn| settings::THUMBNAILS.get(conn)).await?,
+        },
     };
     // Must never come from a cache: its whole point is to detect changes.
     Ok((

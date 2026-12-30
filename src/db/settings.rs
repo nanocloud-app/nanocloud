@@ -70,6 +70,10 @@ pub const AUDIT_RETENTION_DAYS: Setting<u64> = Setting::new("audit_retention_day
 /// outgoing request NanoCloud ever makes, and only when asked).
 pub const UPDATE_CHECK: Setting<bool> = Setting::new("update_check", || true);
 
+/// Whether photos get thumbnails in the grid view. Making them costs some CPU
+/// time, at the lowest priority (see [`crate::thumbs`]).
+pub const THUMBNAILS: Setting<bool> = Setting::new("thumbnails", || true);
+
 /// SHA-256 (hex) of the one-time token that authorizes first-run setup.
 /// `None` once setup is complete. See [`crate::auth::setup`].
 pub const SETUP_TOKEN_HASH: Setting<Option<String>> = Setting::new("setup_token_hash", || None);
