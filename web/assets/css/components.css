@@ -189,12 +189,13 @@
   align-items: center;
   gap: var(--space-4);
   min-height: 56px;
-  /* The contents line up with the page content below: every page uses the
-     same 1200px column (see .container); the background stays full width. */
-  --site-w: 1200px;
-  --site-pad: var(--space-4);
+  /* The contents line up with the page column below (see variables.css);
+     the background stays full width. */
   padding: var(--space-2)
-    max(var(--space-4), calc((100% - var(--site-w)) / 2 + var(--site-pad)));
+    max(var(--space-4),
+      calc(100% - var(--column-start) - var(--column-width) + var(--space-4)))
+    var(--space-2)
+    calc(var(--column-start) + var(--space-4));
   background: var(--gradient-primary-alt);
   color: white;
   box-shadow: var(--shadow-md);

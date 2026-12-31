@@ -135,6 +135,13 @@
   --space-16: 4rem;
   --space-20: 5rem;
 
+  /* ── Page column ──
+     The header's contents, the tabs and the content share one column. Its
+     left edge is placed by 100vw, which counts the scrollbar, so it stays
+     put whether or not the page scrolls. */
+  --column-width: 1200px;
+  --column-start: max(0px, calc((100vw - var(--column-width)) / 2));
+
   /* ── Border Radius ── */
   --radius-sm:   0.25rem;
   --radius-md:   0.375rem;

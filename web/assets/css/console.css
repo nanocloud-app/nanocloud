@@ -16,7 +16,7 @@
 .console-tabs {
   display: flex;
   gap: var(--space-1);
-  padding: 0 max(var(--space-4), calc((100% - 1200px) / 2 + var(--space-4)));
+  padding: 0 var(--space-4) 0 calc(var(--column-start) + var(--space-4));
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
@@ -57,8 +57,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  max-width: 1200px; /* the same column as the file page's .container */
-  margin: 0 auto;
+  max-width: var(--column-width);
+  margin-left: var(--column-start);
   padding: var(--space-6) var(--space-4);
 }
 
@@ -81,9 +81,14 @@
   gap: var(--space-6);
 }
 
-/* The shown tab slides in; fadeIn is in utilities.css. */
+/* The shown tab fades in. It starts half visible: from nothing, every switch
+   would flash the page blank. */
 .console-panel:not([hidden]) {
-  animation: fadeIn var(--transition-normal) both;
+  animation: panelFadeIn var(--transition-normal);
+}
+
+@keyframes panelFadeIn {
+  from { opacity: 0.5; }
 }
 
 .console-card {

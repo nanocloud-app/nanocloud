@@ -49,8 +49,13 @@ export function init() {
 export async function show() {
   nextBefore = null;
   tbody = h('tbody');
+  const list = tbody;
   // Nothing is older than a list that has not loaded yet.
   document.getElementById('auditMoreBtn').hidden = true;
+  // The old table stays until the new entries are here: emptying it first
+  // would collapse the page and make it jump.
+  await withBusy(null, loadPage);
+  if (list !== tbody) return;
   fill(document.getElementById('auditList'),
     h('div', { className: 'console-table-wrap' },
       h('table', { className: 'console-table console-table-dense console-table-stack' },
@@ -62,11 +67,10 @@ export async function show() {
           h('th', {}, 'Details'),
           h('th', {}, 'IP address'),
         )),
-        tbody,
+        list,
       ),
     ),
   );
-  await withBusy(null, loadPage);
 }
 
 /** Appends the next page of entries. */

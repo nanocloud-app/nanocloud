@@ -4,8 +4,8 @@
 
 /* Container */
 .container {
-  max-width: 1200px;
-  margin: 0 auto;
+  max-width: var(--column-width);
+  margin-left: var(--column-start);
   padding: var(--space-4);
 }
 
@@ -62,14 +62,16 @@ body:not(.console-page) .site-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  box-shadow: var(--shadow-lg);
   z-index: var(--z-sticky);
   transform: translateY(-100%);
   transition: transform var(--transition-normal);
 }
 
+/* The shadow only while shown: parked above the screen, it would reach down
+   onto the header. */
 .selection-bar.visible {
   transform: translateY(0);
+  box-shadow: var(--shadow-lg);
 }
 
 .selection-info {
