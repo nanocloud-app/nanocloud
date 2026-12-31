@@ -84,23 +84,16 @@ fn init_logging(to_stderr: bool) {
 /// this is for builds against glibc (e.g. `cargo install` on a Pi).
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 mod glibc {
-    use std::ffi::c_int;
-
-    /// `M_MMAP_THRESHOLD` from glibc's `<malloc.h>`.
-    const M_MMAP_THRESHOLD: c_int = -3;
     /// Allocations from this size on get their own mapping (glibc starts
     /// at 128 KiB; this keeps mid-sized I/O buffers on the heap).
-    const THRESHOLD: c_int = 1024 * 1024;
+    const THRESHOLD: libc::c_int = 1024 * 1024;
 
-    unsafe extern "C" {
-        fn mallopt(param: c_int, value: c_int) -> c_int;
-    }
-
+    #[allow(unsafe_code)]
     pub fn keep_large_allocations_returnable() {
         // SAFETY: `mallopt` only changes allocator settings; it is called
         // before any other thread exists, with a documented parameter.
         unsafe {
-            mallopt(M_MMAP_THRESHOLD, THRESHOLD);
+            libc::mallopt(libc::M_MMAP_THRESHOLD, THRESHOLD);
         }
     }
 }

@@ -31,18 +31,18 @@ const IDLE: u64 = 0;
 
 /// Serves requests until the input ends.
 ///
-/// This lowers the priority of the whole process, so only the helper command
-/// calls it.
+/// On Unix this lowers the priority of the whole process, so only the helper
+/// command calls it. On Windows the server starts the helper in the idle
+/// priority class instead.
 pub fn run(input: impl Read, output: impl Write, cpu_budget: Duration) -> io::Result<()> {
     // First, while there is only one thread: on Linux the priority belongs
     // to a thread, and the threads it starts later inherit it.
+    #[cfg(unix)]
     lower_priority();
     // Started through /proc/self/exe it would show as "exe" in `top`.
     #[cfg(target_os = "linux")]
-    // SAFETY: the name is a NUL-terminated string; only this thread's name
-    // changes.
-    unsafe {
-        libc::prctl(libc::PR_SET_NAME, c"nanocloud-thumb".as_ptr());
+    if let Err(error) = rustix::thread::set_name(c"nanocloud-thumb") {
+        tracing::debug!(%error, "could not name the process");
     }
     let job_started = Arc::new(AtomicU64::new(IDLE));
     watch(Arc::clone(&job_started), cpu_budget)?;
@@ -101,40 +101,22 @@ fn test_hooks(data: &[u8]) {
 
 #[cfg(unix)]
 fn lower_priority() {
-    // SAFETY: only changes the scheduling priority of this process.
-    if unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 19) } != 0 {
-        tracing::debug!(error = %io::Error::last_os_error(), "could not lower the priority");
-    }
-}
-
-#[cfg(windows)]
-fn lower_priority() {
-    use windows_sys::Win32::System::Threading::{
-        GetCurrentProcess, IDLE_PRIORITY_CLASS, SetPriorityClass,
-    };
-    // SAFETY: the current-process handle is always valid; only the
-    // scheduling priority changes.
-    if unsafe { SetPriorityClass(GetCurrentProcess(), IDLE_PRIORITY_CLASS) } == 0 {
-        tracing::debug!(error = %io::Error::last_os_error(), "could not lower the priority");
+    if let Err(error) = rustix::process::setpriority_process(None, 19) {
+        tracing::debug!(%error, "could not lower the priority");
     }
 }
 
 /// CPU time this process has used so far, in all its threads.
 #[cfg(unix)]
 fn cpu_time() -> Duration {
-    // SAFETY: a zeroed timespec is valid, and the pointer is to one that
-    // outlives the call.
-    unsafe {
-        let mut time: libc::timespec = std::mem::zeroed();
-        if libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut time) != 0 {
-            return Duration::ZERO;
-        }
-        Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
-    }
+    use rustix::time::{ClockId, clock_gettime};
+    let time = clock_gettime(ClockId::ProcessCPUTime);
+    Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
 }
 
 /// CPU time this process has used so far, in all its threads.
 #[cfg(windows)]
+#[allow(unsafe_code)]
 fn cpu_time() -> Duration {
     use windows_sys::Win32::{
         Foundation::FILETIME,
