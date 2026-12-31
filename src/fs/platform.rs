@@ -160,12 +160,11 @@ fn is_same_item(a: &Path, b: &Path) -> bool {
 }
 
 #[cfg(windows)]
-fn windows_file_identity(path: &Path) -> Option<(u32, u64)> {
-    use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+fn windows_file_identity(path: &Path) -> Option<(u64, u64)> {
+    use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-        FILE_READ_ATTRIBUTES, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-        GetFileInformationByHandle,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
     };
 
     let file = std::fs::OpenOptions::new()
@@ -175,13 +174,9 @@ fn windows_file_identity(path: &Path) -> Option<(u32, u64)> {
         .open(path)
         .ok()?;
 
-    let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
-        return None;
-    }
-
-    let file_index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
-    (file_index != 0).then_some((info.dwVolumeSerialNumber, file_index))
+    let info = winapi_util::file::information(&file).ok()?;
+    let file_index = info.file_index();
+    (file_index != 0).then_some((info.volume_serial_number(), file_index))
 }
 
 #[cfg(test)]

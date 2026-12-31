@@ -246,10 +246,10 @@ way of the server's real work, and survive broken or hostile files.
   binary, run as `nanocloud thumbnail-worker` (an internal command, left
   out of the help; on Linux `top` shows it as `nanocloud-thumb`). Release
   builds abort on a panic, and a bad file can make a decoder loop or run
-  out of memory; a process can be killed and started again. It lowers its
-  CPU priority as far as it can (nice 19; the idle class on Windows). It
-  starts with the first request and ends after 5 quiet minutes, which
-  gives its memory back.
+  out of memory; a process can be killed and started again. It runs at the
+  lowest CPU priority: nice 19, which it sets itself, or on Windows the
+  idle class, which the server starts it in. It starts with the first
+  request and ends after 5 quiet minutes, which gives its memory back.
 - **Bytes over pipes.** The server reads the file and sends its content to
   the helper, which answers with the thumbnail (`thumbs::protocol`). The
   helper gets no paths and opens no files, so every path and permission

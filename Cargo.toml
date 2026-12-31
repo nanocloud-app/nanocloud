@@ -88,12 +88,15 @@ ureq = { version = "3", default-features = false, features = ["rustls-no-provide
 # access(2) and the process identity for the storage checks, see fs::access
 # and `nanocloud doctor`.
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["fs", "process"] }
+rustix = { version = "1", features = ["fs", "process", "thread", "time"] }
 # User and group names for `nanocloud doctor` (getpwuid_r, getgrgid_r: also
 # LDAP/NIS accounts and macOS Directory Services).
+nix = { version = "0.32", default-features = false, features = ["user"] }
+# `mallopt` (see main.rs) and `O_NONBLOCK`.
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+winapi-util = "0.1"
 # Trust the Windows certificate store instead of the bundled roots, so
 # networks that re-sign HTTPS with a corporate root installed in Windows
 # don't fail the updater.
@@ -106,6 +109,11 @@ tower = { version = "0.5", features = ["util"] }
 tokio = { version = "1", features = ["test-util"] }
 http-body-util = "0.1"
 tempfile = "3"
+
+# `unsafe` is an error. The places that need it say so with
+# `#[allow(unsafe_code)]`; prefer a crate's safe API to adding another.
+[lints.rust]
+unsafe_code = "deny"
 
 # Argon2 is unusably slow without optimizations (seconds per hash), which
 # would make every login in the test suite crawl. Optimize just the hashing

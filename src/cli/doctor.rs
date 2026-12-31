@@ -375,7 +375,7 @@ fn print_advice(storage: &Path, running_as_root: bool) {
 mod identity {
     //! The process's user and groups, with names where they can be found.
 
-    use std::{collections::HashMap, ffi::CStr, sync::Mutex};
+    use std::{collections::HashMap, sync::Mutex};
 
     use rustix::{
         fs::Mode,
@@ -475,56 +475,14 @@ mod identity {
         }
     }
 
-    /// Up to 1 MiB for one entry (groups with many members are long).
-    const MAX_BUFFER: usize = 1 << 20;
-
     fn passwd_name(uid: u32) -> Option<String> {
-        let mut buf = vec![0 as libc::c_char; 1024];
-        loop {
-            // SAFETY: an all-zero `passwd` is a valid value (null pointers
-            // and zero ids); it is only read after a successful call.
-            let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
-            let mut result: *mut libc::passwd = std::ptr::null_mut();
-            // SAFETY: every pointer is valid for the call and `buf.len()` is
-            // the buffer's real size; the strings `entry` points to live in
-            // `buf`, which outlives their use below.
-            let rc = unsafe {
-                libc::getpwuid_r(uid, &mut entry, buf.as_mut_ptr(), buf.len(), &mut result)
-            };
-            if rc == libc::ERANGE && buf.len() < MAX_BUFFER {
-                buf.resize(buf.len() * 4, 0);
-                continue;
-            }
-            if rc != 0 || result.is_null() || entry.pw_name.is_null() {
-                return None;
-            }
-            // SAFETY: on success `pw_name` is a NUL-terminated string in `buf`.
-            let name = unsafe { CStr::from_ptr(entry.pw_name) };
-            return Some(name.to_string_lossy().into_owned());
-        }
+        let user = nix::unistd::User::from_uid(uid.into()).ok()??;
+        Some(user.name)
     }
 
     fn group_entry_name(gid: u32) -> Option<String> {
-        let mut buf = vec![0 as libc::c_char; 4096];
-        loop {
-            // SAFETY: as in `passwd_name`.
-            let mut entry: libc::group = unsafe { std::mem::zeroed() };
-            let mut result: *mut libc::group = std::ptr::null_mut();
-            // SAFETY: as in `passwd_name`.
-            let rc = unsafe {
-                libc::getgrgid_r(gid, &mut entry, buf.as_mut_ptr(), buf.len(), &mut result)
-            };
-            if rc == libc::ERANGE && buf.len() < MAX_BUFFER {
-                buf.resize(buf.len() * 4, 0);
-                continue;
-            }
-            if rc != 0 || result.is_null() || entry.gr_name.is_null() {
-                return None;
-            }
-            // SAFETY: on success `gr_name` is a NUL-terminated string in `buf`.
-            let name = unsafe { CStr::from_ptr(entry.gr_name) };
-            return Some(name.to_string_lossy().into_owned());
-        }
+        let group = nix::unistd::Group::from_gid(gid.into()).ok()??;
+        Some(group.name)
     }
 
     #[cfg(test)]

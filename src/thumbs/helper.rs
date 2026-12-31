@@ -64,7 +64,10 @@ impl Helper {
         #[cfg(unix)]
         command.arg0("nanocloud").process_group(0);
         #[cfg(windows)]
-        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+        {
+            use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, IDLE_PRIORITY_CLASS};
+            command.creation_flags(CREATE_NO_WINDOW | IDLE_PRIORITY_CLASS);
+        }
 
         let mut child = command.spawn()?;
         let (Some(input), Some(mut output)) = (child.stdin.take(), child.stdout.take()) else {
