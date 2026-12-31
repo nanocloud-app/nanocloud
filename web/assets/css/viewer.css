@@ -28,10 +28,6 @@ html.viewer-open body {
   --viewer-gutter: calc(var(--viewer-nav-w) + 2 * var(--viewer-nav-inset));
 }
 
-.viewer[hidden] {
-  display: none;
-}
-
 /* ── Bar ── */
 
 .viewer-bar {
@@ -91,10 +87,6 @@ html.viewer-open body {
   color: inherit;
   font-size: 20px;
   cursor: pointer;
-}
-
-.viewer-btn[hidden] {
-  display: none;
 }
 
 /* Only where the bar leaves actions out (responsive.css). */
@@ -162,10 +154,6 @@ html.viewer-open body {
 
 .viewer-nav:hover {
   background: rgba(0, 0, 0, 0.75);
-}
-
-.viewer-nav[hidden] {
-  display: none;
 }
 
 .viewer-prev {
@@ -309,10 +297,6 @@ html.viewer-open body {
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   color: var(--viewer-stage-muted);
   font-family: var(--font-family-primary);
-}
-
-.viewer-text-more[hidden] {
-  display: none;
 }
 
 .viewer-text-more p {
