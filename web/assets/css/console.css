@@ -81,10 +81,6 @@
   gap: var(--space-6);
 }
 
-.console-panel[hidden] {
-  display: none;
-}
-
 /* The shown tab slides in; fadeIn is in utilities.css. */
 .console-panel:not([hidden]) {
   animation: fadeIn var(--transition-normal) both;
@@ -324,10 +320,6 @@
   background: var(--color-error-bg);
   color: var(--color-error-text);
   font-size: var(--font-size-sm);
-}
-
-.console-error[hidden] {
-  display: none;
 }
 
 /* ----- Tables ----- */

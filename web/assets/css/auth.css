@@ -76,10 +76,6 @@
   flex-direction: column;
 }
 
-.auth-field[hidden] {
-  display: none;
-}
-
 .auth-form label {
   margin: var(--space-3) 0 var(--space-1);
   font-size: var(--font-size-sm);

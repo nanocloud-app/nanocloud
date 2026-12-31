@@ -15,6 +15,11 @@
   padding: 0;
 }
 
+/* The `hidden` attribute wins over a class that sets `display` (.btn). */
+[hidden] {
+  display: none !important;
+}
+
 /* HTML base */
 html {
   overflow-x: clip;

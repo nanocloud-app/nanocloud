@@ -238,10 +238,6 @@
   display: none;
 }
 
-.site-nav [hidden] {
-  display: none !important;
-}
-
 .nav-group {
   position: relative;
   min-width: 0;

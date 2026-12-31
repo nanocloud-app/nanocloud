@@ -49,6 +49,8 @@ export function init() {
 export async function show() {
   nextBefore = null;
   tbody = h('tbody');
+  // Nothing is older than a list that has not loaded yet.
+  document.getElementById('auditMoreBtn').hidden = true;
   fill(document.getElementById('auditList'),
     h('div', { className: 'console-table-wrap' },
       h('table', { className: 'console-table console-table-dense console-table-stack' },
@@ -69,8 +71,11 @@ export async function show() {
 
 /** Appends the next page of entries. */
 async function loadPage() {
+  const list = tbody;
   const action = document.getElementById('auditAction').value || undefined;
   const page = await adminAuditLog({ before: nextBefore ?? undefined, action, limit: PAGE_SIZE });
+  // `show` replaced the list meanwhile: this answer belongs to the old one.
+  if (list !== tbody) return;
   nextBefore = page.nextBefore ?? null;
   document.getElementById('auditMoreBtn').hidden = nextBefore === null;
 
