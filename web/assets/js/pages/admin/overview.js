@@ -13,6 +13,11 @@ import { h, fill, withBusy, duration, dateTime, sessionsTable } from '../console
 export function init() {
   const refresh = document.getElementById('overviewRefreshBtn');
   refresh.addEventListener('click', () => withBusy(refresh, show));
+  // Empty figures hold their room, so the sessions below do not jump when
+  // the first answer arrives.
+  fill(document.getElementById('overviewStats'),
+    ['Version', 'Running for', 'Storage', 'Users', 'Active sessions', 'Unfinished uploads',
+      'Thumbnails'].map(label => stat(label, '—', '\u00a0', label === 'Storage' ? 0 : null)));
 }
 
 export async function show() {
