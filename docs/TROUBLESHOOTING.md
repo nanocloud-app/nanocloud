@@ -228,8 +228,9 @@ backup).
 **After a restore, NanoCloud listens on another port, or finds no files.**
 The backup's `config.toml` replaced the current one, with its own `port`,
 `bind` and `storage_dir`. Edit `config.toml` and restart NanoCloud. To
-restore the database only, use `--keep-config` (`?keepConfig=true` over
-the API). What the restore replaced is in `backups/pre-restore-<time>.zip`.
+restore the database only, use `--keep-config` (a restore over the API
+always does). What the restore replaced is in
+`backups/pre-restore-<time>.zip`.
 
 **`restore failed, starting on the current data: …`** in the log, after
 a restore over the API. The backup could not be put in place (often a

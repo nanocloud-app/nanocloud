@@ -42,12 +42,12 @@ the version (`nanocloud --version`) and the steps to reproduce.
   copied database or backup does not let anyone log in. A backup still
   holds every account name and the audit log, so keep it private. Only
   administrators can download or restore one over the API.
-- **Restoring over the API asks for the password again.** A restore can
-  replace every account and `config.toml`, so a borrowed or stolen session
-  is not enough. It does not limit the administrator: one who restores a
-  backup can set anything `config.toml` holds, including the storage
-  folder. `nanocloud restore` asks for no password, as it already needs
-  access to the data directory.
+- **A restore over the API keeps `config.toml`.** It says where files are
+  stored and how the server listens, which is for whoever runs the host,
+  not for administrators of NanoCloud. Such a restore replaces the database
+  only, and asks for the administrator's password again.
+  `nanocloud restore` can replace `config.toml` too, and asks for no
+  password, as it already needs access to the data directory.
 - **First-run setup** needs a one-time token (128 random bits). It is
   printed to the console or log of the server, so a neighbour on the
   network cannot claim a fresh installation first. It stops working once

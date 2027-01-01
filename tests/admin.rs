@@ -539,23 +539,17 @@ async fn a_backup_is_downloaded_checked_and_restored() {
     let response = post_bytes(&app, "/api/v1/admin/restore/check", &backup, &[]).await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.text());
     let summary = response.json();
-    assert_eq!(summary["replacesConfig"], true);
+    // The backup holds a config.toml, but a restore over the API keeps the
+    // current one.
+    assert_eq!(summary["replacesConfig"], false);
     assert_eq!(summary["manifest"]["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(summary["schemaFrom"], summary["schemaTo"]);
     assert!(summary["warnings"].is_array());
-    let response = post_bytes(
-        &app,
-        "/api/v1/admin/restore/check?keepConfig=true",
-        &backup,
-        &[],
-    )
-    .await;
-    assert_eq!(response.json()["replacesConfig"], false);
     user_id(&app, "bob").await;
 
     let response = post_restore(&app, &backup, common::ADMIN_PASSWORD).await;
     assert_eq!(response.status, StatusCode::ACCEPTED, "{}", response.text());
-    assert_eq!(response.json()["replacesConfig"], true);
+    assert_eq!(response.json()["replacesConfig"], false);
     let response = post_restore(&app, &backup, common::ADMIN_PASSWORD).await;
     assert_eq!(response.status, StatusCode::CONFLICT, "{}", response.text());
     assert_eq!(
@@ -591,8 +585,42 @@ async fn a_backup_is_downloaded_checked_and_restored() {
     );
 }
 
-/// A session alone cannot restore: the password of the admin asking is
-/// needed, and wrong guesses are throttled.
+/// `config.toml` holds host settings, which an admin of the application
+/// must not change: a restore over the API leaves it as it is.
+#[tokio::test]
+async fn a_restore_over_the_api_keeps_the_current_config() {
+    let app = TestApp::new().with_admin().await;
+    let config = app.data_dir().join("config.toml");
+    let storage = app.state.config.storage_dir.clone();
+    // The backup's copy moves the storage and changes the network settings.
+    std::fs::write(
+        &config,
+        "storage_dir = \"elsewhere\"\ntrusted_proxies = [\"0.0.0.0/0\"]\nport = 9000\n",
+    )
+    .unwrap();
+    let backup = app.get("/api/v1/admin/backup").await.body.to_vec();
+    let current = "port = 9100\n";
+    std::fs::write(&config, current).unwrap();
+
+    // Asking for the backup's copy changes nothing.
+    for uri in [
+        "/api/v1/admin/restore/check?keepConfig=false",
+        "/api/v1/admin/restore?keepConfig=false",
+    ] {
+        let password = BASE64.encode(common::ADMIN_PASSWORD);
+        let extra = [("x-current-password", password.as_str())];
+        let response = post_bytes(&app, uri, &backup, &extra).await;
+        assert!(response.status.is_success(), "{}", response.text());
+        assert_eq!(response.json()["replacesConfig"], false, "{uri}");
+    }
+
+    let app = app.restart_with_restore();
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), current);
+    assert_eq!(app.state.config.storage_dir, storage);
+}
+
+/// A restore needs the password of the admin asking, not only their
+/// session, and wrong guesses are throttled.
 #[tokio::test]
 async fn a_restore_needs_the_admins_password() {
     let app = TestApp::new().with_admin().await;

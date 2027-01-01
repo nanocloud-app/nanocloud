@@ -565,8 +565,7 @@ and records `backup.create` in the audit log.
 
 `POST /api/v1/admin/restore` also needs the password of the admin making
 the request, base64-encoded (of its UTF-8 bytes) in the
-`X-Current-Password` header, so that a borrowed or stolen session cannot
-restore anything. Wrong passwords count towards the
+`X-Current-Password` header. Wrong passwords count towards the
 [login throttle](SECURITY.md#accounts-and-logins).
 `restore/check` does not need it, nor does `nanocloud restore`.
 
@@ -578,28 +577,31 @@ curl --cookie "nc_session=$SESSION" \
 
 The two `POST`s take a backup (a `.zip`, or a `.db` snapshot from
 `backups/`) as the raw request body, with a `Content-Length`, at most
-1 GiB. Add `?keepConfig=true` to restore the database only and keep the
-current `config.toml`. They run every check `nanocloud restore` runs and
-answer:
+1 GiB. They restore the database only: the current `config.toml` is always
+kept, as it holds settings of the host, such as `storage_dir`, `bind` and
+`port`. To restore the backup's `config.toml` too, use
+[`nanocloud restore`](CLI.md#restore). They run the checks of
+`nanocloud restore --keep-config` and answer:
 
 ```json
 {
   "manifest": { "format": 1, "version": "4.0.0", "schema": 2, "platform": "linux-x64",
     "install": "binary", "createdAt": 1733600000, "origin": { "via": "admin", "user": "alice" },
     "dataDir": "/var/lib/nanocloud", "storageDir": "/srv/files", "files": […] },
-  "schemaFrom": 2, "schemaTo": 2, "replacesConfig": true,
+  "schemaFrom": 2, "schemaTo": 2, "replacesConfig": false,
   "storageDir": "/srv/files",
   "warnings": ["The backup comes from the data directory /home/pi/nanocloud, not /var/lib/nanocloud."]
 }
 ```
 
-`manifest` is `null` for a `.db` snapshot. `warnings` are those of
+`replacesConfig` is always `false` here. `manifest` is `null` for a `.db`
+snapshot. `warnings` are those of
 [`nanocloud restore`](CLI.md#restore), each worth checking first.
 
 After `202`, the server finishes the requests in flight, stops, restores
-the backup as `nanocloud restore` does, and starts again in the same
-process, on the restored data. Every session ends, so everyone logs in
-again. What the restore replaced is backed up to
+the backup as `nanocloud restore --keep-config` does, and starts again in
+the same process, on the restored data. Every session ends, so everyone
+logs in again. What the restore replaced is backed up to
 `backups/pre-restore-<time>.zip`. If the restore fails, the server
 starts again on the current data and logs why.
 

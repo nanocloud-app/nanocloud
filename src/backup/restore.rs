@@ -104,8 +104,12 @@ impl Restore {
             // Before unpacking anything.
             check_schema(source, Some(&manifest.version), manifest.schema)?;
             archive.extract(DATABASE, &db_file)?;
-            if !options.keep_config && manifest.file(CONFIG).is_some() {
-                archive.extract(CONFIG, &work.file(CONFIG))?;
+            if manifest.file(CONFIG).is_some() {
+                if options.keep_config {
+                    tracing::debug!("restore of {name}: keeping the current {CONFIG}");
+                } else {
+                    archive.extract(CONFIG, &work.file(CONFIG))?;
+                }
             }
             Some(manifest)
         };
@@ -276,9 +280,13 @@ impl Upload {
         self.work.file("upload.zip")
     }
 
-    /// [`Restore::prepare`] for the received backup.
-    pub fn prepare(self, options: Options) -> Result<Restore, BackupError> {
+    /// [`Restore::prepare`] for the received backup. It always keeps the
+    /// current `config.toml`: that holds settings of the host, such as
+    /// where files are stored and how the server listens, which nothing
+    /// sent over the network may change.
+    pub fn prepare(self) -> Result<Restore, BackupError> {
         let source = self.path();
+        let options = Options { keep_config: true };
         Restore::prepare_in(self.work, &self.data_dir, &source, "upload", options)
             .map_err(|err| err.naming(Self::NAME))
     }
