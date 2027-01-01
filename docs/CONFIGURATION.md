@@ -241,7 +241,7 @@ instead: `-p 80:8080`.
 | `nanocloud user list` | Lists the accounts. |
 | `nanocloud backup [file]` | The database and `config.toml` in one `.zip` file; safe while the server runs. |
 | `nanocloud migrate --status` | The schema version and its history. NanoCloud upgrades the schema by itself on start, after taking a backup. |
-| `nanocloud health` | Exit code 0 if the server on this machine answers (used by Docker's health check). |
+| `nanocloud health` | Exit code 0 if the server on this machine answers (for an optional Docker health check). |
 | `nanocloud update` | Updates the binary to the newest release. See `nanocloud update --help`. |
 | `nanocloud doctor` | Lists the items in the storage NanoCloud cannot change (owner, permissions), with advice; changes nothing. Run it as NanoCloud's user. See [CLI.md](CLI.md#doctor). |
 

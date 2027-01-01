@@ -57,7 +57,7 @@ nanocloud/
 │   │   ├── backup.rs             # backup [file]
 │   │   ├── restore.rs            # restore <file> [--check] [--keep-config] [--yes]
 │   │   ├── prompt.rs             # yes/no questions, aligned summaries
-│   │   ├── health.rs             # `nanocloud health`: GET /healthz on loopback (Docker HEALTHCHECK)
+│   │   ├── health.rs             # `nanocloud health`: GET /healthz on loopback (optional Docker health check)
 │   │   ├── doctor.rs             # `nanocloud doctor`: process identity, storage owner/mode/ACL, items it cannot change
 │   │   ├── thumbnail_worker.rs   # internal: the helper process that `serve` starts
 │   │   └── update.rs             # `nanocloud update`: guided flow, --check/--yes/--version/--rollback, exit codes
@@ -259,7 +259,7 @@ nanocloud/
 │   └── fixtures/thumbnails/      # small pictures of every supported kind, and broken ones
 │
 ├── packaging/
-│   ├── Dockerfile                # FROM scratch + musl binary, user 10001, VOLUME /data, HEALTHCHECK
+│   ├── Dockerfile                # FROM scratch + musl binary, user 10001, VOLUME /data
 │   ├── docker-compose.yml        # host directories, user 1000:1000, host networking
 │   ├── nanocloud.service         # hardened systemd unit (StateDirectory=/var/lib/nanocloud)
 │   ├── DOCKERHUB.md              # Docker Hub description

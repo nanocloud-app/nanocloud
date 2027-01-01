@@ -118,7 +118,7 @@ does, and then the port is simply `NANOCLOUD_PORT`.
 | **Runs as** | Unprivileged user `10001`, or whatever you pass with `--user`. |
 | **Port** | `8080` (inside the container). |
 | **Volume** | `/data`, also the working directory. |
-| **Health check** | Built in: `nanocloud health` asks the server's `/healthz` every 30 s. |
+| **Health check** | None by default. `nanocloud health` is there to add one: see the commented `healthcheck` in the [compose file](https://github.com/nanocloud-app/nanocloud/blob/main/packaging/docker-compose.yml). |
 | **Shutdown** | Stops cleanly on `SIGTERM`, so `docker stop` is safe. |
 | **Outgoing traffic** | None, except that the admin's Info dialog may ask GitHub whether a newer release exists (can be switched off in the admin console). |
 

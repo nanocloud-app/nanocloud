@@ -63,9 +63,8 @@ echo "ok: runs as $user"
 docker volume create "$volume" >/dev/null
 docker run -d --name "$name" -p "127.0.0.1:$port:8080" -v "$volume:/data" "$image" >/dev/null
 
-# Up to 60 s, since the first start creates the database. `docker exec` is
-# used instead of waiting for the image's HEALTHCHECK, which only runs every
-# 30 s.
+# Up to 60 s, since the first start creates the database. The image has no
+# HEALTHCHECK, so ask with `docker exec`.
 healthy=false
 for _ in $(seq 60); do
     if [ "$(docker inspect --format '{{.State.Running}}' "$name")" != true ]; then

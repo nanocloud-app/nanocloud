@@ -1,7 +1,7 @@
 //! `nanocloud health` — asks the server on this machine whether it is up.
 //!
-//! For Docker's `HEALTHCHECK` (the image has no curl or wget) and for
-//! monitoring scripts: exits with 0 when `GET /healthz` answers 200, and
+//! For an optional Docker health check (the image has no curl or wget) and
+//! for monitoring scripts: exits with 0 when `GET /healthz` answers 200, and
 //! with 1 otherwise.
 
 use std::{

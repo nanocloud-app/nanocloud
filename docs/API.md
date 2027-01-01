@@ -109,7 +109,7 @@ no access. `current` marks the session making the request.
 ### `GET /healthz`
 
 `200` with the text `ok` while the server runs. It is outside `/api/v1/`
-and needs no login. The Docker health check uses it.
+and needs no login. `nanocloud health` uses it.
 
 ### `GET /api/v1/info`
 

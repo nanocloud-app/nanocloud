@@ -84,7 +84,7 @@ RUST_LOG=debug nanocloud serve                     # verbose logging
 ### health
 
 Check that the server on this machine answers (`GET /healthz`). Meant for
-Docker `HEALTHCHECK` and monitoring scripts. Exit code `0` if healthy,
+an optional Docker health check and monitoring scripts. Exit code `0` if healthy,
 `1` otherwise.
 
 | Option | Environment | Default | Description |
