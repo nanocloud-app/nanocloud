@@ -5,6 +5,11 @@
 //! check, `POST /restore` answers `202`, the server stops (finishing the
 //! requests in flight), the restore is applied, and the server starts
 //! again in the same process.
+//!
+//! A restore replaces the accounts and `config.toml`, so over HTTP the
+//! admin's password is asked for again: a session alone is not enough.
+//! `nanocloud restore` asks for none, as whoever runs it already has
+//! access to the data directory.
 
 use axum::{
     body::Body,
@@ -12,10 +17,12 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use serde::Deserialize;
 use tokio_util::io::ReaderStream;
 
 use crate::{
+    api::me,
     auth::principal::Admin,
     backup::{
         self, BackupError, Origin,
@@ -31,6 +38,10 @@ use crate::{
 
 /// The largest backup accepted (a real one is a few MiB).
 const MAX_BACKUP_SIZE: u64 = 1024 * 1024 * 1024;
+
+/// Carries the admin's password with a restore (the body is the backup), in
+/// base64: a plain header value cannot hold every password unchanged.
+const PASSWORD_HEADER: &str = "x-current-password";
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -103,10 +114,12 @@ pub async fn check(
 }
 
 /// `POST /api/v1/admin/restore[?keepConfig=true]` with the backup as the
-/// raw body → `202` with what the restore does; then the server restarts
-/// to apply it. `409` while another restore is waiting.
+/// raw body and the admin's password in [`PASSWORD_HEADER`] → `202` with
+/// what the restore does; then the server restarts to apply it. `409`
+/// while another restore is waiting.
 pub async fn restore(
     State(state): State<AppState>,
+    client: Client,
     Admin(admin): Admin,
     Query(params): Query<RestoreParams>,
     headers: HeaderMap,
@@ -116,6 +129,9 @@ pub async fn restore(
     if state.lifecycle.is_restoring() {
         return Err(already_restoring());
     }
+    // Also before receiving anything.
+    let password = password_from(&headers)?;
+    me::confirm_password(&state, &client, &admin, password).await?;
     let restore = receive(&state, &params, &headers, body).await?;
     let summary = restore.summary().clone();
     let origin = Origin::Admin {
@@ -129,6 +145,24 @@ pub async fn restore(
         admin.username
     );
     Ok((StatusCode::ACCEPTED, axum::Json(summary)))
+}
+
+/// The password in [`PASSWORD_HEADER`].
+fn password_from(headers: &HeaderMap) -> AppResult<String> {
+    let value = headers.get(PASSWORD_HEADER).ok_or_else(|| {
+        AppError::BadRequest(
+            "Restoring a backup needs your password, in the X-Current-Password header.".into(),
+        )
+    })?;
+    BASE64
+        .decode(value.as_bytes())
+        .ok()
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .ok_or_else(|| {
+            AppError::BadRequest(
+                "The X-Current-Password header must be the password in base64.".into(),
+            )
+        })
 }
 
 fn already_restoring() -> AppError {

@@ -10,6 +10,7 @@ use std::{
 };
 
 use axum::http::StatusCode;
+use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use common::{ADMIN_NAME, ADMIN_PASSWORD, TestApp};
 
 fn nanocloud(data_dir: &Path, args: &[&str], stdin: Option<&str>) -> Output {
@@ -581,6 +582,7 @@ fn a_restore_over_the_api_restarts_the_server() {
         .to_owned();
     let response = ureq::post(format!("{base}/api/v1/admin/restore"))
         .header("cookie", &cookie)
+        .header("x-current-password", BASE64.encode(ADMIN_PASSWORD))
         .send(std::fs::read(&backup).unwrap())
         .expect("the restore is accepted");
     assert_eq!(response.status(), 202);
