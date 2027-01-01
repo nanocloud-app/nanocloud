@@ -106,9 +106,9 @@ pub async fn change_password(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Asks a signed-in user to prove it is them, before something a borrowed
-/// or stolen session must not be able to do. Wrong guesses count towards
-/// the login throttle.
+/// Asks a signed-in user for their password again, before a change that
+/// should take more than a session. Wrong guesses count towards the login
+/// throttle.
 pub(super) async fn confirm_password(
     state: &AppState,
     client: &Client,
