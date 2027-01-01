@@ -84,7 +84,7 @@ Public (anonymous) visitors have no row. What they may do is in
 A session ends after 7 days unused or 30 days in total. It also ends on
 logout, revocation, a password change or reset (the device that made the
 change stays signed in), or when the account is disabled or deleted. The
-janitor removes expired rows every hour.
+janitor removes expired rows at least once a day.
 
 ### `user_prefs`
 
@@ -148,7 +148,7 @@ A history of security-relevant events, shown in the admin console.
 | `fs.move`, `fs.delete` | The destination (move) or first path (delete), a count, and up to 50 paths. |
 | `backup.create`, `backup.restore` | The backup, and for a restore its version and date. |
 
-The janitor deletes entries older than `audit_retention_days` once a day.
+The janitor deletes entries older than `audit_retention_days` at least once a day.
 
 Entries for file operations are written after the file operation has
 happened. If that write fails, the operation stands and the failure is only

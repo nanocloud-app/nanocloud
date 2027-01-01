@@ -178,6 +178,7 @@ pub async fn update(
 ) -> AppResult<axum::Json<Settings>> {
     patch.validate()?;
     let thumbnails_off = patch.thumbnails == Some(false);
+    let upload_expiry_changed = patch.upload_stale_hours.is_some();
     let settings = state
         .db
         .write(move |tx| -> rusqlite::Result<Settings> {
@@ -196,6 +197,10 @@ pub async fn update(
     // Waiting requests are answered and the helper ends now, not later.
     if thumbnails_off {
         state.thumbnails.switch_off().await;
+    }
+    // The janitor's schedule follows this setting.
+    if upload_expiry_changed {
+        state.janitor.reschedule();
     }
     Ok(axum::Json(settings))
 }

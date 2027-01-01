@@ -26,6 +26,7 @@ use crate::{
     data_dir,
     db::{self, Db, OpenMode, migrate},
     fs::{Storage, access},
+    jobs::JanitorSignal,
     state::AppState,
     stream::DownloadThrottle,
     thumbs::{Thumbnailer, ThumbnailerConfig},
@@ -103,6 +104,7 @@ pub fn bootstrap(
         setup: Arc::new(SetupStatus::new(setup_token.is_none())),
         updates: Arc::new(UpdateCheck::new(Releases::from_env())),
         started_at: clock::now_unix(),
+        janitor: Arc::new(JanitorSignal::default()),
         lifecycle: Arc::default(),
     };
     let report = StartupReport {

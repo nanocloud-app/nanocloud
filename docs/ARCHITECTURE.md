@@ -344,18 +344,15 @@ builds read it from disk, so a change to JS or CSS needs no rebuild.
 
 ## Background work and shutdown
 
-- **The janitor** (`jobs.rs`) wakes up every minute and runs whatever is
-  due:
-
-  | Job | Interval |
-  |---|---|
-  | Expired sessions | hourly |
-  | Throttle counters | every 10 minutes |
-  | Stale uploads | every 15 minutes |
-  | Old audit entries | daily |
-  | `PRAGMA optimize` | every 6 hours |
-
-  A failing job is logged and tried again next time.
+- **The janitor** (`jobs.rs`) cleans up in *passes*, each running every job
+  once: expired sessions, stale uploads and orphaned temporary files, old
+  audit entries, and `PRAGMA optimize`. The first pass is a minute after
+  startup. Later ones are `upload_stale_hours` apart, at most a day, so with
+  the default of 24 hours it wakes once a day. Saving that setting makes it
+  plan again, which can only bring the next pass closer. A failing job is
+  logged and tried again at the next pass.
+- **Login throttle counters** need no timer: recovered ones are dropped
+  whenever a login attempt is admitted.
 - **Shutdown** on Ctrl-C or SIGTERM, or for a restore from the API:
   1. stop accepting connections, answer the waiting thumbnail requests
      and stop the helper;

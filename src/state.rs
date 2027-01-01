@@ -7,6 +7,7 @@ use crate::{
     config::Config,
     db::Db,
     fs::Storage,
+    jobs::JanitorSignal,
     server::Lifecycle,
     stream::DownloadThrottle,
     thumbs::Thumbnailer,
@@ -38,6 +39,8 @@ pub struct AppState {
     pub updates: Arc<UpdateCheck>,
     /// When this process started (unix seconds), for the uptime.
     pub started_at: i64,
+    /// Wakes the background clean-up when its schedule setting changes.
+    pub janitor: Arc<JanitorSignal>,
     /// Stopping the server, to restore a backup.
     pub lifecycle: Arc<Lifecycle>,
 }

@@ -132,7 +132,7 @@ from the next request and are recorded in the audit log.
 | Public permissions | none | What visitors may do besides browsing: upload, rename, move, delete. |
 | Default permissions for new accounts | upload | Preselected when you create an account. You can choose others for each account. |
 | Largest upload | no limit | Larger files are refused before any data is sent. Without a limit, the free disk space is the limit. |
-| Unfinished uploads kept for | 24 hours | Uploads that received nothing for this long are cancelled and their partial files deleted (1 to 720 hours). An interrupted upload can be resumed until then. |
+| Unfinished uploads kept for | 24 hours | Uploads that received nothing for this long (1 to 720 hours) are cancelled and their partial files deleted at the next clean-up, at most a day later. Until that clean-up an interrupted upload can be resumed. |
 | Download speed limit (total) | no limit | All downloads together, in bytes per second. |
 | Download speed limit (each) | no limit | Each download on its own. |
 | Thumbnails | on | Photos (JPEG, PNG, GIF, WebP) show a small preview in the grid view. Making them takes CPU time, at the lowest priority. Turn this off on very slow hardware. |
