@@ -44,8 +44,8 @@ nanocloud/
 │   │   ├── lifecycle.rs          # Lifecycle: the stop signal, and a restore waiting for the restart
 │   │   └── conn.rs               # hyper accept loop: 30 s header timeout (also ends idle keep-alive),
 │   │                             #   120 s idle timeout while a request is in progress
-│   ├── jobs.rs                   # janitor: expired sessions, throttle counters, stale uploads, old audit
-│   │                             #   entries, PRAGMA optimize
+│   ├── jobs.rs                   # janitor: expired sessions, stale uploads, old audit
+│   │                             #   entries, PRAGMA optimize; one pass at most daily
 │   │
 │   ├── cli/
 │   │   ├── mod.rs                # clap definitions (Cli, Command enum, `--update` alias)

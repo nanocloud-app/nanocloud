@@ -16,6 +16,7 @@
 //! always recover via the command line.
 //!
 //! State is in memory: a restart resets it, which is fine for a home server.
+//! Recovered buckets are forgotten as attempts come in, without a timer.
 
 use std::{
     collections::HashMap,
@@ -121,6 +122,9 @@ impl LoginThrottle {
         if !wait.is_zero() {
             return Err(wait);
         }
+        // The map cleans itself, so it needs no timer. Only admitted attempts
+        // pay for the scan: the password hash that follows costs far more.
+        forget_recovered(&mut buckets, now);
 
         for key in &keys {
             let limit = key.limit();
@@ -154,23 +158,21 @@ impl LoginThrottle {
         }
     }
 
-    /// Forgets buckets that have refilled completely (they behave exactly
-    /// like a missing bucket). Run periodically by the janitor.
-    pub fn collect_garbage(&self) -> usize {
-        self.collect_garbage_at(Instant::now())
-    }
-
-    fn collect_garbage_at(&self, now: Instant) -> usize {
-        let mut buckets = self.lock();
-        let before = buckets.len();
-        buckets.retain(|key, bucket| bucket.refilled(key.limit(), now) < key.limit().burst);
-        before - buckets.len()
-    }
-
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Key, Bucket>> {
         // The map is always left consistent, so a panic elsewhere while the
         // lock was held does not make the data unusable.
         self.buckets.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// Forgets buckets that have refilled completely: they behave exactly like a
+/// missing bucket.
+fn forget_recovered(buckets: &mut HashMap<Key, Bucket>, now: Instant) {
+    let before = buckets.len();
+    buckets.retain(|key, bucket| bucket.refilled(key.limit(), now) < key.limit().burst);
+    let forgotten = before - buckets.len();
+    if forgotten > 0 {
+        tracing::debug!("login throttle: forgot {forgotten} recovered counter(s)");
     }
 }
 
@@ -230,8 +232,22 @@ mod tests {
         let throttle = LoginThrottle::new();
         let t0 = Instant::now();
         drop(throttle.try_begin_at(IP, "alice", t0).unwrap());
-        assert_eq!(throttle.collect_garbage_at(t0), 0);
-        // After a full refill period both buckets are full again.
-        assert_eq!(throttle.collect_garbage_at(t0 + Duration::from_secs(60)), 2);
+        let other = Some("10.0.0.2".parse().unwrap());
+
+        // After 30 s alice's IP has recovered, her username not yet.
+        drop(
+            throttle
+                .try_begin_at(other, "bob", t0 + Duration::from_secs(30))
+                .unwrap(),
+        );
+        assert_eq!(throttle.lock().len(), 3); // alice, bob, bob's IP
+
+        // A minute after her attempt nothing of alice's is left.
+        drop(
+            throttle
+                .try_begin_at(other, "carol", t0 + Duration::from_secs(60))
+                .unwrap(),
+        );
+        assert!(!throttle.lock().contains_key(&Key::Username("alice".into())));
     }
 }

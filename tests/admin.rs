@@ -3,6 +3,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use axum::{
     body::Body,
     http::{Request, StatusCode, header},
@@ -622,4 +624,27 @@ async fn restoring_a_file_that_is_not_a_backup_is_refused() {
         "{}",
         response.text()
     );
+}
+
+#[tokio::test]
+async fn changing_the_upload_expiry_reschedules_the_janitor() {
+    let app = TestApp::new().with_admin().await;
+    for (change, expected) in [
+        (json!({ "readOnly": true }), false),
+        (json!({ "uploadStaleHours": 2 }), true),
+    ] {
+        let saved = app
+            .call(
+                "PATCH",
+                "/api/v1/admin/settings",
+                Some(change.clone()),
+                None,
+            )
+            .await;
+        assert_eq!(saved.status, StatusCode::OK, "{}", saved.text());
+        // A signal sent earlier is kept until waited for.
+        let wait = Duration::from_millis(50);
+        let signalled = tokio::time::timeout(wait, app.state.janitor.rescheduled()).await;
+        assert_eq!(signalled.is_ok(), expected, "{change}");
+    }
 }
