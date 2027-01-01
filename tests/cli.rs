@@ -157,7 +157,7 @@ fn free_port() -> u16 {
         .port()
 }
 
-/// `nanocloud health`, as Docker's HEALTHCHECK runs it: against a real
+/// `nanocloud health`, as a Docker health check runs it: against a real
 /// `serve` process, finding the port in config.toml like the server does.
 /// Starts `nanocloud serve` on `data_dir`, whose config.toml chooses the
 /// address.

@@ -42,9 +42,8 @@ WORKDIR /data
 VOLUME /data
 EXPOSE 8080
 
-# `nanocloud health` asks the server's /healthz (the image has no curl).
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD ["/nanocloud", "health"]
+# No HEALTHCHECK: Docker does not restart an unhealthy container, so the
+# check is optional (see packaging/docker-compose.yml).
 
 # The server stops cleanly on SIGTERM (`docker stop`).
 ENTRYPOINT ["/nanocloud"]

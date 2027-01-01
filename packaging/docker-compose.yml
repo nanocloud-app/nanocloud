@@ -24,3 +24,11 @@ services:
     #   NANOCLOUD_STORAGE_DIR: "/data/storage"   # shared storage directory
     #   NANOCLOUD_NEW_FILE_MODE: "0664"     # permissions of new files, or "system"
     #   NANOCLOUD_NEW_DIR_MODE: "0775"      # permissions of new folders, or "system"
+    # Optional health check: shows healthy/unhealthy in `docker ps` and to tools
+    # that read it. Docker itself does not restart an unhealthy container.
+    # healthcheck:
+    #   test: ["CMD", "/nanocloud", "health"]
+    #   interval: 5m
+    #   timeout: 5s
+    #   start_period: 30s     # Docker Engine 25+ checks every 5 s meanwhile
+    #   retries: 3
