@@ -75,7 +75,8 @@
   }
 }
 
-.console-panel {
+.console-panel,
+.console-settings {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
@@ -105,11 +106,6 @@
   font-weight: var(--font-weight-semibold);
 }
 
-/* Section headings after the first one, inside a long form. */
-.console-card h2:not(:first-child) {
-  margin-top: var(--space-6);
-}
-
 .console-card-head {
   display: flex;
   flex-wrap: wrap;
@@ -124,6 +120,7 @@
 }
 
 .console-hint {
+  max-width: 75ch;
   margin: 0 0 var(--space-4);
   font-size: var(--font-size-sm);
   color: var(--color-text-tertiary);
@@ -242,8 +239,12 @@
 
 .console-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
   gap: var(--space-4);
+}
+
+.console-grid .console-field > input {
+  max-width: 12rem;
 }
 
 .console-perms {
@@ -308,6 +309,28 @@
 
 .console-form-inline .console-form-actions {
   margin-top: var(--space-2);
+}
+
+/* The settings' Save bar stays in reach while the cards scroll past. */
+.console-savebar {
+  position: sticky;
+  bottom: var(--space-3);
+  z-index: 1;
+  padding-block: var(--space-3);
+  box-shadow: var(--shadow-lg);
+}
+
+.console-savebar .console-error {
+  margin: 0 0 var(--space-3);
+}
+
+.console-savebar .console-form-actions {
+  margin: 0;
+}
+
+/* A field given focus is scrolled clear of that bar. */
+.console-settings input {
+  scroll-margin-bottom: 6rem;
 }
 
 .console-inline-field {

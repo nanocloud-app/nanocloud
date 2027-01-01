@@ -112,87 +112,94 @@
 
         <!-- Access & settings -->
         <section class="console-panel" role="tabpanel" id="panel-settings" aria-labelledby="tab-settings" hidden>
-            <form class="console-card console-form" id="settingsForm" novalidate>
-                <h2>Access</h2>
-                <label class="checkbox-label">
-                    <input type="checkbox" name="readOnly">
-                    <span>Read-only: nobody but administrators may change files</span>
-                </label>
-                <label class="checkbox-label">
-                    <input type="checkbox" name="publicEnabled">
-                    <span>Public access: visitors without an account may browse and download</span>
-                </label>
-                <fieldset class="console-perms" id="publicPerms">
-                    <legend>Public visitors may</legend>
-                </fieldset>
-                <fieldset class="console-perms" id="defaultPerms">
-                    <legend>New users may (unless chosen otherwise)</legend>
-                </fieldset>
-
-                <h2>Uploads</h2>
-                <p class="console-hint">
-                    A file larger than the largest upload is refused. An interrupted upload can be resumed;
-                    once it has received nothing for the set number of hours, it is cancelled and its
-                    partial file is deleted.
-                </p>
-                <div class="console-grid">
-                    <div class="console-field">
-                        <label for="uploadMaxSize">Largest upload (MB, 0 = no limit)</label>
-                        <input id="uploadMaxSize" name="uploadMaxSize" type="number" min="0" step="1">
-                    </div>
-                    <div class="console-field">
-                        <label for="uploadStaleHours">Remove unfinished uploads after (hours)</label>
-                        <input id="uploadStaleHours" name="uploadStaleHours" type="number" min="1" max="720" step="1">
+            <form class="console-settings" id="settingsForm" novalidate>
+                <div class="console-card console-form">
+                    <h2>Access</h2>
+                    <label class="checkbox-label">
+                        <input type="checkbox" name="readOnly">
+                        <span>Read-only: nobody but administrators may change files</span>
+                    </label>
+                    <label class="checkbox-label">
+                        <input type="checkbox" name="publicEnabled">
+                        <span>Public access: visitors without an account may browse and download</span>
+                    </label>
+                    <fieldset class="console-perms" id="publicPerms">
+                        <legend>Public visitors may</legend>
+                    </fieldset>
+                    <fieldset class="console-perms" id="defaultPerms">
+                        <legend>New users may (unless chosen otherwise)</legend>
+                    </fieldset>
+                </div>
+                <div class="console-card console-form">
+                    <h2>Uploads</h2>
+                    <p class="console-hint">
+                        A file larger than the largest upload is refused. An interrupted upload can be resumed;
+                        once it has received nothing for the set number of hours, it is cancelled and its
+                        partial file is deleted.
+                    </p>
+                    <div class="console-grid">
+                        <div class="console-field">
+                            <label for="uploadMaxSize">Largest upload (MB, 0 = no limit)</label>
+                            <input id="uploadMaxSize" name="uploadMaxSize" type="number" min="0" step="1">
+                        </div>
+                        <div class="console-field">
+                            <label for="uploadStaleHours">Remove unfinished uploads after (hours)</label>
+                            <input id="uploadStaleHours" name="uploadStaleHours" type="number" min="1" max="720" step="1">
+                        </div>
                     </div>
                 </div>
-
-                <h2>Downloads</h2>
-                <p class="console-hint">
-                    These limits also apply to video and audio streaming, and to administrators.
-                    &ldquo;All downloads together&rdquo; is one limit shared by everyone. &ldquo;Each
-                    download&rdquo; is not a per-user limit: someone running several downloads at once
-                    gets it for each. A change applies to downloads started afterwards.
-                </p>
-                <div class="console-grid">
-                    <div class="console-field">
-                        <label for="downloadRateLimit">All downloads together (MB/s, 0 = unlimited)</label>
-                        <input id="downloadRateLimit" name="downloadRateLimit" type="number" min="0" step="0.1">
-                    </div>
-                    <div class="console-field">
-                        <label for="downloadRateLimitPerDownload">Each download (MB/s, 0 = unlimited)</label>
-                        <input id="downloadRateLimitPerDownload" name="downloadRateLimitPerDownload" type="number" min="0" step="0.1">
-                    </div>
-                </div>
-
-                <h2>Thumbnails</h2>
-                <p class="console-hint">
-                    Photos (JPEG, PNG, GIF, WebP) show a small preview in the grid view. Previews are
-                    made when someone scrolls to them, one at a time, by a helper program running at
-                    the lowest CPU priority, so browsing, downloads and streaming come first.
-                    Nothing is stored on the server; browsers keep the previews they have seen.
-                    Turn this off on very slow hardware.
-                </p>
-                <label class="checkbox-label">
-                    <input type="checkbox" name="thumbnails">
-                    <span>Show thumbnails of photos in the grid view</span>
-                </label>
-
-                <h2>Maintenance</h2>
-                <div class="console-grid">
-                    <div class="console-field">
-                        <label for="auditRetentionDays">Keep audit entries for (days, 0 = forever)</label>
-                        <input id="auditRetentionDays" name="auditRetentionDays" type="number" min="0" max="3650" step="1">
+                <div class="console-card console-form">
+                    <h2>Downloads</h2>
+                    <p class="console-hint">
+                        These limits also apply to video and audio streaming, and to administrators.
+                        &ldquo;All downloads together&rdquo; is one limit shared by everyone. &ldquo;Each
+                        download&rdquo; is not a per-user limit: someone running several downloads at once
+                        gets it for each. A change applies to downloads started afterwards.
+                    </p>
+                    <div class="console-grid">
+                        <div class="console-field">
+                            <label for="downloadRateLimit">All downloads together (MB/s, 0 = unlimited)</label>
+                            <input id="downloadRateLimit" name="downloadRateLimit" type="number" min="0" step="0.1">
+                        </div>
+                        <div class="console-field">
+                            <label for="downloadRateLimitPerDownload">Each download (MB/s, 0 = unlimited)</label>
+                            <input id="downloadRateLimitPerDownload" name="downloadRateLimitPerDownload" type="number" min="0" step="0.1">
+                        </div>
                     </div>
                 </div>
-                <label class="checkbox-label">
-                    <input type="checkbox" name="updateCheck">
-                    <span>Check GitHub for new versions (in the Info dialog)</span>
-                </label>
-
-                <p class="console-error" id="settingsError" role="alert" hidden></p>
-                <div class="console-form-actions">
-                    <button class="btn btn-secondary" id="settingsResetBtn" type="button">Undo changes</button>
-                    <button class="btn btn-primary" id="settingsSaveBtn" type="submit">Save settings</button>
+                <div class="console-card console-form">
+                    <h2>Thumbnails</h2>
+                    <p class="console-hint">
+                        Photos (JPEG, PNG, GIF, WebP) show a small preview in the grid view. Previews are
+                        made when someone scrolls to them, one at a time, by a helper program running at
+                        the lowest CPU priority, so browsing, downloads and streaming come first.
+                        Nothing is stored on the server; browsers keep the previews they have seen.
+                        Turn this off on very slow hardware.
+                    </p>
+                    <label class="checkbox-label">
+                        <input type="checkbox" name="thumbnails">
+                        <span>Show thumbnails of photos in the grid view</span>
+                    </label>
+                </div>
+                <div class="console-card console-form">
+                    <h2>Maintenance</h2>
+                    <div class="console-grid">
+                        <div class="console-field">
+                            <label for="auditRetentionDays">Keep audit entries for (days, 0 = forever)</label>
+                            <input id="auditRetentionDays" name="auditRetentionDays" type="number" min="0" max="3650" step="1">
+                        </div>
+                    </div>
+                    <label class="checkbox-label">
+                        <input type="checkbox" name="updateCheck">
+                        <span>Check GitHub for new versions (in the Info dialog)</span>
+                    </label>
+                </div>
+                <div class="console-card console-savebar">
+                    <p class="console-error" id="settingsError" role="alert" hidden></p>
+                    <div class="console-form-actions">
+                        <button class="btn btn-secondary" id="settingsResetBtn" type="button">Undo changes</button>
+                        <button class="btn btn-primary" id="settingsSaveBtn" type="submit">Save settings</button>
+                    </div>
                 </div>
             </form>
         </section>
