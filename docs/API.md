@@ -54,7 +54,7 @@ for programs:
 | 409 | `conflict` | The name is taken, the move crosses disks, an upload is incomplete, setup has already been done, a restore is under way. |
 | 413 | `payload_too_large` | Larger than the upload limit, the request limit or the backup limit. |
 | 416 | `range_not_satisfiable` | The `Range` lies beyond the end of the file. |
-| 429 | `too_many_requests` | Too many login attempts, or too many searches at once. `Retry-After` gives the seconds to wait. |
+| 429 | `too_many_requests` | Too many wrong passwords, or too many searches at once. `Retry-After` gives the seconds to wait. |
 | 500 | `internal` | A bug or an unexpected server error. The log has the details. |
 | 503 | `thumbnail_busy`, `restart_needed` | No [thumbnail](#get-apiv1filesthumbnail) right now. |
 | 507 | `insufficient_storage` | The disk is full. |
@@ -563,6 +563,19 @@ hash and session data, so keep downloads private.
 and `Content-Disposition: attachment; filename="nanocloud-backup-<time>.zip"`,
 and records `backup.create` in the audit log.
 
+`POST /api/v1/admin/restore` also needs the password of the admin making
+the request, base64-encoded (of its UTF-8 bytes) in the
+`X-Current-Password` header, so that a borrowed or stolen session cannot
+restore anything. Wrong passwords count towards the
+[login throttle](SECURITY.md#accounts-and-logins).
+`restore/check` does not need it, nor does `nanocloud restore`.
+
+```sh
+curl --cookie "nc_session=$SESSION" \
+  -H "X-Current-Password: $(printf %s "$PASSWORD" | base64 | tr -d '\n')" \
+  --data-binary @backup.zip https://nas.example/api/v1/admin/restore
+```
+
 The two `POST`s take a backup (a `.zip`, or a `.db` snapshot from
 `backups/`) as the raw request body, with a `Content-Length`, at most
 1 GiB. Add `?keepConfig=true` to restore the database only and keep the
@@ -594,11 +607,15 @@ Errors:
 
 | Status | Message |
 |---|---|
+| 400 | `Restoring a backup needs your password, in the X-Current-Password header.` |
+| 400 | `The X-Current-Password header must be the password in base64.` |
 | 400 | `The backup must be sent with a Content-Length header.` |
 | 400 | `The uploaded file is not a NanoCloud backup: <reason>`, and the other errors of [`nanocloud restore`](CLI.md#restore), about `the uploaded file`. |
 | 400 | `Expected <N> bytes, but received <M>.` |
+| 403 | `The current password is wrong.` |
 | 409 | `A restore is already under way.` |
 | 413 | `A backup may be at most 1024 MiB large.` |
+| 429 | Too many wrong passwords; `Retry-After` says when to try again. |
 
 ### Audit log
 

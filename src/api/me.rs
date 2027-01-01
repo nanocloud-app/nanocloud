@@ -24,7 +24,7 @@ use crate::{
         audit::{self, Action, Actor, Entry},
         prefs::{self, Preferences},
         sessions::{self, SessionInfo, Whose},
-        users::{self, Role},
+        users::{self, Role, User},
     },
     error::{AppError, AppResult},
     hash,
@@ -87,26 +87,7 @@ pub async fn change_password(
     Json(request): Json<PasswordChange>,
 ) -> AppResult<StatusCode> {
     password::validate_new(&request.new).map_err(AppError::BadRequest)?;
-    if request.current.len() > password::MAX_LEN {
-        return Err(wrong_current_password());
-    }
-
-    let attempt = state
-        .throttle
-        .try_begin(client.ip, &user.username)
-        .map_err(|retry_after| AppError::TooManyRequests { retry_after })?;
-    let stored = {
-        let name = user.username.clone();
-        state
-            .db
-            .read(move |conn| users::find_for_login(conn, &name))
-            .await?
-            .map(|(_, hash)| hash)
-    };
-    if !password::verify(request.current, stored).await {
-        return Err(wrong_current_password());
-    }
-    state.throttle.succeeded(attempt);
+    confirm_password(&state, &client, &user, request.current).await?;
 
     let new_hash = password::hash(request.new).await?;
     state
@@ -123,6 +104,41 @@ pub async fn change_password(
         })
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Asks a signed-in user to prove it is them, before something a borrowed
+/// or stolen session must not be able to do. Wrong guesses count towards
+/// the login throttle.
+pub(super) async fn confirm_password(
+    state: &AppState,
+    client: &Client,
+    user: &User,
+    password: String,
+) -> AppResult<()> {
+    if password.len() > password::MAX_LEN {
+        return Err(wrong_current_password());
+    }
+    let attempt = state
+        .throttle
+        .try_begin(client.ip, &user.username)
+        .map_err(|retry_after| {
+            tracing::debug!("password confirmation for {} throttled", user.username);
+            AppError::TooManyRequests { retry_after }
+        })?;
+    let stored = {
+        let name = user.username.clone();
+        state
+            .db
+            .read(move |conn| users::find_for_login(conn, &name))
+            .await?
+            .map(|(_, hash)| hash)
+    };
+    if !password::verify(password, stored).await {
+        tracing::debug!("password confirmation for {} failed", user.username);
+        return Err(wrong_current_password());
+    }
+    state.throttle.succeeded(attempt);
+    Ok(())
 }
 
 /// `403`, not `401`: the user *is* signed in, and a `401` would make the

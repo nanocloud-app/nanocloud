@@ -9,6 +9,7 @@ use axum::{
     body::Body,
     http::{Request, StatusCode, header},
 };
+use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use common::{ADMIN_NAME, TestApp, TestResponse};
 use nanocloud::{db::users::Role, perms::Permissions};
 use serde_json::{Value, json};
@@ -492,6 +493,13 @@ async fn post_bytes(
         .await
 }
 
+/// `POST /api/v1/admin/restore` of `bytes`, confirmed with `password`.
+async fn post_restore(app: &TestApp, bytes: &[u8], password: &str) -> TestResponse {
+    let password = BASE64.encode(password);
+    let extra = [("x-current-password", password.as_str())];
+    post_bytes(app, "/api/v1/admin/restore", bytes, &extra).await
+}
+
 /// An admin downloads a backup, checks it, and restores it: the server
 /// restarts on the backup's data, with every session ended.
 #[tokio::test]
@@ -545,10 +553,10 @@ async fn a_backup_is_downloaded_checked_and_restored() {
     assert_eq!(response.json()["replacesConfig"], false);
     user_id(&app, "bob").await;
 
-    let response = post_bytes(&app, "/api/v1/admin/restore", &backup, &[]).await;
+    let response = post_restore(&app, &backup, common::ADMIN_PASSWORD).await;
     assert_eq!(response.status, StatusCode::ACCEPTED, "{}", response.text());
     assert_eq!(response.json()["replacesConfig"], true);
-    let response = post_bytes(&app, "/api/v1/admin/restore", &backup, &[]).await;
+    let response = post_restore(&app, &backup, common::ADMIN_PASSWORD).await;
     assert_eq!(response.status, StatusCode::CONFLICT, "{}", response.text());
     assert_eq!(
         response.json()["error"]["message"],
@@ -583,10 +591,56 @@ async fn a_backup_is_downloaded_checked_and_restored() {
     );
 }
 
+/// A session alone cannot restore: the password of the admin asking is
+/// needed, and wrong guesses are throttled.
+#[tokio::test]
+async fn a_restore_needs_the_admins_password() {
+    let app = TestApp::new().with_admin().await;
+    // Another admin, whose password no plain header could carry unchanged.
+    let other_password = " pässword of the other admin ";
+    app.create_user("root", other_password, Role::Admin, Permissions::ALL)
+        .await;
+    let backup = app.get("/api/v1/admin/backup").await.body.to_vec();
+    let refused = |response: TestResponse, status: StatusCode| {
+        assert_eq!(response.status, status, "{}", response.text());
+        assert!(!app.state.lifecycle.is_restoring());
+        assert!(!app.data_dir().join("restore").exists());
+    };
+
+    let response = post_bytes(&app, "/api/v1/admin/restore", &backup, &[]).await;
+    refused(response, StatusCode::BAD_REQUEST);
+    let not_base64 = [("x-current-password", common::ADMIN_PASSWORD)];
+    let response = post_bytes(&app, "/api/v1/admin/restore", &backup, &not_base64).await;
+    refused(response, StatusCode::BAD_REQUEST);
+    // Not even another admin's.
+    let response = post_restore(&app, &backup, other_password).await;
+    assert_eq!(
+        response.json()["error"]["message"],
+        "The current password is wrong."
+    );
+    refused(response, StatusCode::FORBIDDEN);
+    for _ in 0..4 {
+        let response = post_restore(&app, &backup, "wrong-password").await;
+        refused(response, StatusCode::FORBIDDEN);
+    }
+    // Out of attempts, even with the right one.
+    let response = post_restore(&app, &backup, common::ADMIN_PASSWORD).await;
+    refused(response, StatusCode::TOO_MANY_REQUESTS);
+
+    let root = app.login("root", other_password).await.session_cookie();
+    let password = BASE64.encode(other_password);
+    let extra = [
+        ("cookie", root.as_deref().unwrap()),
+        ("x-current-password", password.as_str()),
+    ];
+    let response = post_bytes(&app, "/api/v1/admin/restore", &backup, &extra).await;
+    assert_eq!(response.status, StatusCode::ACCEPTED, "{}", response.text());
+}
+
 #[tokio::test]
 async fn restoring_a_file_that_is_not_a_backup_is_refused() {
     let app = TestApp::new().with_admin().await;
-    let response = post_bytes(&app, "/api/v1/admin/restore", b"not a backup", &[]).await;
+    let response = post_restore(&app, b"not a backup", common::ADMIN_PASSWORD).await;
     assert_eq!(
         response.status,
         StatusCode::BAD_REQUEST,
