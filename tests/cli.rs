@@ -163,6 +163,11 @@ fn free_port() -> u16 {
 /// Starts `nanocloud serve` on `data_dir`, whose config.toml chooses the
 /// address.
 fn start_server(data_dir: &Path) -> std::process::Child {
+    start_server_logging(data_dir, Stdio::null())
+}
+
+/// [`start_server`], with the server's log written to `log`.
+fn start_server_logging(data_dir: &Path, log: Stdio) -> std::process::Child {
     Command::new(env!("CARGO_BIN_EXE_nanocloud"))
         .arg("--data")
         .arg(data_dir)
@@ -170,7 +175,7 @@ fn start_server(data_dir: &Path) -> std::process::Child {
         .env_remove("NANOCLOUD_DATA")
         .env_remove("NANOCLOUD_BIND")
         .env_remove("NANOCLOUD_PORT")
-        .stdout(Stdio::null())
+        .stdout(log)
         .stderr(Stdio::null())
         .spawn()
         .expect("start the server")
@@ -553,7 +558,8 @@ fn a_restore_over_the_api_restarts_the_server() {
         );
         assert!(output.status.success(), "{output:?}");
     };
-    let mut server = start_server(data.path());
+    let log = data.path().join("server.log");
+    let mut server = start_server_logging(data.path(), std::fs::File::create(&log).unwrap().into());
     let healthy = wait_until_healthy(data.path()).expect("the server became healthy");
     create(ADMIN_NAME);
     let backup = data.path().join("before.zip");
@@ -590,9 +596,11 @@ fn a_restore_over_the_api_restarts_the_server() {
     // Back on the backup's data, in the same process.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let restored = loop {
-        let list = stdout(&nanocloud(data.path(), &["user", "list"], None));
-        if !list.contains("later") || std::time::Instant::now() > deadline {
-            break !list.contains("later");
+        // It fails while the database is being swapped: only a list counts.
+        let list = nanocloud(data.path(), &["user", "list"], None);
+        let done = list.status.success() && !stdout(&list).contains("later");
+        if done || std::time::Instant::now() > deadline {
+            break done;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     };
@@ -600,7 +608,11 @@ fn a_restore_over_the_api_restarts_the_server() {
     let running = server.try_wait().unwrap().is_none();
     server.kill().unwrap();
     server.wait().unwrap();
-    assert!(restored, "the account made after the backup is gone");
+    assert!(
+        restored,
+        "the account made after the backup is gone; server log:\n{}",
+        std::fs::read_to_string(&log).unwrap()
+    );
     assert!(healthy.is_some(), "the server answers after the restore");
     assert!(running, "the server restarted in the same process");
 }

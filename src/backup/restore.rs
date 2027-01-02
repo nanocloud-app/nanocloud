@@ -32,6 +32,7 @@ use crate::{
         audit::{self, Action, Actor},
         migrate,
     },
+    fs::platform,
     version,
 };
 
@@ -213,10 +214,15 @@ impl Restore {
 
     /// Moves the current files aside and the restored ones in, all on one
     /// filesystem. If any move fails, the ones done are undone.
+    ///
+    /// Other processes (`nanocloud user list`, say) may have the current
+    /// database open meanwhile.
     fn move_into_place(&self) -> Result<(), BackupError> {
         let aside = self.work.file("previous");
         fs::create_dir(&aside)?;
 
+        // The database goes first: with it gone, nobody can open it and
+        // leave a new -wal or -shm beside the restored one.
         let mut replaced = vec![
             DATABASE.to_owned(),
             format!("{DATABASE}-wal"),
@@ -227,29 +233,35 @@ impl Restore {
             replaced.push(CONFIG.to_owned());
             incoming.push(CONFIG);
         }
-        let moves: Vec<(PathBuf, PathBuf)> = replaced
+        // `true` for a file that need not exist.
+        let moves = replaced
             .iter()
-            .map(|name| (self.data_dir.join(name), aside.join(name)))
-            .filter(|(current, _)| current.exists())
+            .map(|name| (self.data_dir.join(name), aside.join(name), true))
             .chain(
                 incoming
                     .iter()
-                    .map(|name| (self.work.file(name), self.data_dir.join(name))),
-            )
-            .collect();
+                    .map(|name| (self.work.file(name), self.data_dir.join(name), false)),
+            );
 
-        for (done, (from, to)) in moves.iter().enumerate() {
-            if let Err(err) = fs::rename(from, to) {
-                for (from, to) in moves[..done].iter().rev() {
-                    if let Err(err) = fs::rename(to, from) {
-                        tracing::error!(
-                            "cannot move {} back to {}: {err}",
-                            to.display(),
-                            from.display()
-                        );
+        let mut done = Vec::new();
+        for (from, to, optional) in moves {
+            match platform::rename_when_free(&from, &to) {
+                Ok(()) => done.push((from, to)),
+                // Asked only now: a -wal or -shm goes away when its last
+                // reader closes.
+                Err(err) if optional && err.kind() == io::ErrorKind::NotFound => {}
+                Err(err) => {
+                    for (from, to) in done.iter().rev() {
+                        if let Err(err) = platform::rename_when_free(to, from) {
+                            tracing::error!(
+                                "cannot move {} back to {}: {err}",
+                                to.display(),
+                                from.display()
+                            );
+                        }
                     }
+                    return Err(err.into());
                 }
-                return Err(err.into());
             }
         }
         Ok(())
@@ -692,6 +704,32 @@ mod tests {
         assert!(!err.to_string().contains(RESTORE_DIR), "{err}");
 
         assert!(!data.join(RESTORE_DIR).exists());
+    }
+
+    /// Windows refuses to move a database that is open (`nanocloud user
+    /// list`, say): the restore waits for it to be closed.
+    #[test]
+    fn a_restore_waits_for_an_open_database() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        let source = archive_of(root);
+        let data = current(root);
+        let db = config::db_file(&data);
+        let restore = prepare(&data, &source).unwrap();
+
+        let reader = Connection::open(&db).unwrap();
+        reader
+            .query_row("SELECT count(*) FROM settings", [], |_| Ok(()))
+            .unwrap();
+        let closing = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            drop(reader);
+        });
+
+        let lock = data_dir::lock(&data).unwrap();
+        restore.apply(&lock, &Origin::Cli).unwrap();
+        closing.join().unwrap();
+        assert_eq!(marker(&db), "\"42\"");
     }
 
     #[test]
