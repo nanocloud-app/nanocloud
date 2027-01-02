@@ -10,7 +10,9 @@ use axum::{
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use common::{ADMIN_NAME, ADMIN_PASSWORD, TestApp, TestResponse, json_request};
 use nanocloud::{
-    db::{settings, users::Role},
+    auth::{accounts, password, principal::SignedIn, session},
+    db::{settings, users, users::Role},
+    error::AppResult,
     perms::Permissions,
 };
 use serde_json::{Value, json};
@@ -543,4 +545,73 @@ fn page_inline_scripts(html: &str) -> Vec<&str> {
     }
     found.sort_by_key(|(start, _)| *start);
     found.into_iter().map(|(_, body)| body).collect()
+}
+
+// ------------------------------------------------- changes under a check ---
+
+/// What a password check has in hand when it finishes: the session and the
+/// stored hash the password matched.
+async fn checked(app: &TestApp, name: &str, cookie: &str) -> (SignedIn, String) {
+    let mut headers = axum::http::HeaderMap::new();
+    headers.insert(header::COOKIE, cookie.parse().unwrap());
+    let current = session::authenticate(&app.state.db, &headers)
+        .await
+        .unwrap()
+        .expect("a valid session");
+    let name = name.to_owned();
+    let (user, hash) = app
+        .state
+        .db
+        .read(move |conn| users::find_for_login(conn, &name))
+        .await
+        .unwrap()
+        .unwrap();
+    let signed_in = SignedIn {
+        user,
+        token_hash: current.token_hash,
+    };
+    (signed_in, hash)
+}
+
+/// The step that stores a changed password, run as late as a test likes.
+async fn store_password(
+    app: &TestApp,
+    signed_in: SignedIn,
+    checked: String,
+    new: &str,
+) -> AppResult<bool> {
+    let hash = password::hash(new.to_owned()).await.unwrap();
+    app.state
+        .db
+        .write(move |tx| accounts::change_own_password(tx, &signed_in, None, &checked, &hash))
+        .await
+}
+
+#[tokio::test]
+async fn a_password_change_cannot_replace_a_newer_password() {
+    let app = TestApp::new().with_admin().await;
+    let bob = app.user_session("bob", Role::User, Permissions::NONE).await;
+
+    // Changed once more, by the same session, before the first is stored.
+    let (signed_in, hash) = checked(&app, "bob", &bob).await;
+    let change = json!({ "current": "bob-password", "new": "the-second-one" });
+    let response = app
+        .call("POST", "/api/v1/me/password", Some(change), Some(&bob))
+        .await;
+    assert_eq!(response.status, StatusCode::NO_CONTENT);
+    let stored = store_password(&app, signed_in, hash, "the-first-one").await;
+    assert!(!stored.unwrap());
+    let login = app.login("bob", "the-second-one").await;
+    assert_eq!(login.status, StatusCode::OK);
+
+    // Reset by an admin in between, which also ends the session.
+    let (signed_in, hash) = checked(&app, "bob", &bob).await;
+    let reset = format!("/api/v1/admin/users/{}/password", signed_in.user.id);
+    let body = json!({ "password": "set-by-the-owner" });
+    let response = app.call("POST", &reset, Some(body), None).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.text());
+    let refused = store_password(&app, signed_in, hash, "the-attackers").await;
+    assert_eq!(refused.unwrap_err().status(), StatusCode::UNAUTHORIZED);
+    let login = app.login("bob", "set-by-the-owner").await;
+    assert_eq!(login.status, StatusCode::OK);
 }

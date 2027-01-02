@@ -1,5 +1,5 @@
-//! Account management by administrators: the rules behind the admin
-//! console's Users tab.
+//! Account management: the rules behind the admin console's Users tab, and
+//! behind users changing their own password.
 //!
 //! Every function runs inside the caller's write transaction and records
 //! its audit entry there too, so a change and its log entry are committed
@@ -17,7 +17,7 @@ use std::net::IpAddr;
 use rusqlite::Connection;
 use serde_json::json;
 
-use super::validate_username;
+use super::{principal::SignedIn, validate_username};
 use crate::{
     db::{
         audit::{self, Action, Actor, Entry},
@@ -186,6 +186,37 @@ pub fn reset_password(
         json!({ "sessionsRevoked": revoked }),
     )?;
     Ok(user)
+}
+
+/// Stores a user's own new password and ends their other sessions.
+///
+/// `confirmed` is the stored hash the current password was checked against.
+/// Checking and hashing take a while, so this happens only if the session is
+/// still valid (`401` otherwise) and `confirmed` still is the password:
+/// `false`, and nothing written, if the password has been changed meanwhile.
+pub fn change_own_password(
+    conn: &Connection,
+    signed_in: &SignedIn,
+    ip: Option<IpAddr>,
+    confirmed: &str,
+    password_hash: &str,
+) -> AppResult<bool> {
+    let user = signed_in.recheck(conn)?;
+    if !users::replace_password(conn, user.id, confirmed, password_hash)? {
+        tracing::debug!(
+            "password change for {} dropped: the password changed meanwhile",
+            user.username
+        );
+        return Ok(false);
+    }
+    let revoked = sessions::delete_others(conn, user.id, &signed_in.token_hash)?;
+    audit::record(
+        conn,
+        &Entry::new(Actor::of(&user), Action::PasswordChanged)
+            .ip(ip)
+            .detail(json!({ "sessionsRevoked": revoked })),
+    )?;
+    Ok(true)
 }
 
 /// Ends every session of account `id`. Returns how many there were.

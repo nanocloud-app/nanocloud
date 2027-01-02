@@ -279,6 +279,23 @@ pub fn set_password(
     Ok(changed > 0)
 }
 
+/// [`set_password`], but only while the stored hash is still `expected`:
+/// `false`, and nothing changed, if it is not (or there is no such user).
+pub fn replace_password(
+    conn: &Connection,
+    user_id: i64,
+    expected: &str,
+    password_hash: &str,
+) -> rusqlite::Result<bool> {
+    let now = clock::now_unix();
+    let changed = conn.execute(
+        "UPDATE users SET password_hash = ?3, password_changed_at = ?4, updated_at = ?4
+         WHERE id = ?1 AND password_hash = ?2",
+        (user_id, expected, password_hash, now),
+    )?;
+    Ok(changed > 0)
+}
+
 /// Records a successful login.
 pub fn record_login(conn: &Connection, user_id: i64, at: i64) -> rusqlite::Result<()> {
     conn.execute(

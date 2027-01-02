@@ -20,7 +20,7 @@ use serde_json::json;
 
 use super::extract::{Json, Path};
 use crate::{
-    auth::{password, principal::SignedIn, session},
+    auth::{accounts, password, principal::SignedIn, session},
     clock,
     db::{
         audit::{self, Action, Actor, Entry},
@@ -96,36 +96,31 @@ pub async fn change_password(
         let signed_in = signed_in.clone();
         state.db.read(move |conn| signed_in.recheck(conn)).await?
     };
-    confirm_password(&state, &client, &user, request.current).await?;
+    let confirmed = confirm_password(&state, &client, &user, request.current).await?;
 
     let new_hash = password::hash(request.new).await?;
-    state
+    let changed = state
         .db
-        .write(move |tx| -> AppResult<()> {
-            let user = signed_in.recheck(tx)?;
-            users::set_password(tx, user.id, &new_hash)?;
-            let revoked = sessions::delete_others(tx, user.id, &signed_in.token_hash)?;
-            audit::record(
-                tx,
-                &Entry::new(Actor::of(&user), Action::PasswordChanged)
-                    .ip(client.ip)
-                    .detail(json!({ "sessionsRevoked": revoked })),
-            )?;
-            Ok(())
+        .write(move |tx| {
+            accounts::change_own_password(tx, &signed_in, client.ip, &confirmed, &new_hash)
         })
         .await?;
+    if !changed {
+        return Err(wrong_current_password());
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// Asks a signed-in user for their password again, before a change that
 /// should take more than a session. Wrong guesses count towards the login
-/// throttle.
+/// throttle. Returns the stored hash the password matched, for a change that
+/// must not apply once the password is another one.
 pub(super) async fn confirm_password(
     state: &AppState,
     client: &Client,
     user: &User,
     password: String,
-) -> AppResult<()> {
+) -> AppResult<String> {
     if password.len() > password::MAX_LEN {
         return Err(wrong_current_password());
     }
@@ -144,12 +139,13 @@ pub(super) async fn confirm_password(
             .await?
             .map(|(_, hash)| hash)
     };
-    if !password::verify(password, stored).await {
+    if !password::verify(password, stored.clone()).await {
         tracing::debug!("password confirmation for {} failed", user.username);
         return Err(wrong_current_password());
     }
     state.throttle.succeeded(attempt);
-    Ok(())
+    // Nothing matches a missing hash, so there is one.
+    stored.ok_or_else(wrong_current_password)
 }
 
 /// `403`, not `401`: the user *is* signed in, and a `401` would make the
