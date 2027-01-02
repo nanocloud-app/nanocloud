@@ -166,13 +166,18 @@ impl TestApp {
 
     /// Logs in and returns the response (the cookie is not kept).
     pub async fn login(&self, name: &str, password: &str) -> TestResponse {
+        self.login_from(DEFAULT_PEER, name, password).await
+    }
+
+    /// [`TestApp::login`] as if from `peer` (`ip:port`).
+    pub async fn login_from(&self, peer: &str, name: &str, password: &str) -> TestResponse {
         let body = serde_json::json!({ "username": name, "password": password });
         let request = json_request("/api/v1/auth/login")
             // An explicit (empty) cookie: do not send the stored session.
             .header(header::COOKIE, "")
             .body(Body::from(body.to_string()))
             .unwrap();
-        self.send(request).await
+        self.send_from(peer, request).await
     }
 
     /// Serves the frontend the way a release build does (pages rendered

@@ -286,9 +286,10 @@ way of the server's real work, and survive broken or hostile files.
 - **Sessions:** 256-bit random tokens, sent as the `nc_session` cookie and
   stored only as SHA-256 hashes. Logging in replaces any earlier session
   of that browser.
-- **Throttle** (`auth::throttle`): failure counters per client address and
-  per username, in memory. An attempt is counted before the password is
-  checked, so parallel guesses cannot get around the limit.
+- **Throttle** (`auth::throttle`): failure counters in memory, per client,
+  per client and username, per username, and apart from those for signed-in
+  users giving their password again. An attempt is counted before the
+  password is checked, so parallel guesses cannot get around the limit.
 - **Setup:** while no administrator exists, a random setup token is kept
   (hashed) in the settings and printed in the log. `/setup` needs it.
 

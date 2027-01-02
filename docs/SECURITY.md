@@ -26,14 +26,23 @@ the version (`nanocloud --version`) and the steps to reproduce.
   OWASP recommendation). Passwords are 8 to 1024 characters long. At most
   two hashes run at once, so a burst of logins cannot exhaust the memory
   of a small machine.
-- **Wrong passwords are throttled.** Each client address (for IPv6, each
-  /64 network) gets 10 attempts, then one more every 30 seconds. Each
-  username gets 5, then one more every 60 seconds. A signed-in user asked
-  for their password again (to change it, or to restore a backup) is
-  counted apart, with 5 and one more every 60 seconds, so failed logins by
-  others do not get in their way. Only failures count. An unknown username
-  takes as long and gives the same answer as a wrong password, so
-  usernames cannot be probed.
+- **Wrong passwords are throttled.** Only failures count. A *client* is an
+  IPv4 address or an IPv6 /64 network.
+  - Each client gets 10 login attempts, then one more every 30 seconds.
+  - Each client gets 5 for any one username, then one more every 5 minutes.
+  - Each username gets 30 from all clients together, then one more every
+    60 seconds.
+  - A signed-in user asked for their password again (to change it, or to
+    restore a backup) is counted apart, with 5 and one more every 60
+    seconds.
+
+  So a client cannot lock out anyone at another address, and guessing from
+  many at once is still slow. Six or more clients working together can keep
+  new logins to an account refused. Open sessions go on working, and a login
+  from the server itself is not held to the limit per username (see
+  [Troubleshooting](TROUBLESHOOTING.md#logging-in)). An unknown username
+  takes as long and gives the same answer as a wrong password, so usernames
+  cannot be probed.
 - **Sessions:** the login cookie `nc_session` holds 256 random bits, is
   `HttpOnly` (no script can read it) and `SameSite=Lax`. It is `Secure`
   over HTTPS (see `cookie_secure`). A session ends after 7 days without

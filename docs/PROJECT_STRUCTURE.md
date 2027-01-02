@@ -83,7 +83,7 @@ nanocloud/
 │   │   │                         #   extractors (Principal, CurrentSession, SignedIn, Admin)
 │   │   ├── accounts.rs           # admin account changes: no self-lockout, an enabled admin remains, audited
 │   │   ├── csrf.rs               # Origin / Sec-Fetch-Site check middleware
-│   │   ├── throttle.rs           # login rate limiting (per IP, per username)
+│   │   ├── throttle.rs           # password attempt limits (per client, per username)
 │   │   └── setup.rs              # first-run setup token lifecycle
 │   │
 │   ├── perms.rs                  # enum Perm {Upload, Rename, Move, Delete}; effective() applies read-only;

@@ -1,32 +1,38 @@
-//! Login throttling: limits failed password attempts per client IP and per
-//! username, so passwords cannot be guessed at speed.
+//! Login throttling: limits failed password attempts, so passwords cannot be
+//! guessed at speed and a stranger cannot easily keep an account's owner out.
 //!
 //! Every limit is a *token bucket*: an attempt takes a token, and tokens
-//! trickle back at a fixed rate. A successful attempt gives its token back, so only failures count. When a bucket is empty the
-//! attempt is refused (HTTP 429) before the password is even checked.
+//! trickle back at a fixed rate. A successful attempt gives its token back,
+//! so only failures count. An attempt takes a token from each limit that
+//! applies to it; if one of them has none left, the attempt is refused
+//! (HTTP 429) before the password is even checked, and takes nothing.
 //!
-//! An IPv6 /64 network counts as one address, as one machine can usually
-//! pick any address in its own.
+//! | Limit                   | Burst | Refill      | Applies to             |
+//! |-------------------------|-------|-------------|------------------------|
+//! | client                  | 10    | 1 per 30 s  | logins                 |
+//! | client and username     | 5     | 1 per 5 min | logins                 |
+//! | username                | 30    | 1 per 60 s  | logins from elsewhere  |
+//! | confirmation (username) | 5     | 1 per 60 s  | signed-in users        |
 //!
-//! | Bucket                  | Burst | Refill     | Applies to      |
-//! |-------------------------|-------|------------|-----------------|
-//! | IP                      | 10    | 1 per 30 s | logins          |
-//! | username                | 5     | 1 per 60 s | logins          |
-//! | confirmation (username) | 5     | 1 per 60 s | signed-in users |
+//! A *client* is an IPv4 address or an IPv6 /64 network, as one machine can
+//! usually pick any address in its own.
+//!
+//! The limit per client and username is the tight one. The limit per username
+//! only stops guessing from many clients at once: it takes six of them to use
+//! it up, and they can then keep new logins to that account refused. Logins
+//! from the server itself (`127.0.0.1` or `::1`) are not held to it, so
+//! whoever runs the server can still sign in from there, for example through
+//! an SSH tunnel.
 //!
 //! A signed-in user asked for their password again is counted apart, so
 //! failed logins by others never get in their way.
-//!
-//! A per-username limit means an attacker can slow down logins for a known
-//! account; the owner can still log in about once a minute, and admins can
-//! always recover via the command line.
 //!
 //! State is in memory: a restart resets it, which is fine for a home server.
 //! Recovered buckets are forgotten as attempts come in, without a timer.
 
 use std::{
     collections::HashMap,
-    net::{IpAddr, Ipv6Addr},
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -38,13 +44,18 @@ struct Limit {
     refill_every: Duration,
 }
 
-const PER_IP: Limit = Limit {
+const PER_CLIENT: Limit = Limit {
     burst: 10.0,
     refill_every: Duration::from_secs(30),
 };
 
-const PER_USERNAME: Limit = Limit {
+const PER_CLIENT_AND_USERNAME: Limit = Limit {
     burst: 5.0,
+    refill_every: Duration::from_secs(5 * 60),
+};
+
+const PER_USERNAME: Limit = Limit {
+    burst: 30.0,
     refill_every: Duration::from_secs(60),
 };
 
@@ -53,19 +64,23 @@ const PER_CONFIRMATION: Limit = Limit {
     refill_every: Duration::from_secs(60),
 };
 
+/// What a bucket counts. Usernames are lowercased, matching the
+/// case-insensitive usernames.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Key {
-    Ip(IpAddr),
-    /// Lowercased, matching the case-insensitive usernames.
+    Client(IpAddr),
+    /// The client is `None` if its address is unknown.
+    ClientAndUsername(Option<IpAddr>, String),
     Username(String),
-    /// A signed-in user giving their password again; lowercased too.
+    /// A signed-in user giving their password again.
     Confirmation(String),
 }
 
 impl Key {
     fn limit(&self) -> Limit {
         match self {
-            Key::Ip(_) => PER_IP,
+            Key::Client(_) => PER_CLIENT,
+            Key::ClientAndUsername(..) => PER_CLIENT_AND_USERNAME,
             Key::Username(_) => PER_USERNAME,
             Key::Confirmation(_) => PER_CONFIRMATION,
         }
@@ -195,9 +210,24 @@ impl LoginThrottle {
 
 /// The limits a login falls under.
 fn login_keys(ip: Option<IpAddr>, username: &str) -> Vec<Key> {
-    let mut keys = vec![Key::Username(username.to_lowercase())];
-    keys.extend(ip.map(|ip| Key::Ip(client_of(ip))));
+    let username = username.to_lowercase();
+    let client = ip.map(client_of);
+    let mut keys = vec![Key::ClientAndUsername(client, username.clone())];
+    keys.extend(client.map(Key::Client));
+    if ip.is_some_and(is_server_itself) {
+        tracing::debug!("login throttle: from the server itself, no limit per username");
+    } else {
+        keys.push(Key::Username(username));
+    }
     keys
+}
+
+/// Whether an address is that of the machine NanoCloud runs on. Only these
+/// two: with all of `127.0.0.0/8` a local program could pose as many clients,
+/// none of them held to the limit per username.
+fn is_server_itself(ip: IpAddr) -> bool {
+    let ip = ip.to_canonical();
+    ip == IpAddr::V4(Ipv4Addr::LOCALHOST) || ip == IpAddr::V6(Ipv6Addr::LOCALHOST)
 }
 
 /// Whom an address counts as: IPv4 addresses one by one, IPv6 addresses by
@@ -226,8 +256,22 @@ mod tests {
 
     const IP: Option<IpAddr> = Some(IpAddr::V4(std::net::Ipv4Addr::new(10, 0, 0, 1)));
 
+    /// `n`th of a set of different client addresses.
+    fn client(n: u8) -> Option<IpAddr> {
+        Some(IpAddr::from([192, 0, 2, n]))
+    }
+
+    /// Six clients use up the limit of `username`, five attempts each.
+    fn guess_from_many_clients(throttle: &LoginThrottle, username: &str, now: Instant) {
+        for n in 1..=6 {
+            for _ in 0..5 {
+                drop(throttle.try_login_at(client(n), username, now).unwrap());
+            }
+        }
+    }
+
     #[test]
-    fn failures_for_one_username_are_throttled_then_recover() {
+    fn failures_by_one_client_for_one_username_are_throttled_then_recover() {
         let throttle = LoginThrottle::new();
         let t0 = Instant::now();
         for _ in 0..5 {
@@ -236,16 +280,68 @@ mod tests {
         // Sixth failure in a row: refused, with a sensible wait.
         let wait = throttle.try_login_at(IP, "ALICE", t0).unwrap_err();
         assert!(
-            wait > Duration::from_secs(50) && wait <= Duration::from_secs(60),
+            wait > Duration::from_secs(290) && wait <= Duration::from_secs(300),
             "{wait:?}"
         );
 
         // Another username from the same IP still works (IP burst is 10)...
         assert!(throttle.try_login_at(IP, "bob", t0).is_ok());
-        // ...and alice gets one attempt back after a minute.
-        let later = t0 + Duration::from_secs(60);
+        // ...and alice gets one attempt back after five minutes.
+        let later = t0 + Duration::from_secs(300);
         assert!(throttle.try_login_at(IP, "alice", later).is_ok());
         assert!(throttle.try_login_at(IP, "alice", later).is_err());
+    }
+
+    #[test]
+    fn guessing_by_one_client_does_not_keep_others_out() {
+        let throttle = LoginThrottle::new();
+        let t0 = Instant::now();
+        // An hour of one guess a second, and the owner once a minute.
+        for second in 0..3600 {
+            let now = t0 + Duration::from_secs(second);
+            let _ = throttle.try_login_at(client(1), "alice", now);
+            if second % 60 == 30 {
+                let attempt = throttle.try_login_at(IP, "alice", now).unwrap();
+                throttle.succeeded_at(attempt, now);
+            }
+        }
+    }
+
+    #[test]
+    fn guessing_by_many_clients_is_throttled_per_username() {
+        let throttle = LoginThrottle::new();
+        let t0 = Instant::now();
+        guess_from_many_clients(&throttle, "alice", t0);
+        let wait = throttle.try_login_at(client(7), "alice", t0).unwrap_err();
+        assert!(wait <= Duration::from_secs(60), "{wait:?}");
+
+        // Other accounts are untouched, and this one gets an attempt a minute.
+        assert!(throttle.try_login_at(client(7), "bob", t0).is_ok());
+        let later = t0 + Duration::from_secs(60);
+        assert!(throttle.try_login_at(client(7), "alice", later).is_ok());
+        assert!(throttle.try_login_at(client(8), "alice", later).is_err());
+    }
+
+    #[test]
+    fn the_server_itself_is_not_held_to_the_username_limit() {
+        let throttle = LoginThrottle::new();
+        let t0 = Instant::now();
+        let ip = |text: &str| Some(text.parse::<IpAddr>().unwrap());
+        guess_from_many_clients(&throttle, "alice", t0);
+
+        for local in ["127.0.0.1", "::1", "::ffff:127.0.0.1"] {
+            assert!(
+                throttle.try_login_at(ip(local), "alice", t0).is_ok(),
+                "{local}"
+            );
+        }
+        // Another loopback address is an ordinary client.
+        assert!(throttle.try_login_at(ip("127.0.0.2"), "alice", t0).is_err());
+        // The other limits still hold: 127.0.0.1 has used two of its five.
+        for _ in 0..3 {
+            drop(throttle.try_login_at(ip("127.0.0.1"), "alice", t0).unwrap());
+        }
+        assert!(throttle.try_login_at(ip("127.0.0.1"), "alice", t0).is_err());
     }
 
     #[test]
@@ -324,23 +420,29 @@ mod tests {
     fn recovered_throttle_entries_are_discarded() {
         let throttle = LoginThrottle::new();
         let t0 = Instant::now();
+        let after = |secs| t0 + Duration::from_secs(secs);
+        let pair = Key::ClientAndUsername(IP, "alice".into());
         drop(throttle.try_login_at(IP, "alice", t0).unwrap());
-        let other = Some("10.0.0.2".parse().unwrap());
 
-        // After 30 s alice's IP has recovered, her username not yet.
+        // After 30 s alice's address has recovered, the rest not yet.
+        drop(throttle.try_login_at(client(2), "bob", after(30)).unwrap());
+        assert_eq!(throttle.lock().len(), 5); // two of alice's, three of bob's
+
+        // A minute after her attempt only the tight limit remembers her.
         drop(
             throttle
-                .try_login_at(other, "bob", t0 + Duration::from_secs(30))
-                .unwrap(),
-        );
-        assert_eq!(throttle.lock().len(), 3); // alice, bob, bob's IP
-
-        // A minute after her attempt nothing of alice's is left.
-        drop(
-            throttle
-                .try_login_at(other, "carol", t0 + Duration::from_secs(60))
+                .try_login_at(client(2), "carol", after(60))
                 .unwrap(),
         );
         assert!(!throttle.lock().contains_key(&Key::Username("alice".into())));
+        assert!(throttle.lock().contains_key(&pair));
+
+        // After five minutes nothing does.
+        drop(
+            throttle
+                .try_login_at(client(2), "dave", after(300))
+                .unwrap(),
+        );
+        assert!(!throttle.lock().contains_key(&pair));
     }
 }

@@ -98,7 +98,7 @@ What goes wrong without these lines:
 |---|---|
 | `client_max_body_size` | Uploads of files over 1 MB fail with "413 Request Entity Too Large". |
 | `proxy_set_header Host $host` | Every change (login, upload, delete) is refused with "403: Cross-site requests are not allowed", because the browser's address no longer matches. |
-| `X-Forwarded-For` | The audit log and the login throttle see every visitor as `127.0.0.1`; one person's wrong passwords slow down everybody's logins. |
+| `X-Forwarded-For` | The audit log and the login throttle see every visitor as `127.0.0.1`; one person's wrong passwords can block everybody's logins. |
 | `X-Forwarded-Proto` | With `cookie_secure = "auto"`, the login cookie is not marked secure. |
 | `proxy_buffering off` / `proxy_request_buffering off` | Transfers still work, but the proxy first stores them on its own disk. |
 

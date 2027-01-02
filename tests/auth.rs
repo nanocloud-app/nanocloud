@@ -475,7 +475,43 @@ async fn repeated_failed_logins_are_throttled() {
     assert_eq!(blocked.status, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(blocked.json()["error"]["code"], "too_many_requests");
     let retry_after: u64 = blocked.header("retry-after").unwrap().parse().unwrap();
-    assert!((1..=60).contains(&retry_after), "{retry_after}");
+    assert!((1..=300).contains(&retry_after), "{retry_after}");
+}
+
+#[tokio::test]
+async fn guessing_from_one_address_does_not_lock_others_out() {
+    let app = TestApp::new().with_admin().await;
+    let guesser = "192.0.2.1:50000";
+    for _ in 0..5 {
+        app.login_from(guesser, ADMIN_NAME, "guess-guess").await;
+    }
+    let refused = app.login_from(guesser, ADMIN_NAME, "guess-guess").await;
+    assert_eq!(refused.status, StatusCode::TOO_MANY_REQUESTS);
+
+    let owner = app
+        .login_from("192.0.2.2:50000", ADMIN_NAME, ADMIN_PASSWORD)
+        .await;
+    assert_eq!(owner.status, StatusCode::OK, "{}", owner.text());
+}
+
+#[tokio::test]
+async fn the_server_itself_can_log_in_while_many_addresses_guess() {
+    let app = TestApp::new().with_admin().await;
+    for n in 1..=6 {
+        let guesser = format!("192.0.2.{n}:50000");
+        for _ in 0..5 {
+            let response = app.login_from(&guesser, ADMIN_NAME, "guess-guess").await;
+            assert_eq!(response.status, StatusCode::UNAUTHORIZED);
+        }
+    }
+    let elsewhere = app
+        .login_from("192.0.2.7:50000", ADMIN_NAME, ADMIN_PASSWORD)
+        .await;
+    assert_eq!(elsewhere.status, StatusCode::TOO_MANY_REQUESTS);
+
+    // The default peer of these tests is the server itself.
+    let local = app.login(ADMIN_NAME, ADMIN_PASSWORD).await;
+    assert_eq!(local.status, StatusCode::OK, "{}", local.text());
 }
 
 // ---------------------------------------------------- security headers ---

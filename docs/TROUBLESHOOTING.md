@@ -122,9 +122,22 @@ If there is more than one administrator, add `--user <name>`. Users who
 forgot theirs: an administrator sets a new one in Admin → Users.
 
 **"Too many attempts. Try again in N seconds."**
-After repeated wrong passwords, NanoCloud slows down further attempts
-from the same address and for the same username. Wait, then try again.
-Behind a reverse proxy, see "Every visitor shows up as 127.0.0.1" below.
+After repeated wrong passwords, NanoCloud refuses further attempts for a
+while: from your address, or, if many addresses are guessing at once, for
+your username. Wait, then try again. Behind a reverse proxy, see "Every
+visitor shows up as 127.0.0.1" below.
+
+If others keep guessing your password, sign in from the server itself,
+where the limit per username does not apply. From another computer, open
+an SSH tunnel, then go to `http://localhost:8080`:
+
+```sh
+ssh -L 8080:127.0.0.1:8080 you@your-server
+```
+
+Use your own port if it is not 8080. With Docker this needs host networking,
+as in the shipped `docker-compose.yml`. If you forgot the password too,
+reset it first (see above).
 
 **The login succeeds, but the next page asks for it again.**
 The browser did not keep the login cookie. This happens when
