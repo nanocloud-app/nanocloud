@@ -26,8 +26,8 @@ the version (`nanocloud --version`) and the steps to reproduce.
   OWASP recommendation). Passwords are 8 to 1024 characters long. At most
   two hashes run at once, so a burst of logins cannot exhaust the memory
   of a small machine.
-- **Wrong passwords are throttled.** Each client address gets 10
-  attempts, then one more every 30 seconds. Each username gets 5, then
+- **Wrong passwords are throttled.** Each client address (for IPv6, each
+  /64 network) gets 10 attempts, then one more every 30 seconds. Each username gets 5, then
   one more every 60 seconds. Only failures count. An unknown username
   takes as long and gives the same answer as a wrong password, so
   usernames cannot be probed.

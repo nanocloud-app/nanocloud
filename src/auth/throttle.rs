@@ -6,6 +6,9 @@
 //! its token back, so only failures count. When a bucket is empty the
 //! attempt is refused (HTTP 429) before the password is even checked.
 //!
+//! An IPv6 /64 network counts as one address, as one machine can usually
+//! pick any address in its own.
+//!
 //! | Bucket   | Burst | Refill        |
 //! |----------|-------|---------------|
 //! | IP       | 10    | 1 per 30 s    |
@@ -20,7 +23,7 @@
 
 use std::{
     collections::HashMap,
-    net::IpAddr,
+    net::{IpAddr, Ipv6Addr},
     sync::Mutex,
     time::{Duration, Instant},
 };
@@ -104,7 +107,7 @@ impl LoginThrottle {
         now: Instant,
     ) -> Result<Attempt, Duration> {
         let mut keys = vec![Key::Username(username.to_lowercase())];
-        keys.extend(ip.map(Key::Ip));
+        keys.extend(ip.map(|ip| Key::Ip(client_of(ip))));
 
         let mut buckets = self.lock();
         // Check every bucket first, so a refused attempt consumes nothing.
@@ -165,6 +168,15 @@ impl LoginThrottle {
     }
 }
 
+/// Whom an address counts as: IPv4 addresses one by one, IPv6 addresses by
+/// /64 network.
+fn client_of(ip: IpAddr) -> IpAddr {
+    match ip.to_canonical() {
+        IpAddr::V6(v6) => IpAddr::V6(Ipv6Addr::from_bits(v6.to_bits() & (u128::MAX << 64))),
+        v4 => v4,
+    }
+}
+
 /// Forgets buckets that have refilled completely: they behave exactly like a
 /// missing bucket.
 fn forget_recovered(buckets: &mut HashMap<Key, Bucket>, now: Instant) {
@@ -215,6 +227,37 @@ mod tests {
         // A different IP is unaffected.
         let other = Some("10.0.0.2".parse().unwrap());
         assert!(throttle.try_begin_at(other, "someone-else", t0).is_ok());
+    }
+
+    #[test]
+    fn an_ipv6_network_counts_as_one_client() {
+        let throttle = LoginThrottle::new();
+        let t0 = Instant::now();
+        let ip = |text: &str| Some(text.parse::<IpAddr>().unwrap());
+        for i in 0..10 {
+            let address = ip(&format!("2001:db8:0:1::{i}"));
+            drop(
+                throttle
+                    .try_begin_at(address, &format!("user{i}"), t0)
+                    .unwrap(),
+            );
+        }
+        let neighbour = ip("2001:db8:0:1:ffff::1");
+        assert!(throttle.try_begin_at(neighbour, "someone", t0).is_err());
+        let elsewhere = ip("2001:db8:0:2::1");
+        assert!(throttle.try_begin_at(elsewhere, "someone", t0).is_ok());
+
+        // IPv4 addresses written as IPv6 stay apart.
+        for i in 0..10 {
+            let address = ip("::ffff:10.0.0.1");
+            drop(
+                throttle
+                    .try_begin_at(address, &format!("other{i}"), t0)
+                    .unwrap(),
+            );
+        }
+        let other = ip("::ffff:10.0.0.2");
+        assert!(throttle.try_begin_at(other, "someone", t0).is_ok());
     }
 
     #[test]
