@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    auth::Principal,
+    auth::{Principal, principal::Caller},
     db::settings,
     error::AppError,
     fs::{FsError, RelPath, sanitize},
@@ -107,10 +107,18 @@ pub fn check(principal: &Principal, read_only: bool, perm: Perm) -> Result<(), A
     Err(AppError::Forbidden(message))
 }
 
-/// [`check`] against the current read-only setting. Fails with `403`.
-pub async fn require(state: &AppState, principal: &Principal, perm: Perm) -> Result<(), AppError> {
-    let read_only = read_only(state).await?;
-    check(principal, read_only, perm)
+/// [`check`] for the caller as they are now, with the current read-only
+/// setting: call it when the request's body has arrived. Returns who acts;
+/// fails with `401` or `403`.
+pub async fn require(state: &AppState, caller: Caller, perm: Perm) -> Result<Principal, AppError> {
+    state
+        .db
+        .read(move |conn| {
+            let principal = caller.current(conn)?;
+            check(&principal, settings::READ_ONLY.get(conn)?, perm)?;
+            Ok(principal)
+        })
+        .await
 }
 
 /// The global read-only switch.

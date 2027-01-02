@@ -37,6 +37,9 @@ the version (`nanocloud --version`) and the steps to reproduce.
   use, and after 30 days in any case. Logging in issues a new session.
   Changing or resetting a password, or disabling an account, ends that
   account's other sessions.
+- **Rights are checked when a change is made,** not only when its request
+  begins: a request still sending its data when the account is signed out,
+  disabled or demoted is refused.
 - **The database stores no usable secrets:** sessions and the setup token
   are kept only as SHA-256 hashes, passwords only as Argon2 hashes. A
   copied database or backup does not let anyone log in. A backup still

@@ -4,8 +4,16 @@
 //! Handlers take a [`Principal`] argument to require *some* identity: with
 //! no valid session the request is answered with `401`, unless public access
 //! is enabled, in which case it proceeds as [`Principal::Public`].
+//!
+//! An extractor answers for the moment the request's headers arrived. The
+//! body may follow much later, and meanwhile the account may have been
+//! demoted, disabled, signed out or deleted. So whatever changes something
+//! asks again: [`SignedIn::recheck`] and [`Admin::recheck`] inside the write
+//! transaction that makes the change, and [`Caller::current`] for file
+//! operations, once the body is in.
 
 use axum::{extract::FromRequestParts, http::request::Parts};
+use rusqlite::Connection;
 use serde::Serialize;
 
 use super::session::{self, Current};
@@ -83,17 +91,60 @@ impl FromRequestParts<AppState> for Principal {
         if let Some(current) = CurrentSession::from_request_parts(parts, state).await?.0 {
             return Ok(Self::from_user(current.session.user));
         }
-        let public = state
-            .db
-            .read(|conn| {
-                // The public permissions, or `None` if public access is off.
-                settings::PUBLIC_ENABLED
-                    .get(conn)?
-                    .then(|| settings::PUBLIC_PERMISSIONS.get(conn))
-                    .transpose()
-            })
-            .await?;
+        let public = state.db.read(public_permissions).await?;
         public.map(Self::Public).ok_or(AppError::Unauthorized)
+    }
+}
+
+/// The public visitor's permissions, or `None` while public access is off.
+fn public_permissions(conn: &Connection) -> rusqlite::Result<Option<Permissions>> {
+    settings::PUBLIC_ENABLED
+        .get(conn)?
+        .then(|| settings::PUBLIC_PERMISSIONS.get(conn))
+        .transpose()
+}
+
+/// The account behind a session that is still valid: `401` otherwise.
+fn current_user(conn: &Connection, token_hash: &[u8; 32]) -> Result<User, AppError> {
+    match session::find_valid(conn, token_hash)? {
+        Some(session) => Ok(session.user),
+        None => {
+            tracing::debug!("refused: the session ended while the request was in progress");
+            Err(AppError::Unauthorized)
+        }
+    }
+}
+
+/// Who asks for a file operation, kept so it can be established again when
+/// the request's body has arrived. Refuses what [`Principal`] refuses.
+#[derive(Debug, Clone, Copy)]
+pub struct Caller {
+    /// `None` for the public visitor.
+    session: Option<[u8; 32]>,
+}
+
+impl Caller {
+    /// The principal as of now. A request that came with a session is
+    /// refused when that session ends; it does not become the public's.
+    pub fn current(self, conn: &Connection) -> Result<Principal, AppError> {
+        match self.session {
+            Some(token_hash) => current_user(conn, &token_hash).map(Principal::from_user),
+            None => public_permissions(conn)?
+                .map(Principal::Public)
+                .ok_or(AppError::Unauthorized),
+        }
+    }
+}
+
+impl FromRequestParts<AppState> for Caller {
+    type Rejection = AppError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
+        Principal::from_request_parts(parts, state).await?;
+        let current = CurrentSession::from_request_parts(parts, state).await?.0;
+        Ok(Self {
+            session: current.map(|current| current.token_hash),
+        })
     }
 }
 
@@ -128,6 +179,14 @@ pub struct SignedIn {
     pub token_hash: [u8; 32],
 }
 
+impl SignedIn {
+    /// The account as it is now, if the request's session is still valid:
+    /// `401` otherwise.
+    pub fn recheck(&self, conn: &Connection) -> Result<User, AppError> {
+        current_user(conn, &self.token_hash)
+    }
+}
+
 impl FromRequestParts<AppState> for SignedIn {
     type Rejection = AppError;
 
@@ -147,18 +206,32 @@ impl FromRequestParts<AppState> for SignedIn {
 /// route can be reached without it: `401` without a session, `403` for
 /// other users.
 #[derive(Debug, Clone)]
-pub struct Admin(pub User);
+pub struct Admin(pub SignedIn);
+
+impl Admin {
+    /// [`SignedIn::recheck`], and the account must still be an admin.
+    pub fn recheck(&self, conn: &Connection) -> Result<User, AppError> {
+        let user = self.0.recheck(conn)?;
+        require_admin(&user)?;
+        Ok(user)
+    }
+}
+
+fn require_admin(user: &User) -> Result<(), AppError> {
+    match user.role {
+        Role::Admin => Ok(()),
+        Role::User => Err(AppError::Forbidden(
+            "Only administrators can do this.".into(),
+        )),
+    }
+}
 
 impl FromRequestParts<AppState> for Admin {
     type Rejection = AppError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, AppError> {
-        let SignedIn { user, .. } = SignedIn::from_request_parts(parts, state).await?;
-        match user.role {
-            Role::Admin => Ok(Self(user)),
-            Role::User => Err(AppError::Forbidden(
-                "Only administrators can do this.".into(),
-            )),
-        }
+        let signed_in = SignedIn::from_request_parts(parts, state).await?;
+        require_admin(&signed_in.user)?;
+        Ok(Self(signed_in))
     }
 }

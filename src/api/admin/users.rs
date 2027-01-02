@@ -10,7 +10,7 @@ use crate::{
     auth::{
         accounts::{self, Acting, Changes, NewAccount},
         password,
-        principal::{Admin, SignedIn},
+        principal::Admin,
     },
     db::{
         settings,
@@ -58,7 +58,7 @@ pub struct WithPassword {
 pub async fn create(
     State(state): State<AppState>,
     client: Client,
-    Admin(admin): Admin,
+    admin: Admin,
     Json(request): Json<CreateRequest>,
 ) -> AppResult<(StatusCode, axum::Json<WithPassword>)> {
     let username = request.username.trim().to_owned();
@@ -72,6 +72,7 @@ pub async fn create(
     let user = state
         .db
         .write(move |tx| {
+            let admin = admin.recheck(tx)?;
             let permissions = match permissions {
                 Some(chosen) => chosen,
                 None => settings::DEFAULT_USER_PERMISSIONS.get(tx)?,
@@ -113,7 +114,7 @@ pub struct UpdateRequest {
 pub async fn update(
     State(state): State<AppState>,
     client: Client,
-    Admin(admin): Admin,
+    admin: Admin,
     Path(id): Path<i64>,
     Json(request): Json<UpdateRequest>,
 ) -> AppResult<axum::Json<User>> {
@@ -126,6 +127,7 @@ pub async fn update(
     let user = state
         .db
         .write(move |tx| {
+            let admin = admin.recheck(tx)?;
             accounts::update(
                 tx,
                 Acting {
@@ -144,12 +146,13 @@ pub async fn update(
 pub async fn delete(
     State(state): State<AppState>,
     client: Client,
-    Admin(admin): Admin,
+    admin: Admin,
     Path(id): Path<i64>,
 ) -> AppResult<StatusCode> {
     state
         .db
         .write(move |tx| {
+            let admin = admin.recheck(tx)?;
             accounts::delete(
                 tx,
                 Acting {
@@ -175,17 +178,17 @@ pub struct ResetRequest {
 pub async fn reset_password(
     State(state): State<AppState>,
     client: Client,
-    signed_in: SignedIn,
-    Admin(admin): Admin,
+    admin: Admin,
     Path(id): Path<i64>,
     Json(request): Json<ResetRequest>,
 ) -> AppResult<axum::Json<WithPassword>> {
     let (password, generated) = chosen_or_generated(request.password)?;
     let password_hash = password::hash(password).await?;
-    let current = signed_in.token_hash;
     let user = state
         .db
         .write(move |tx| {
+            let current = admin.0.token_hash;
+            let admin = admin.recheck(tx)?;
             accounts::reset_password(
                 tx,
                 Acting {
@@ -209,14 +212,14 @@ pub async fn reset_password(
 pub async fn revoke_sessions(
     State(state): State<AppState>,
     client: Client,
-    signed_in: SignedIn,
-    Admin(admin): Admin,
+    admin: Admin,
     Path(id): Path<i64>,
 ) -> AppResult<axum::Json<serde_json::Value>> {
-    let current = signed_in.token_hash;
     let revoked = state
         .db
         .write(move |tx| {
+            let current = admin.0.token_hash;
+            let admin = admin.recheck(tx)?;
             accounts::revoke_sessions(
                 tx,
                 Acting {

@@ -5,6 +5,10 @@
 //! permission and validated the destination against the principal (hidden
 //! names, visible paths). Everything here is about the session itself:
 //! who owns it, which chunks it has, and getting the file into place.
+//!
+//! Where a step first waits on the client (for data, or for chunks still
+//! arriving) the caller passes `still_allowed`, which is awaited after the
+//! wait and before anything counts: rights can be taken away meanwhile.
 
 use std::{
     io,
@@ -301,7 +305,17 @@ fn status_of(row: &UploadRow) -> AppResult<Status> {
 
 // ---------------------------------------------------------------- chunks
 
-/// Stores chunk `index`. The body must be exactly the chunk's length
+/// What a request says about the chunk it sends.
+#[derive(Debug, Clone, Copy)]
+pub struct ChunkHeader {
+    pub index: u32,
+    /// The `Content-Length` header.
+    pub content_length: Option<u64>,
+    /// A CRC32C of the chunk, if the client computed one.
+    pub checksum: Option<u32>,
+}
+
+/// Stores one chunk. The body must be exactly the chunk's length
 /// (announced up front in `Content-Length`), and match `checksum` (a
 /// CRC32C) when one is given.
 ///
@@ -311,14 +325,18 @@ pub async fn write_chunk<S, E>(
     state: &AppState,
     owner: Owner,
     id: &UploadId,
-    index: u32,
-    content_length: Option<u64>,
-    checksum: Option<u32>,
+    header: ChunkHeader,
     body: S,
+    still_allowed: impl Future<Output = AppResult<()>>,
 ) -> AppResult<()>
 where
     S: Stream<Item = Result<Bytes, E>> + Unpin,
 {
+    let ChunkHeader {
+        index,
+        content_length,
+        checksum,
+    } = header;
     let row = find_owned(state, owner, id).await?;
     let plan = ChunkPlan::from_parts(row.size, row.chunk_size);
     if index >= plan.total_chunks {
@@ -367,6 +385,7 @@ where
     writer::write_at(&part, plan.offset(index), expected, body, checksum)
         .await
         .map_err(|err| write_error(err, &target))?;
+    still_allowed.await?;
 
     // Only now, with the data on the disk, is the chunk recorded.
     let id_text = id.to_string();
@@ -384,9 +403,15 @@ where
 ///
 /// If the name has been taken in the meantime, this fails with `409` and
 /// the session stays, so nothing that was uploaded is lost.
-pub async fn complete(state: &AppState, owner: Owner, id: &UploadId) -> AppResult<Placed> {
+pub async fn complete(
+    state: &AppState,
+    owner: Owner,
+    id: &UploadId,
+    still_allowed: impl Future<Output = AppResult<()>>,
+) -> AppResult<Placed> {
     // Wait for chunks still being written, and keep new ones out.
     let _fence = state.uploads.exclusive(id).await;
+    still_allowed.await?;
     let row = find_owned(state, owner, id).await?;
     let missing = row.received.len() - row.received.count();
     if missing > 0 {
@@ -411,8 +436,14 @@ pub async fn complete(state: &AppState, owner: Owner, id: &UploadId) -> AppResul
 }
 
 /// Ends a session and frees its disk space.
-pub async fn cancel(state: &AppState, owner: Owner, id: &UploadId) -> AppResult<()> {
+pub async fn cancel(
+    state: &AppState,
+    owner: Owner,
+    id: &UploadId,
+    still_allowed: impl Future<Output = AppResult<()>>,
+) -> AppResult<()> {
     let _fence = state.uploads.exclusive(id).await;
+    still_allowed.await?;
     find_owned(state, owner, id).await?;
     delete_row(state, id).await?;
     remove_part(state, id).await;
@@ -427,6 +458,7 @@ pub async fn upload_whole<S, E>(
     destination: Destination,
     content_length: Option<u64>,
     body: S,
+    still_allowed: impl Future<Output = AppResult<()>>,
 ) -> AppResult<Placed>
 where
     S: Stream<Item = Result<Bytes, E>> + Unpin,
@@ -455,16 +487,15 @@ where
         })?;
     let temp = state.uploads.whole_path();
     let target = destination.path()?;
-    if let Err(err) = writer::write_new(&temp, length, body).await {
-        remove_quietly(&temp);
-        return Err(write_error(err, &target));
-    }
-
-    let storage = state.storage.clone();
-    let placed = blocking({
+    let placed = async {
+        writer::write_new(&temp, length, body)
+            .await
+            .map_err(|err| write_error(err, &target))?;
+        still_allowed.await?;
+        let storage = state.storage.clone();
         let temp = temp.clone();
-        move || finish::place(&storage, &temp, &destination)
-    })
+        blocking(move || finish::place(&storage, &temp, &destination)).await
+    }
     .await;
     // Gone after a successful rename; removed on any failure.
     remove_quietly(&temp);

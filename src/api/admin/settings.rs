@@ -173,7 +173,7 @@ pub async fn get(State(state): State<AppState>, _: Admin) -> AppResult<axum::Jso
 pub async fn update(
     State(state): State<AppState>,
     client: Client,
-    Admin(admin): Admin,
+    admin: Admin,
     Json(patch): Json<Patch>,
 ) -> AppResult<axum::Json<Settings>> {
     patch.validate()?;
@@ -181,7 +181,8 @@ pub async fn update(
     let upload_expiry_changed = patch.upload_stale_hours.is_some();
     let settings = state
         .db
-        .write(move |tx| -> rusqlite::Result<Settings> {
+        .write(move |tx| -> AppResult<Settings> {
+            let admin = admin.recheck(tx)?;
             patch.apply(tx)?;
             let detail = serde_json::to_value(&patch)
                 .map_err(|err| rusqlite::Error::ToSqlConversionFailure(Box::new(err)))?;
@@ -191,7 +192,7 @@ pub async fn update(
                     .ip(client.ip)
                     .detail(detail),
             )?;
-            Settings::read(tx)
+            Ok(Settings::read(tx)?)
         })
         .await?;
     // Waiting requests are answered and the helper ends now, not later.

@@ -48,8 +48,9 @@ const PASSWORD_HEADER: &str = "x-current-password";
 pub async fn download(
     State(state): State<AppState>,
     client: Client,
-    Admin(admin): Admin,
+    Admin(signed_in): Admin,
 ) -> AppResult<Response> {
+    let admin = signed_in.user;
     let config = state.config.clone();
     let origin = Origin::Admin {
         user: admin.username.clone(),
@@ -112,7 +113,7 @@ pub async fn check(
 pub async fn restore(
     State(state): State<AppState>,
     client: Client,
-    Admin(admin): Admin,
+    admin: Admin,
     headers: HeaderMap,
     body: Body,
 ) -> AppResult<(StatusCode, axum::Json<Summary>)> {
@@ -122,8 +123,11 @@ pub async fn restore(
     }
     // Also before receiving anything.
     let password = password_from(&headers)?;
-    me::confirm_password(&state, &client, &admin, password).await?;
+    me::confirm_password(&state, &client, &admin.0.user, password).await?;
     let restore = receive(&state, &headers, body).await?;
+    // The backup can take as long as its sender likes: ask again. A refusal
+    // drops `restore`, which removes the received files.
+    let admin = state.db.read(move |conn| admin.recheck(conn)).await?;
     let summary = restore.summary().clone();
     let origin = Origin::Admin {
         user: admin.username.clone(),

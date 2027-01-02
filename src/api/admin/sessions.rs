@@ -35,13 +35,14 @@ pub async fn list(
 pub async fn revoke(
     State(state): State<AppState>,
     client: Client,
-    Admin(admin): Admin,
+    admin: Admin,
     Path(id): Path<String>,
 ) -> AppResult<StatusCode> {
     let target = session_id(&id)?;
     state
         .db
         .write(move |tx| -> AppResult<()> {
+            let admin = admin.recheck(tx)?;
             let owner = sessions::revoke(tx, &target)?
                 .ok_or_else(|| AppError::NotFound("No such session.".into()))?;
             let name = users::find(tx, owner)?.map(|user| user.username);

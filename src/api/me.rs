@@ -6,7 +6,9 @@
 //! * `GET  /api/v1/me/sessions`, `DELETE /api/v1/me/sessions` (all others),
 //!   `DELETE /api/v1/me/sessions/{id}`
 //!
-//! All of them need an account: the public visitor gets `401`.
+//! All of them need an account: the public visitor gets `401`. Changes are
+//! made with the account as it is when they are written, not as it was when
+//! the request began (see [`SignedIn::recheck`]).
 
 use axum::{
     extract::State,
@@ -47,20 +49,21 @@ pub async fn preferences(
 /// body, keeps the others, and returns the result.
 pub async fn update_preferences(
     State(state): State<AppState>,
-    SignedIn { user, .. }: SignedIn,
+    signed_in: SignedIn,
     Json(mut changes): Json<Preferences>,
 ) -> AppResult<axum::Json<Preferences>> {
-    // Hidden items are an admin feature; for anyone else the flag would be
-    // a no-op, so it is not stored.
-    if user.role != Role::Admin {
-        changes.show_hidden = None;
-    }
     let prefs = state
         .db
-        .write(move |tx| {
+        .write(move |tx| -> AppResult<Preferences> {
+            let user = signed_in.recheck(tx)?;
+            // Hidden items are an admin feature; for anyone else the flag
+            // would be a no-op, so it is not stored.
+            if user.role != Role::Admin {
+                changes.show_hidden = None;
+            }
             let merged = prefs::get(tx, user.id)?.merged(changes);
             prefs::set(tx, user.id, &merged)?;
-            Ok::<_, rusqlite::Error>(merged)
+            Ok(merged)
         })
         .await?;
     Ok(axum::Json(prefs))
@@ -83,24 +86,32 @@ pub struct PasswordChange {
 pub async fn change_password(
     State(state): State<AppState>,
     client: Client,
-    SignedIn { user, token_hash }: SignedIn,
+    signed_in: SignedIn,
     Json(request): Json<PasswordChange>,
 ) -> AppResult<StatusCode> {
     password::validate_new(&request.new).map_err(AppError::BadRequest)?;
+    // Before the current password is looked at: a session that has ended
+    // must not go on trying passwords with requests it started earlier.
+    let user = {
+        let signed_in = signed_in.clone();
+        state.db.read(move |conn| signed_in.recheck(conn)).await?
+    };
     confirm_password(&state, &client, &user, request.current).await?;
 
     let new_hash = password::hash(request.new).await?;
     state
         .db
-        .write(move |tx| -> rusqlite::Result<()> {
+        .write(move |tx| -> AppResult<()> {
+            let user = signed_in.recheck(tx)?;
             users::set_password(tx, user.id, &new_hash)?;
-            let revoked = sessions::delete_others(tx, user.id, &token_hash)?;
+            let revoked = sessions::delete_others(tx, user.id, &signed_in.token_hash)?;
             audit::record(
                 tx,
                 &Entry::new(Actor::of(&user), Action::PasswordChanged)
                     .ip(client.ip)
                     .detail(json!({ "sessionsRevoked": revoked })),
-            )
+            )?;
+            Ok(())
         })
         .await?;
     Ok(StatusCode::NO_CONTENT)
@@ -199,13 +210,15 @@ pub async fn sessions(
 pub async fn revoke_session(
     State(state): State<AppState>,
     client: Client,
-    SignedIn { user, token_hash }: SignedIn,
+    signed_in: SignedIn,
     Path(id): Path<String>,
 ) -> AppResult<Response> {
     let target = session_id(&id)?;
+    let own = signed_in.token_hash;
     let deleted = state
         .db
-        .write(move |tx| -> rusqlite::Result<bool> {
+        .write(move |tx| -> AppResult<bool> {
+            let user = signed_in.recheck(tx)?;
             let deleted = sessions::delete_own(tx, &target, user.id)?;
             if deleted {
                 audit::record(
@@ -221,7 +234,7 @@ pub async fn revoke_session(
     if !deleted {
         return Err(AppError::NotFound("No such session.".into()));
     }
-    if target == token_hash {
+    if target == own {
         let secure = session::cookie_is_secure(&state.config, &client);
         return Ok((
             StatusCode::NO_CONTENT,
@@ -236,12 +249,13 @@ pub async fn revoke_session(
 pub async fn revoke_other_sessions(
     State(state): State<AppState>,
     client: Client,
-    SignedIn { user, token_hash }: SignedIn,
+    signed_in: SignedIn,
 ) -> AppResult<axum::Json<serde_json::Value>> {
     let revoked = state
         .db
-        .write(move |tx| -> rusqlite::Result<usize> {
-            let revoked = sessions::delete_others(tx, user.id, &token_hash)?;
+        .write(move |tx| -> AppResult<usize> {
+            let user = signed_in.recheck(tx)?;
+            let revoked = sessions::delete_others(tx, user.id, &signed_in.token_hash)?;
             audit::record(
                 tx,
                 &Entry::new(Actor::of(&user), Action::SessionsRevoked)

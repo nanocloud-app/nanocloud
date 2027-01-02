@@ -86,6 +86,16 @@ pub fn create(
     Ok(Issued { token, expires_at })
 }
 
+/// The session with this token hash, if it is valid now: not expired, not
+/// idle for too long, and its account enabled.
+pub fn find_valid(
+    conn: &Connection,
+    token_hash: &[u8; 32],
+) -> rusqlite::Result<Option<ActiveSession>> {
+    let now = clock::now_unix();
+    sessions::find_active(conn, token_hash, now, now - secs(IDLE_TIMEOUT))
+}
+
 /// Looks up the session named by the request's cookie, if it is valid.
 ///
 /// Also slides the idle timeout forward (at most once per minute).
@@ -95,15 +105,12 @@ pub async fn authenticate(db: &Db, headers: &HeaderMap) -> rusqlite::Result<Opti
     };
     let token_hash = token::hash(token);
 
-    let now = clock::now_unix();
-    let idle_cutoff = now - secs(IDLE_TIMEOUT);
-    let found = db
-        .read(move |conn| sessions::find_active(conn, &token_hash, now, idle_cutoff))
-        .await?;
+    let found = db.read(move |conn| find_valid(conn, &token_hash)).await?;
     let Some(session) = found else {
         return Ok(None);
     };
 
+    let now = clock::now_unix();
     if now - session.last_seen_at >= TOUCH_INTERVAL {
         db.write(move |tx| sessions::touch(tx, &token_hash, now))
             .await?;

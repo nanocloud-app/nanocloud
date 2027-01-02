@@ -31,7 +31,7 @@ use tokio::sync::{Semaphore, mpsc};
 
 use super::extract::{Json, Query};
 use crate::{
-    auth::Principal,
+    auth::{Principal, principal::Caller},
     db::audit::{self, Action, Actor, Entry},
     error::{AppError, AppResult},
     fs::{
@@ -202,11 +202,11 @@ pub struct MkdirRequest {
 /// the new folder's listing entry.
 pub async fn mkdir(
     State(state): State<AppState>,
-    principal: Principal,
+    caller: Caller,
     client: Client,
     Json(request): Json<MkdirRequest>,
 ) -> AppResult<Response> {
-    perms::require(&state, &principal, Perm::Upload).await?;
+    let principal = perms::require(&state, caller, Perm::Upload).await?;
     let parent = visible_path(&principal, &request.path)?;
     let target = new_item_path(&principal, &parent, &request.name)?;
 
@@ -239,11 +239,11 @@ pub struct RenameRequest {
 /// `{"path": "a/new.txt"}`.
 pub async fn rename(
     State(state): State<AppState>,
-    principal: Principal,
+    caller: Caller,
     client: Client,
     Json(request): Json<RenameRequest>,
 ) -> AppResult<axum::Json<serde_json::Value>> {
-    perms::require(&state, &principal, Perm::Rename).await?;
+    let principal = perms::require(&state, caller, Perm::Rename).await?;
     let path = visible_path(&principal, &request.path)?;
     let parent = path.parent().ok_or_else(root_is_fixed)?;
     // Validates the name (the resulting path is recomputed by `ops`).
@@ -279,11 +279,11 @@ pub struct MoveRequest {
 /// `POST /api/v1/fs/move {"paths": ["a.txt", "Old"], "to": "Archive"}`
 pub async fn move_items(
     State(state): State<AppState>,
-    principal: Principal,
+    caller: Caller,
     client: Client,
     Json(request): Json<MoveRequest>,
 ) -> AppResult<axum::Json<BatchResult>> {
-    perms::require(&state, &principal, Perm::Move).await?;
+    let principal = perms::require(&state, caller, Perm::Move).await?;
     let to = visible_path(&principal, &request.to)?;
     let batch = Batch::parse(&principal, &request.paths)?;
 
@@ -318,11 +318,11 @@ pub struct DeleteRequest {
 /// `POST /api/v1/fs/delete {"paths": ["a.txt", "Old"]}`
 pub async fn delete(
     State(state): State<AppState>,
-    principal: Principal,
+    caller: Caller,
     client: Client,
     Json(request): Json<DeleteRequest>,
 ) -> AppResult<axum::Json<BatchResult>> {
-    perms::require(&state, &principal, Perm::Delete).await?;
+    let principal = perms::require(&state, caller, Perm::Delete).await?;
     let batch = Batch::parse(&principal, &request.paths)?;
 
     let storage = state.storage.clone();

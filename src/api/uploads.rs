@@ -12,7 +12,8 @@
 //! Sessions belong to whoever opened them (an account, or the public as a
 //! whole); for anyone else they are `404`. Seeing and cancelling one's own
 //! session needs no permission, so an upload can always be cleaned up.
-//! See [`crate::upload`] for how it all works.
+//! Data can take long to arrive, so the rights are checked again once it is
+//! in, before anything changes. See [`crate::upload`] for how it all works.
 
 use axum::{
     body::Body,
@@ -28,7 +29,7 @@ use super::{
     fs::{flag, new_item_path, record, visible_path},
 };
 use crate::{
-    auth::Principal,
+    auth::{Principal, principal::Caller},
     db::audit::Action,
     error::{AppError, AppResult},
     net::Client,
@@ -37,7 +38,7 @@ use crate::{
     upload::{
         UploadId,
         finish::Destination,
-        session::{self, OpenRequest, Owner, Placed, Status},
+        session::{self, ChunkHeader, OpenRequest, Owner, Placed, Status},
     },
 };
 
@@ -67,10 +68,10 @@ pub struct OpenBody {
 /// existing one to resume (`"resumed": true`).
 pub async fn open(
     State(state): State<AppState>,
-    principal: Principal,
+    caller: Caller,
     Json(body): Json<OpenBody>,
 ) -> AppResult<Response> {
-    perms::require(&state, &principal, Perm::Upload).await?;
+    let principal = perms::require(&state, caller, Perm::Upload).await?;
     let destination = destination(
         &principal,
         &body.path,
@@ -108,25 +109,28 @@ pub async fn status(
 /// `204`. Sending a chunk that is already stored is fine (also `204`).
 pub async fn chunk(
     State(state): State<AppState>,
-    principal: Principal,
+    caller: Caller,
     Path((id, index)): Path<(String, String)>,
     headers: HeaderMap,
     body: Body,
 ) -> AppResult<StatusCode> {
-    perms::require(&state, &principal, Perm::Upload).await?;
+    let principal = perms::require(&state, caller, Perm::Upload).await?;
     let id = upload_id(&id)?;
     let index: u32 = index
         .parse()
         .map_err(|_| AppError::BadRequest(format!("\"{index}\" is not a chunk number.")))?;
-    let checksum = checksum(&headers)?;
+    let header = ChunkHeader {
+        index,
+        checksum: checksum(&headers)?,
+        content_length: content_length(&headers)?,
+    };
     session::write_chunk(
         &state,
         Owner::of(&principal),
         &id,
-        index,
-        content_length(&headers)?,
-        checksum,
+        header,
         body.into_data_stream(),
+        may_upload(&state, caller),
     )
     .await?;
     Ok(StatusCode::NO_CONTENT)
@@ -137,13 +141,14 @@ pub async fn chunk(
 /// kept either way).
 pub async fn complete(
     State(state): State<AppState>,
-    principal: Principal,
+    caller: Caller,
     client: Client,
     Path(id): Path<String>,
 ) -> AppResult<Response> {
-    perms::require(&state, &principal, Perm::Upload).await?;
+    let principal = perms::require(&state, caller, Perm::Upload).await?;
     let id = upload_id(&id)?;
-    let placed = session::complete(&state, Owner::of(&principal), &id).await?;
+    let still_allowed = may_upload(&state, caller);
+    let placed = session::complete(&state, Owner::of(&principal), &id, still_allowed).await?;
     Ok(created(&state, &principal, &client, placed, "chunked").await)
 }
 
@@ -151,10 +156,13 @@ pub async fn complete(
 pub async fn cancel(
     State(state): State<AppState>,
     principal: Principal,
+    caller: Caller,
     Path(id): Path<String>,
 ) -> AppResult<StatusCode> {
     let id = upload_id(&id)?;
-    session::cancel(&state, Owner::of(&principal), &id).await?;
+    // Cancelling needs no permission, but still whoever asked for it.
+    let still_allowed = state.db.read(move |conn| caller.current(conn).map(drop));
+    session::cancel(&state, Owner::of(&principal), &id, still_allowed).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -173,31 +181,44 @@ pub struct WholeParams {
 /// file as the raw body (at most 8 MiB) → `201 {"path", "entry"}`.
 pub async fn whole(
     State(state): State<AppState>,
-    principal: Principal,
+    caller: Caller,
     client: Client,
     Query(params): Query<WholeParams>,
     headers: HeaderMap,
     body: Body,
 ) -> AppResult<Response> {
-    perms::require(&state, &principal, Perm::Upload).await?;
-    let destination = destination(
-        &principal,
-        &params.path,
-        &params.name,
-        params.create_folders,
-        params.mtime,
-    )?;
+    let principal = perms::require(&state, caller, Perm::Upload).await?;
+    let destination_for = |principal: &Principal| {
+        destination(
+            principal,
+            &params.path,
+            &params.name,
+            params.create_folders,
+            params.mtime,
+        )
+    };
+    let still_allowed = async {
+        // Where they may put what can have changed as well.
+        let now = perms::require(&state, caller, Perm::Upload).await?;
+        destination_for(&now).map(drop)
+    };
     let placed = session::upload_whole(
         &state,
-        destination,
+        destination_for(&principal)?,
         content_length(&headers)?,
         body.into_data_stream(),
+        still_allowed,
     )
     .await?;
     Ok(created(&state, &principal, &client, placed, "whole").await)
 }
 
 // ---------------------------------------------------------------- helpers
+
+/// Asked again when the data is in: may the caller still upload?
+async fn may_upload(state: &AppState, caller: Caller) -> AppResult<()> {
+    perms::require(state, caller, Perm::Upload).await.map(drop)
+}
 
 /// Validates a destination the way creating an item is validated: the
 /// folder must be visible to the principal, the name allowed.

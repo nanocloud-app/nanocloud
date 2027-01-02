@@ -31,6 +31,9 @@ curl -b jar 'http://localhost:8080/api/v1/fs/list?path=Photos'
   affected.
 - **Without a cookie**, requests act as a public visitor when public
   access is on, and get `401` when it is off.
+- **Rights are checked again** once a request's body has arrived. A request
+  that was allowed when it began gets `401` or `403` if the session has
+  ended or the permission is gone by then.
 - **Request bodies** are limited to 1 MiB, except for uploads.
 
 ## Errors
