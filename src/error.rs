@@ -47,6 +47,10 @@ pub enum AppError {
     #[error("{0}")]
     Conflict(String),
 
+    /// The request body did not arrive in time (408).
+    #[error("The request took too long to send.")]
+    RequestTimeout,
+
     /// The request body is larger than this endpoint accepts (413).
     #[error("{0}")]
     PayloadTooLarge(String),
@@ -72,6 +76,7 @@ impl AppError {
             Self::Forbidden(_) => StatusCode::FORBIDDEN,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::RequestTimeout => StatusCode::REQUEST_TIMEOUT,
             Self::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
             Self::InsufficientStorage(_) => StatusCode::INSUFFICIENT_STORAGE,
             Self::TooManyRequests { .. } => StatusCode::TOO_MANY_REQUESTS,
@@ -88,6 +93,7 @@ impl AppError {
             Self::Forbidden(_) => "forbidden",
             Self::NotFound(_) => "not_found",
             Self::Conflict(_) => "conflict",
+            Self::RequestTimeout => "request_timeout",
             Self::PayloadTooLarge(_) => "payload_too_large",
             Self::InsufficientStorage(_) => "insufficient_storage",
             Self::TooManyRequests { .. } => "too_many_requests",

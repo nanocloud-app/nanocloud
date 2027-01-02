@@ -34,7 +34,8 @@ curl -b jar 'http://localhost:8080/api/v1/fs/list?path=Photos'
 - **Rights are checked again** once a request's body has arrived. A request
   that was allowed when it began gets `401` or `403` if the session has
   ended or the permission is gone by then.
-- **Request bodies** are limited to 1 MiB, except for uploads.
+- **Request bodies** are limited to 1 MiB, except for uploads. A JSON body
+  has 30 seconds to arrive.
 
 ## Errors
 
@@ -54,6 +55,7 @@ for programs:
 | 401 | `invalid_credentials` | Wrong username or password. |
 | 403 | `forbidden` | Not allowed: missing permission, read-only mode, admin-only, cross-site request, file-system permissions. |
 | 404 | `not_found` | No such item, user, session or upload. Hidden items count as missing for non-admins. |
+| 408 | `request_timeout` | A JSON body took more than 30 seconds to arrive. |
 | 409 | `conflict` | The name is taken, the move crosses disks, an upload is incomplete, setup has already been done, a restore is under way. |
 | 413 | `payload_too_large` | Larger than the upload limit, the request limit or the backup limit. |
 | 416 | `range_not_satisfiable` | The `Range` lies beyond the end of the file. |
