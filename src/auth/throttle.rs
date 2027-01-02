@@ -1,18 +1,21 @@
-//! Login throttling: limits failed login attempts per client IP and per
+//! Login throttling: limits failed password attempts per client IP and per
 //! username, so passwords cannot be guessed at speed.
 //!
-//! Each IP and each username has a *token bucket*: a login attempt takes a
-//! token, and tokens trickle back at a fixed rate. A successful login gives
-//! its token back, so only failures count. When a bucket is empty the
+//! Every limit is a *token bucket*: an attempt takes a token, and tokens
+//! trickle back at a fixed rate. A successful attempt gives its token back, so only failures count. When a bucket is empty the
 //! attempt is refused (HTTP 429) before the password is even checked.
 //!
 //! An IPv6 /64 network counts as one address, as one machine can usually
 //! pick any address in its own.
 //!
-//! | Bucket   | Burst | Refill        |
-//! |----------|-------|---------------|
-//! | IP       | 10    | 1 per 30 s    |
-//! | username | 5     | 1 per 60 s    |
+//! | Bucket                  | Burst | Refill     | Applies to      |
+//! |-------------------------|-------|------------|-----------------|
+//! | IP                      | 10    | 1 per 30 s | logins          |
+//! | username                | 5     | 1 per 60 s | logins          |
+//! | confirmation (username) | 5     | 1 per 60 s | signed-in users |
+//!
+//! A signed-in user asked for their password again is counted apart, so
+//! failed logins by others never get in their way.
 //!
 //! A per-username limit means an attacker can slow down logins for a known
 //! account; the owner can still log in about once a minute, and admins can
@@ -45,11 +48,18 @@ const PER_USERNAME: Limit = Limit {
     refill_every: Duration::from_secs(60),
 };
 
+const PER_CONFIRMATION: Limit = Limit {
+    burst: 5.0,
+    refill_every: Duration::from_secs(60),
+};
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Key {
     Ip(IpAddr),
     /// Lowercased, matching the case-insensitive usernames.
     Username(String),
+    /// A signed-in user giving their password again; lowercased too.
+    Confirmation(String),
 }
 
 impl Key {
@@ -57,6 +67,7 @@ impl Key {
         match self {
             Key::Ip(_) => PER_IP,
             Key::Username(_) => PER_USERNAME,
+            Key::Confirmation(_) => PER_CONFIRMATION,
         }
     }
 }
@@ -81,8 +92,8 @@ pub struct LoginThrottle {
     buckets: Mutex<HashMap<Key, Bucket>>,
 }
 
-/// A reserved login attempt. Pass it to [`LoginThrottle::succeeded`] if the
-/// login worked; otherwise just drop it (the attempt stays counted).
+/// A reserved attempt. Pass it to [`LoginThrottle::succeeded`] if the
+/// password was right; otherwise just drop it (the attempt stays counted).
 #[derive(Debug)]
 #[must_use]
 pub struct Attempt {
@@ -94,21 +105,34 @@ impl LoginThrottle {
         Self::default()
     }
 
-    /// Reserves one attempt for this IP and username, or returns how long to
-    /// wait if either is out of attempts.
-    pub fn try_begin(&self, ip: Option<IpAddr>, username: &str) -> Result<Attempt, Duration> {
-        self.try_begin_at(ip, username, Instant::now())
+    /// Reserves one login attempt from `ip` for `username`, or returns how
+    /// long to wait.
+    pub fn try_login(&self, ip: Option<IpAddr>, username: &str) -> Result<Attempt, Duration> {
+        self.try_login_at(ip, username, Instant::now())
     }
 
-    fn try_begin_at(
+    /// Reserves one attempt for a signed-in user to give their password
+    /// again, or returns how long to wait.
+    pub fn try_confirm(&self, username: &str) -> Result<Attempt, Duration> {
+        self.try_confirm_at(username, Instant::now())
+    }
+
+    fn try_login_at(
         &self,
         ip: Option<IpAddr>,
         username: &str,
         now: Instant,
     ) -> Result<Attempt, Duration> {
-        let mut keys = vec![Key::Username(username.to_lowercase())];
-        keys.extend(ip.map(|ip| Key::Ip(client_of(ip))));
+        self.take(login_keys(ip, username), now)
+    }
 
+    fn try_confirm_at(&self, username: &str, now: Instant) -> Result<Attempt, Duration> {
+        self.take(vec![Key::Confirmation(username.to_lowercase())], now)
+    }
+
+    /// Takes one token from each of `keys`, or none at all if one of them
+    /// has none left.
+    fn take(&self, keys: Vec<Key>, now: Instant) -> Result<Attempt, Duration> {
         let mut buckets = self.lock();
         // Check every bucket first, so a refused attempt consumes nothing.
         let mut wait = Duration::ZERO;
@@ -118,6 +142,7 @@ impl LoginThrottle {
                 .get(key)
                 .map_or(limit.burst, |bucket| bucket.refilled(limit, now));
             if tokens < 1.0 {
+                tracing::debug!("login throttle: no attempts left for {key:?}");
                 let missing = limit.refill_every.mul_f64(1.0 - tokens);
                 wait = wait.max(missing);
             }
@@ -145,7 +170,7 @@ impl LoginThrottle {
         Ok(Attempt { keys })
     }
 
-    /// The login succeeded: give the attempt back.
+    /// The password was right: give the attempt back.
     pub fn succeeded(&self, attempt: Attempt) {
         self.succeeded_at(attempt, Instant::now());
     }
@@ -166,6 +191,13 @@ impl LoginThrottle {
         // lock was held does not make the data unusable.
         self.buckets.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+/// The limits a login falls under.
+fn login_keys(ip: Option<IpAddr>, username: &str) -> Vec<Key> {
+    let mut keys = vec![Key::Username(username.to_lowercase())];
+    keys.extend(ip.map(|ip| Key::Ip(client_of(ip))));
+    keys
 }
 
 /// Whom an address counts as: IPv4 addresses one by one, IPv6 addresses by
@@ -199,21 +231,21 @@ mod tests {
         let throttle = LoginThrottle::new();
         let t0 = Instant::now();
         for _ in 0..5 {
-            drop(throttle.try_begin_at(IP, "alice", t0).unwrap());
+            drop(throttle.try_login_at(IP, "alice", t0).unwrap());
         }
         // Sixth failure in a row: refused, with a sensible wait.
-        let wait = throttle.try_begin_at(IP, "ALICE", t0).unwrap_err();
+        let wait = throttle.try_login_at(IP, "ALICE", t0).unwrap_err();
         assert!(
             wait > Duration::from_secs(50) && wait <= Duration::from_secs(60),
             "{wait:?}"
         );
 
         // Another username from the same IP still works (IP burst is 10)...
-        assert!(throttle.try_begin_at(IP, "bob", t0).is_ok());
+        assert!(throttle.try_login_at(IP, "bob", t0).is_ok());
         // ...and alice gets one attempt back after a minute.
         let later = t0 + Duration::from_secs(60);
-        assert!(throttle.try_begin_at(IP, "alice", later).is_ok());
-        assert!(throttle.try_begin_at(IP, "alice", later).is_err());
+        assert!(throttle.try_login_at(IP, "alice", later).is_ok());
+        assert!(throttle.try_login_at(IP, "alice", later).is_err());
     }
 
     #[test]
@@ -221,12 +253,30 @@ mod tests {
         let throttle = LoginThrottle::new();
         let t0 = Instant::now();
         for i in 0..10 {
-            drop(throttle.try_begin_at(IP, &format!("user{i}"), t0).unwrap());
+            drop(throttle.try_login_at(IP, &format!("user{i}"), t0).unwrap());
         }
-        assert!(throttle.try_begin_at(IP, "someone-else", t0).is_err());
+        assert!(throttle.try_login_at(IP, "someone-else", t0).is_err());
         // A different IP is unaffected.
         let other = Some("10.0.0.2".parse().unwrap());
-        assert!(throttle.try_begin_at(other, "someone-else", t0).is_ok());
+        assert!(throttle.try_login_at(other, "someone-else", t0).is_ok());
+    }
+
+    #[test]
+    fn confirmations_are_counted_apart_from_logins() {
+        let throttle = LoginThrottle::new();
+        let t0 = Instant::now();
+        for _ in 0..5 {
+            drop(throttle.try_login_at(IP, "alice", t0).unwrap());
+        }
+        assert!(throttle.try_login_at(IP, "alice", t0).is_err());
+
+        for _ in 0..5 {
+            drop(throttle.try_confirm_at("alice", t0).unwrap());
+        }
+        assert!(throttle.try_confirm_at("ALICE", t0).is_err());
+        assert!(throttle.try_confirm_at("bob", t0).is_ok());
+        // Nor did the confirmations use up the logins of that address.
+        assert!(throttle.try_login_at(IP, "bob", t0).is_ok());
     }
 
     #[test]
@@ -238,26 +288,26 @@ mod tests {
             let address = ip(&format!("2001:db8:0:1::{i}"));
             drop(
                 throttle
-                    .try_begin_at(address, &format!("user{i}"), t0)
+                    .try_login_at(address, &format!("user{i}"), t0)
                     .unwrap(),
             );
         }
         let neighbour = ip("2001:db8:0:1:ffff::1");
-        assert!(throttle.try_begin_at(neighbour, "someone", t0).is_err());
+        assert!(throttle.try_login_at(neighbour, "someone", t0).is_err());
         let elsewhere = ip("2001:db8:0:2::1");
-        assert!(throttle.try_begin_at(elsewhere, "someone", t0).is_ok());
+        assert!(throttle.try_login_at(elsewhere, "someone", t0).is_ok());
 
         // IPv4 addresses written as IPv6 stay apart.
         for i in 0..10 {
             let address = ip("::ffff:10.0.0.1");
             drop(
                 throttle
-                    .try_begin_at(address, &format!("other{i}"), t0)
+                    .try_login_at(address, &format!("other{i}"), t0)
                     .unwrap(),
             );
         }
         let other = ip("::ffff:10.0.0.2");
-        assert!(throttle.try_begin_at(other, "someone", t0).is_ok());
+        assert!(throttle.try_login_at(other, "someone", t0).is_ok());
     }
 
     #[test]
@@ -265,7 +315,7 @@ mod tests {
         let throttle = LoginThrottle::new();
         let t0 = Instant::now();
         for _ in 0..20 {
-            let attempt = throttle.try_begin_at(IP, "alice", t0).unwrap();
+            let attempt = throttle.try_login_at(IP, "alice", t0).unwrap();
             throttle.succeeded_at(attempt, t0);
         }
     }
@@ -274,13 +324,13 @@ mod tests {
     fn recovered_throttle_entries_are_discarded() {
         let throttle = LoginThrottle::new();
         let t0 = Instant::now();
-        drop(throttle.try_begin_at(IP, "alice", t0).unwrap());
+        drop(throttle.try_login_at(IP, "alice", t0).unwrap());
         let other = Some("10.0.0.2".parse().unwrap());
 
         // After 30 s alice's IP has recovered, her username not yet.
         drop(
             throttle
-                .try_begin_at(other, "bob", t0 + Duration::from_secs(30))
+                .try_login_at(other, "bob", t0 + Duration::from_secs(30))
                 .unwrap(),
         );
         assert_eq!(throttle.lock().len(), 3); // alice, bob, bob's IP
@@ -288,7 +338,7 @@ mod tests {
         // A minute after her attempt nothing of alice's is left.
         drop(
             throttle
-                .try_begin_at(other, "carol", t0 + Duration::from_secs(60))
+                .try_login_at(other, "carol", t0 + Duration::from_secs(60))
                 .unwrap(),
         );
         assert!(!throttle.lock().contains_key(&Key::Username("alice".into())));

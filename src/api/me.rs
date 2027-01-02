@@ -80,9 +80,8 @@ pub struct PasswordChange {
 /// `POST /api/v1/me/password`: changes the user's own password.
 ///
 /// Needs the current password (a session alone is not enough, so a
-/// borrowed or stolen session cannot lock the owner out). Wrong guesses
-/// count towards the login throttle. Every other session of the user ends;
-/// this one stays.
+/// borrowed or stolen session cannot lock the owner out). Wrong guesses are
+/// throttled. Every other session of the user ends; this one stays.
 pub async fn change_password(
     State(state): State<AppState>,
     client: Client,
@@ -96,7 +95,7 @@ pub async fn change_password(
         let signed_in = signed_in.clone();
         state.db.read(move |conn| signed_in.recheck(conn)).await?
     };
-    let confirmed = confirm_password(&state, &client, &user, request.current).await?;
+    let confirmed = confirm_password(&state, &user, request.current).await?;
 
     let new_hash = password::hash(request.new).await?;
     let changed = state
@@ -112,12 +111,12 @@ pub async fn change_password(
 }
 
 /// Asks a signed-in user for their password again, before a change that
-/// should take more than a session. Wrong guesses count towards the login
-/// throttle. Returns the stored hash the password matched, for a change that
+/// should take more than a session. Wrong guesses are throttled, apart from
+/// logins, so that nobody can use up a signed-in user's attempts by failing
+/// to log in. Returns the stored hash the password matched, for a change that
 /// must not apply once the password is another one.
 pub(super) async fn confirm_password(
     state: &AppState,
-    client: &Client,
     user: &User,
     password: String,
 ) -> AppResult<String> {
@@ -126,7 +125,7 @@ pub(super) async fn confirm_password(
     }
     let attempt = state
         .throttle
-        .try_begin(client.ip, &user.username)
+        .try_confirm(&user.username)
         .map_err(|retry_after| {
             tracing::debug!("password confirmation for {} throttled", user.username);
             AppError::TooManyRequests { retry_after }

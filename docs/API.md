@@ -229,8 +229,9 @@ give `400`.
 ```
 
 `204`. It ends every other session of the account; this one stays.
-A wrong `current` password gives `403`, and counts towards the login
-throttle. New passwords are 8 to 1024 characters long.
+A wrong `current` password gives `403`. Wrong passwords are
+[throttled](SECURITY.md#accounts-and-logins), apart from logins. New
+passwords are 8 to 1024 characters long.
 
 ### `GET /api/v1/me/sessions`
 
@@ -570,8 +571,8 @@ and records `backup.create` in the audit log.
 
 `POST /api/v1/admin/restore` also needs the password of the admin making
 the request, base64-encoded (of its UTF-8 bytes) in the
-`X-Current-Password` header. Wrong passwords count towards the
-[login throttle](SECURITY.md#accounts-and-logins).
+`X-Current-Password` header. Wrong passwords are
+[throttled](SECURITY.md#accounts-and-logins), apart from logins.
 `restore/check` does not need it, nor does `nanocloud restore`.
 
 ```sh

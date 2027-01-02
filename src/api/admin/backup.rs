@@ -112,7 +112,6 @@ pub async fn check(
 /// is waiting.
 pub async fn restore(
     State(state): State<AppState>,
-    client: Client,
     admin: Admin,
     headers: HeaderMap,
     body: Body,
@@ -123,7 +122,7 @@ pub async fn restore(
     }
     // Also before receiving anything.
     let password = password_from(&headers)?;
-    me::confirm_password(&state, &client, &admin.0.user, password).await?;
+    me::confirm_password(&state, &admin.0.user, password).await?;
     let restore = receive(&state, &headers, body).await?;
     // The backup can take as long as its sender likes: ask again. A refusal
     // drops `restore`, which removes the received files.

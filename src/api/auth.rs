@@ -110,7 +110,7 @@ pub async fn login(
     // limit by sending attempts in parallel.
     let attempt = state
         .throttle
-        .try_begin(client.ip, &username)
+        .try_login(client.ip, &username)
         .map_err(|retry_after| AppError::TooManyRequests { retry_after })?;
 
     let found = {

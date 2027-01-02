@@ -4,7 +4,7 @@
 mod common;
 
 use axum::http::StatusCode;
-use common::{ADMIN_PASSWORD, TestApp};
+use common::{ADMIN_NAME, ADMIN_PASSWORD, TestApp};
 use nanocloud::{db::users::Role, perms::Permissions};
 use serde_json::json;
 
@@ -168,6 +168,29 @@ async fn wrong_current_password_attempts_are_throttled() {
         }
     }
     assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
+}
+
+#[tokio::test]
+async fn failed_logins_do_not_block_a_signed_in_password_change() {
+    let app = TestApp::new().with_admin().await;
+    for _ in 0..5 {
+        app.login(ADMIN_NAME, "guess-guess").await;
+    }
+    let blocked = app.login(ADMIN_NAME, "guess-guess").await;
+    assert_eq!(blocked.status, StatusCode::TOO_MANY_REQUESTS);
+
+    let response = app
+        .post_json(
+            "/api/v1/me/password",
+            json!({ "current": ADMIN_PASSWORD, "new": "new-password-1" }),
+        )
+        .await;
+    assert_eq!(
+        response.status,
+        StatusCode::NO_CONTENT,
+        "{}",
+        response.text()
+    );
 }
 
 #[tokio::test]

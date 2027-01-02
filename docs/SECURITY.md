@@ -27,8 +27,11 @@ the version (`nanocloud --version`) and the steps to reproduce.
   two hashes run at once, so a burst of logins cannot exhaust the memory
   of a small machine.
 - **Wrong passwords are throttled.** Each client address (for IPv6, each
-  /64 network) gets 10 attempts, then one more every 30 seconds. Each username gets 5, then
-  one more every 60 seconds. Only failures count. An unknown username
+  /64 network) gets 10 attempts, then one more every 30 seconds. Each
+  username gets 5, then one more every 60 seconds. A signed-in user asked
+  for their password again (to change it, or to restore a backup) is
+  counted apart, with 5 and one more every 60 seconds, so failed logins by
+  others do not get in their way. Only failures count. An unknown username
   takes as long and gives the same answer as a wrong password, so
   usernames cannot be probed.
 - **Sessions:** the login cookie `nc_session` holds 256 random bits, is
