@@ -169,6 +169,20 @@ pub fn find_by_name(conn: &Connection, username: &str) -> rusqlite::Result<Optio
     .optional()
 }
 
+/// The account `user_id`, if its stored password hash is `password_hash`.
+pub fn find_with_password(
+    conn: &Connection,
+    user_id: i64,
+    password_hash: &str,
+) -> rusqlite::Result<Option<User>> {
+    conn.query_row(
+        &format!("SELECT {USER_COLUMNS} FROM users u WHERE u.id = ?1 AND u.password_hash = ?2"),
+        (user_id, password_hash),
+        user_from_row,
+    )
+    .optional()
+}
+
 pub fn find(conn: &Connection, user_id: i64) -> rusqlite::Result<Option<User>> {
     conn.query_row(
         &format!("SELECT {USER_COLUMNS} FROM users u WHERE u.id = ?1"),

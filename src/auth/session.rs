@@ -24,6 +24,7 @@ use crate::{
     db::{
         Db,
         sessions::{self, ActiveSession, NewSession},
+        users::{self, User},
     },
     net::Client,
 };
@@ -84,6 +85,26 @@ pub fn create(
         },
     )?;
     Ok(Issued { token, expires_at })
+}
+
+/// [`create`] for a login, whose password check took a while: only if the
+/// account still exists, is enabled and has the password that was checked
+/// (`checked_hash`). Otherwise `None` and no session, so a login under way
+/// while the password is reset or the account disabled does not outlive it.
+pub fn create_for_login(
+    conn: &Connection,
+    user_id: i64,
+    checked_hash: &str,
+    client: &Client,
+    user_agent: Option<&str>,
+) -> rusqlite::Result<Option<(User, Issued)>> {
+    let found = users::find_with_password(conn, user_id, checked_hash)?;
+    let Some(user) = found.filter(|user| !user.disabled) else {
+        tracing::debug!("no session for account {user_id}: it changed during the login");
+        return Ok(None);
+    };
+    let issued = create(conn, user_id, client, user_agent)?;
+    Ok(Some((user, issued)))
 }
 
 /// The session with this token hash, if it is valid now: not expired, not

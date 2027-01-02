@@ -5,6 +5,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use super::extract::{Json, user_agent};
@@ -119,12 +120,13 @@ pub async fn login(
             .read(move |conn| users::find_for_login(conn, &username))
             .await?
     };
-    let (user, stored_hash) = found.unzip();
+    let stored_hash = found.as_ref().map(|(_, hash)| hash.clone());
     let password_ok = password::verify(password, stored_hash).await;
 
-    let user = match user {
-        Some(user) if password_ok && !user.disabled => user,
-        user => {
+    let (user, checked_hash) = match found {
+        Some((user, hash)) if password_ok && !user.disabled => (user, hash),
+        found => {
+            let user = found.map(|(user, _)| user);
             let reason = match &user {
                 Some(user) if password_ok && user.disabled => "account disabled",
                 Some(_) => "wrong password",
@@ -133,15 +135,7 @@ pub async fn login(
             let target = username.clone();
             state
                 .db
-                .write(move |tx| {
-                    audit::record(
-                        tx,
-                        &Entry::new(Actor::Anonymous, Action::LoginFailed)
-                            .ip(client.ip)
-                            .target(&target)
-                            .detail(serde_json::json!({ "reason": reason })),
-                    )
-                })
+                .write(move |tx| login_failed(tx, &client, &target, reason))
                 .await?;
             return Err(match user {
                 Some(user) if password_ok && user.disabled => {
@@ -151,21 +145,31 @@ pub async fn login(
             });
         }
     };
-    state.throttle.succeeded(attempt);
 
     let user_agent = user_agent(&headers).map(str::to_owned);
     let previous = previous.map(|current| current.token_hash);
     let user_id = user.id;
-    let name = user.username.clone();
-    let issued = state
+    let name = user.username;
+    let logged_in = state
         .db
         .write(move |tx| -> AppResult<_> {
+            let Some(logged_in) = session::create_for_login(
+                tx,
+                user_id,
+                &checked_hash,
+                &client,
+                user_agent.as_deref(),
+            )?
+            else {
+                // Not an `Err`: the log entry is to be committed.
+                login_failed(tx, &client, &name, "account changed during login")?;
+                return Ok(None);
+            };
             // Session rotation: a session from before the login (possibly
             // planted by an attacker) never becomes an authenticated one.
             if let Some(previous) = previous {
                 sessions::delete(tx, &previous)?;
             }
-            let issued = session::create(tx, user_id, &client, user_agent.as_deref())?;
             users::record_login(tx, user_id, clock::now_unix())?;
             audit::record(
                 tx,
@@ -178,9 +182,13 @@ pub async fn login(
                 )
                 .ip(client.ip),
             )?;
-            Ok(issued)
+            Ok(Some(logged_in))
         })
         .await?;
+    let Some((user, issued)) = logged_in else {
+        return Err(wrong_credentials());
+    };
+    state.throttle.succeeded(attempt);
 
     let secure = session::cookie_is_secure(&state.config, &client);
     let me = Me::of(&state, &Principal::from_user(user)).await?;
@@ -189,6 +197,21 @@ pub async fn login(
         axum::Json(me),
     )
         .into_response())
+}
+
+fn login_failed(
+    conn: &Connection,
+    client: &Client,
+    username: &str,
+    reason: &str,
+) -> rusqlite::Result<()> {
+    audit::record(
+        conn,
+        &Entry::new(Actor::Anonymous, Action::LoginFailed)
+            .ip(client.ip)
+            .target(username)
+            .detail(serde_json::json!({ "reason": reason })),
+    )
 }
 
 fn wrong_credentials() -> AppError {

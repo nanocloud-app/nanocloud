@@ -13,6 +13,7 @@ use nanocloud::{
     auth::{accounts, password, principal::SignedIn, session},
     db::{settings, users, users::Role},
     error::AppResult,
+    net::Client,
     perms::Permissions,
 };
 use serde_json::{Value, json};
@@ -614,4 +615,54 @@ async fn a_password_change_cannot_replace_a_newer_password() {
     assert_eq!(refused.unwrap_err().status(), StatusCode::UNAUTHORIZED);
     let login = app.login("bob", "set-by-the-owner").await;
     assert_eq!(login.status, StatusCode::OK);
+}
+
+/// The step that ends a login: whether a session is issued to a request that
+/// checked the password against `checked`.
+async fn log_in(app: &TestApp, user_id: i64, checked: &str) -> bool {
+    let checked = checked.to_owned();
+    let client = Client {
+        ip: None,
+        https: false,
+    };
+    app.state
+        .db
+        .write(move |tx| session::create_for_login(tx, user_id, &checked, &client, None))
+        .await
+        .unwrap()
+        .is_some()
+}
+
+#[tokio::test]
+async fn a_login_under_way_does_not_outlive_a_change_to_the_account() {
+    let app = TestApp::new().with_admin().await;
+    let bob = app.user_session("bob", Role::User, Permissions::NONE).await;
+    let (signed_in, hash) = checked(&app, "bob", &bob).await;
+    let id = signed_in.user.id;
+    let account = format!("/api/v1/admin/users/{id}");
+    assert!(log_in(&app, id, &hash).await, "nothing has changed");
+
+    // Disabled meanwhile.
+    let disable = json!({ "disabled": true });
+    app.call("PATCH", &account, Some(disable), None).await;
+    assert!(!log_in(&app, id, &hash).await);
+    let enable = json!({ "disabled": false });
+    app.call("PATCH", &account, Some(enable), None).await;
+    assert!(log_in(&app, id, &hash).await);
+
+    // Reset meanwhile.
+    let reset = json!({ "password": "set-by-the-owner" });
+    app.call("POST", &format!("{account}/password"), Some(reset), None)
+        .await;
+    assert!(!log_in(&app, id, &hash).await);
+
+    // Deleted meanwhile, and the ID given to another account.
+    app.call("DELETE", &account, None, None).await;
+    assert!(!log_in(&app, id, &hash).await);
+    app.user_session("eve", Role::User, Permissions::NONE).await;
+    let sessions = app.call("GET", "/api/v1/admin/sessions", None, None).await;
+    let before = sessions.json().as_array().unwrap().len();
+    assert!(!log_in(&app, id, &hash).await);
+    let sessions = app.call("GET", "/api/v1/admin/sessions", None, None).await;
+    assert_eq!(sessions.json().as_array().unwrap().len(), before);
 }

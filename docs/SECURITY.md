@@ -39,7 +39,8 @@ the version (`nanocloud --version`) and the steps to reproduce.
   account's other sessions.
 - **Rights are checked when a change is made,** not only when its request
   begins: a request still sending its data when the account is signed out,
-  disabled or demoted is refused.
+  disabled or demoted is refused. So is a login or a password change whose
+  password is still being checked when an administrator resets it.
 - **The database stores no usable secrets:** sessions and the setup token
   are kept only as SHA-256 hashes, passwords only as Argon2 hashes. A
   copied database or backup does not let anyone log in. A backup still
