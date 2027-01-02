@@ -1,11 +1,18 @@
 //! Operating-system specific file operations, each with a portable
-//! fallback: no-overwrite rename, space reservation, folder fsync.
+//! fallback: no-overwrite rename, rename of a file in use, space
+//! reservation, folder fsync.
 
 use std::{
     fs::{self, File},
     io,
     path::Path,
+    thread,
+    time::{Duration, Instant},
 };
+
+/// How long [`rename_when_free`] waits for a file to be closed.
+const RENAME_WAIT: Duration = Duration::from_secs(10);
+const RENAME_RETRY: Duration = Duration::from_millis(20);
 
 /// Renames `from` to `to`, failing with [`io::ErrorKind::AlreadyExists`]
 /// instead of replacing an existing `to`.
@@ -44,6 +51,28 @@ fn native_rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
 #[cfg(not(any(target_os = "linux", target_os = "android", target_vendor = "apple")))]
 fn native_rename_noreplace(_from: &Path, _to: &Path) -> io::Result<()> {
     Err(io::ErrorKind::Unsupported.into())
+}
+
+/// [`fs::rename`], waiting while another process has `from` open.
+///
+/// Windows refuses to rename a file that is open without delete sharing, as
+/// SQLite opens its files, and as virus scanners may. Elsewhere open files
+/// can be renamed, so this is a plain rename.
+pub fn rename_when_free(from: &Path, to: &Path) -> io::Result<()> {
+    let deadline = Instant::now() + RENAME_WAIT;
+    let mut waiting = false;
+    loop {
+        match fs::rename(from, to) {
+            Err(err) if is_in_use(&err) && Instant::now() < deadline => {
+                if !waiting {
+                    tracing::debug!("{} is in use, waiting: {err}", from.display());
+                    waiting = true;
+                }
+                thread::sleep(RENAME_RETRY);
+            }
+            result => return result,
+        }
+    }
 }
 
 /// Reserves disk space for a file of `len` bytes and sets its length.
@@ -86,6 +115,12 @@ pub fn sync_dir(dir: &Path) -> io::Result<()> {
         let _ = dir;
         Ok(())
     }
+}
+
+/// Errors Windows gives for a file that another process has open.
+fn is_in_use(err: &io::Error) -> bool {
+    // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION.
+    cfg!(windows) && matches!(err.raw_os_error(), Some(5 | 32 | 33))
 }
 
 /// Errors meaning "this OS or filesystem can't do that", as opposed to a
